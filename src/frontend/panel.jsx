@@ -26,6 +26,10 @@ function stages(run) {
     id, label, percentageComplete: i < at ? 100 : 0, status: i < at ? 'visited' : i === at ? 'current' : 'unvisited',
   }));
 }
+/** Why a run started with nobody pressing a button: a new incident read from monitoring, or an attached file. */
+const automatic = (run, verb) => (run.kind === 'monitoring'
+  ? `${verb} by itself when the incident was created, from your monitoring.`
+  : `${verb} by itself when the telemetry file was attached.`);
 // the bridge can hand back {} for "no run yet": only an object with a phase is a run
 const isRun = (r) => !!r && typeof r.phase === 'string';
 
@@ -33,7 +37,7 @@ function Running({ run }) {
   return (
     <Stack space="space.150">
       <ProgressTracker items={stages(run)} label="Sherlog's progress" />
-      {run.by === 'automation' && <Text>Started by itself when the telemetry file was attached.</Text>}
+      {run.by === 'automation' && <Text>{automatic(run, 'Started')}</Text>}
       {run.taunt && <Text>Moriarty broke something, and says: “{run.taunt}”</Text>}
       <Inline space="space.100" alignBlock="center">
         <Spinner size="small" label="Sherlog is working" />
@@ -119,7 +123,7 @@ function Result({ run, onChange }) {
   }
   return (
     <Stack space="space.100">
-      {run.by === 'automation' && <Text>Investigated by itself when the telemetry file was attached.</Text>}
+      {run.by === 'automation' && <Text>{automatic(run, 'Investigated')}</Text>}
       <AdfRenderer document={toAdf(run)} />
       <Text>
         {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
