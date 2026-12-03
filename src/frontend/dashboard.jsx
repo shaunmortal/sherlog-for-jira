@@ -66,7 +66,6 @@ function App() {
   return (
     <Stack space="space.300">
       <Stack space="space.100">
-        <Heading as="h1">Sherlog</Heading>
         <Text>
           Every investigation on this site that you can see: what ran, Sherlog's verdict, whether a real rollback proved
           it, and what your team said. A Claude agent investigates with read-only tools; plain code checks every citation.
