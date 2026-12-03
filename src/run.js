@@ -6,7 +6,7 @@ export const POLL_MS = 2000;
 export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
 
 const MAX_CITED = 8;
-const MAX_TRAIL_CALLS = 24; // the agent makes at most 8 rounds of calls; every call a verdict can cite fits
+const MAX_TRAIL_CALLS = 24; // 8 rounds of calls at most; 24 held every cited call in the runs looked at
 const TRAIL_LINE_CHARS = 140;
 
 /** The final investigation's read-only tool calls, as a person reads them: the call and the first line it saw.
