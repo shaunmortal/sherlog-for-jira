@@ -10,6 +10,7 @@ import { runDrill, runUpload } from './run.js';
 import { toAdf, toPirAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 import { issueFor } from './access.js';
+import { asSpaces, pickSpace } from './confluence.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
@@ -98,28 +99,24 @@ resolver.define('start', async ({ payload, context }) => {
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
 const json = { Accept: 'application/json', 'Content-Type': 'application/json' };
 
-resolver.define('spaces', async () => {
+/** The Confluence spaces the person can see, or an error to show them. */
+async function listSpaces() {
   try {
     const res = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=25&status=current`, { headers: json });
     if (!res.ok) return { error: [401, 403, 404].includes(res.status) ? NOT_IN_CONFLUENCE : `Confluence answered ${res.status}.` };
-    const { results } = await res.json();
-    const spaces = (results || []).map((s) => ({
-      id: String(s.id), key: s.type === 'personal' ? 'personal' : s.key, name: s.type === 'personal' ? 'Your personal space' : s.name,
-    }));
-    return { spaces: [...spaces.filter((s) => s.key !== 'personal'), ...spaces.filter((s) => s.key === 'personal')] };
+    return { spaces: asSpaces((await res.json()).results) };
   } catch (err) {
     console.error('sherlog spaces failed', err);
     return { error: NOT_IN_CONFLUENCE };
   }
-});
+}
 
-resolver.define('pir', async ({ payload, context }) => {
-  const issueKey = issueKeyOf(context);
+/** Write the post-incident review into a space, as the person, and link it from the issue; once per run. */
+async function writeReview(issueKey, spaceId) {
   const run = await readRun(issueKey);
   if (!run || run.phase !== 'done') return { error: 'Let Sherlog finish an investigation on this issue first.' };
   if (run.pirUrl) return { url: run.pirUrl };
-  const spaceId = String(payload?.spaceId || '');
-  if (!/^\d+$/.test(spaceId)) return { error: 'Pick a Confluence space.' };
+  if (!/^\d+$/.test(String(spaceId || ''))) return { error: 'Pick a Confluence space.' };
   try {
     const found = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
     const issue = { key: issueKey, summary: (found.ok && (await found.json())?.fields?.summary) || '' };
@@ -127,7 +124,8 @@ resolver.define('pir', async ({ payload, context }) => {
     const page = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
       method: 'POST', headers: json,
       body: JSON.stringify({
-        spaceId, status: 'current', title: `Post-incident review: ${issueKey} ${issue.summary} (${stamp} UTC)`.slice(0, 255),
+        spaceId: String(spaceId), status: 'current',
+        title: `Post-incident review: ${issueKey} ${issue.summary} (${stamp} UTC)`.slice(0, 255),
         body: { representation: 'atlas_doc_format', value: JSON.stringify(toPirAdf(run, issue)) },
       }),
     });
@@ -146,7 +144,10 @@ resolver.define('pir', async ({ payload, context }) => {
     console.error('sherlog pir failed', err);
     return { error: NOT_IN_CONFLUENCE };
   }
-});
+}
+
+resolver.define('spaces', async () => listSpaces());
+resolver.define('pir', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId));
 
 export const handler = resolver.getDefinitions();
 
@@ -245,4 +246,30 @@ export async function startDrillAction(payload, context) {
   }
   const what = request.kind === 'moriarty' ? 'Moriarty is choosing what to break' : `breaking ${request.service} with ${request.fault}`;
   return `Started: ${what} on Sherlog's real system. In about two minutes the verified result is posted as an internal comment on ${issueKey}; Sherlog does not message you by itself, so ask "What did Sherlog find?" then.`;
+}
+
+export async function sampleAction(payload, context) {
+  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  console.log('sherlog action sampleAction', issueKey || 'refused');
+  if (refusal) return refusal;
+  try {
+    const state = await start(issueKey, context?.cloudId || payload?.context?.cloudId || 'rovo', { kind: 'sample' }, 'rovo');
+    if (state.refused) return state.refused;
+  } catch (err) {
+    return err.message;
+  }
+  return `Started: Sherlog is investigating a recorded outage of an online shop (checkout is slow, many services look red) and reports to ${issueKey}. In about a minute the verdict is posted there as an internal comment; Sherlog does not message you by itself, so ask "What did Sherlog find?" then.`;
+}
+
+export async function reviewAction(payload) {
+  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  console.log('sherlog action reviewAction', issueKey || 'refused');
+  if (refusal) return refusal;
+  const listed = await listSpaces();
+  if (listed.error) return listed.error;
+  const names = listed.spaces.map((sp) => (sp.key === 'personal' ? sp.name : `${sp.name} (${sp.key})`)).join(', ');
+  const space = pickSpace(listed.spaces, payload?.space);
+  if (!space) return `Which Confluence space should the review go in? The spaces you can use: ${names || 'none'}.`;
+  const made = await writeReview(issueKey, space.id);
+  return made.url ? `The post-incident review for ${issueKey} is in ${space.name}: ${made.url} (linked from the issue).` : made.error;
 }
