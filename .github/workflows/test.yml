@@ -1,0 +1,15 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm test
+      - name: the panel bundles
+        run: npx --yes esbuild@0.25.0 src/frontend/panel.jsx --bundle --outfile=/dev/null --log-level=error '--external:@forge/*' --external:react --jsx=automatic
