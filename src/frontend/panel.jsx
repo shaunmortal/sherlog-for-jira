@@ -117,6 +117,33 @@ function Feedback({ run, onChange }) {
   );
 }
 
+/** The agent's read-only calls and plain code's check of each citation: how the verdict was reached. */
+function Evidence({ run }) {
+  const [open, setOpen] = useState(false);
+  const trail = run.trail || [];
+  if (!trail.length) return null;
+  const causes = (run.verdict?.causes || []).slice(0, 3);
+  return (
+    <Stack space="space.100">
+      <Button appearance="subtle" onClick={() => setOpen(!open)}>
+        {open ? 'Hide how Sherlog got here' : `Show how Sherlog got here (${trail.length} read-only calls, every citation checked)`}
+      </Button>
+      {open && (
+        <Stack space="space.100">
+          <Text weight="bold">What the agent looked at</Text>
+          {trail.map((c) => <Text key={c.id}>{`${c.id} · ${c.call}: ${c.saw}`}</Text>)}
+          <Text weight="bold">What plain code checked</Text>
+          {causes.map((c) => (
+            <Text key={c.service}>
+              {`${c.verified ? '✓' : '✗'} ${c.service} cites ${(c.evidence || []).join(', ') || 'no call'}: ${c.verify_note || (c.verified ? 'verified' : 'rejected')}`}
+            </Text>
+          ))}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
 function Result({ run, onChange }) {
   if (run.phase === 'failed') {
     return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
@@ -125,6 +152,7 @@ function Result({ run, onChange }) {
     <Stack space="space.100">
       {run.by === 'automation' && <Text>{automatic(run, 'Investigated')}</Text>}
       <AdfRenderer document={toAdf(run)} />
+      <Evidence run={run} />
       <Text>
         {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
       </Text>

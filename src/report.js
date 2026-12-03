@@ -137,6 +137,13 @@ export function toPirAdf(state, issue) {
     content.push(heading('What was ruled out'), bullets(whyNot.map(([s, r]) => [code(s), text(`: ${r}`)])));
   }
   if (state.truth) content.push(para(text(truthLine(state.truth))));
+  if (state.trail?.length) {
+    content.push(heading('Evidence trail'),
+      para(text('The agent read the incident only through read-only tool calls; plain code then checked that every call a suspect cites shows that suspect abnormal.')),
+      bullets(state.trail.map((c) => [code(c.id), text(` ${c.call}: ${c.saw}`)])),
+      bullets((v.causes || []).slice(0, 3).map((c) => [text(c.verified ? '✓ ' : '✗ '), code(c.service),
+        text(` cites ${(c.evidence || []).join(', ') || 'no call'}: ${c.verify_note || (c.verified ? 'verified' : 'rejected')}`)])));
+  }
   if (v.customer_update) content.push(heading('Customer communication (draft)'), para(text(v.customer_update)));
   content.push(heading('Action items'), bullets([
     [text(nextStep ? nextStep.trim() : 'Confirm the root cause with the owning team and fix it.')],

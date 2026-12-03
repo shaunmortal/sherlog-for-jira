@@ -5,6 +5,21 @@ import { SherlogError } from './sherlog.js';
 export const POLL_MS = 2000;
 export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
 
+const MAX_CITED = 8;
+const MAX_TRAIL_CALLS = 12;
+const TRAIL_LINE_CHARS = 140;
+
+/** The final investigation's read-only tool calls, as a person reads them: the call and the first line it saw.
+    An auto-route hand-over starts a fresh investigation whose call ids restart, so only calls after it count. */
+export function trailOf(events) {
+  const start = events.map((e) => e.type).lastIndexOf('handoff') + 1;
+  return events.slice(start).filter((e) => e.type === 'tool').slice(0, MAX_TRAIL_CALLS).map((e) => ({
+    id: e.id,
+    call: `${e.name}(${Object.values(e.args || {}).join(', ')})`,
+    saw: e.error ? 'the call failed' : String((e.text || '').split('\n')[1] || '').trim().slice(0, TRAIL_LINE_CHARS),
+  }));
+}
+
 const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model'];
 
 /** The parts of a Sherlog verdict a person or Rovo needs, and nothing that quotes the telemetry. */
@@ -13,6 +28,7 @@ export function summarizeVerdict(v) {
   const out = Object.fromEntries(VERDICT_FIELDS.filter((k) => v[k] != null).map((k) => [k, v[k]]));
   out.causes = (v.causes || []).slice(0, 5).map((c) => ({
     service: c.service, fault: c.fault ?? null, confidence: c.confidence ?? null, reason: c.reason ?? '', verified: !!c.verified,
+    evidence: (c.evidence || []).slice(0, MAX_CITED).map(String), verify_note: c.verify_note ? String(c.verify_note).slice(0, 200) : null,
   }));
   if (v.blast) out.blast = { abnormal: v.blast.abnormal || [], explained: v.blast.explained || [] };
   return out;
@@ -59,7 +75,7 @@ export async function runDrill(client, { service, fault, moriarty = false, model
   const agent = await pollUntil((n) => client.labAgent(lab, n), 0, (e) => e.type === 'agent_end', clock);
   const verdict = summarizeVerdict(agent.events.find((e) => e.type === 'verdict'));
   if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
-  state = { ...state, verdict, handoffs: handoffsOf(agent.events) };
+  state = { ...state, verdict, handoffs: handoffsOf(agent.events), trail: trailOf(agent.events) };
   const rolling = agent.events.find(isPhase('rolling_back'));
   if (!rolling) {
     state = { ...state, phase: 'done', rollback: null };
@@ -97,7 +113,7 @@ export async function runUpload(client, incident, model, save, clock, kind = 'up
   const got = await pollUntil((n) => client.jobEvents(job, n), 0, (e) => e.type === 'agent_end', clock);
   const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));
   if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
-  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events) };
+  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events), trail: trailOf(got.events) };
   await save(state);
   return state;
 }
@@ -113,7 +129,7 @@ export async function runSource(client, source, end, model, save, clock) {
   const got = await pollUntil((n) => client.jobEvents(started.job, n), 0, (e) => e.type === 'agent_end', clock);
   const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));
   if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
-  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events) };
+  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events), trail: trailOf(got.events) };
   if (started.demo) {
     const truth = await client.demoTruth(started.end);
     state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: verdict.causes?.[0]?.service === truth.root } };

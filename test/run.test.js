@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runDrill, runSource, runUpload, summarizeVerdict } from '../src/run.js';
+import { runDrill, runSource, runUpload, summarizeVerdict, trailOf } from '../src/run.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -98,4 +98,24 @@ test("a team's own store has no truth to show: the team says whether it was righ
   const final = await runSource(client, { url: 'https://prom.example.com' }, 1, 'auto', async () => {}, clock());
   assert.equal(final.demo, false);
   assert.equal(final.truth, undefined);
+});
+
+test("the evidence trail is the final investigation's calls, one line each, and the verdict keeps its citations", () => {
+  const tool = (id, name, args, text) => ({ type: 'tool', id, name, args, text, error: false });
+  const events = [
+    tool('c0', 'top_anomalies', {}, '[c0] top_anomalies()\nhaiku saw this'),
+    { type: 'handoff', from: 'haiku', to: 'opus', reason: 'unsure' },
+    tool('c0', 'top_anomalies', {}, '[c0] top_anomalies()\nfrontend latency_ms z= +20.6'),
+    tool('c1', 'get_metric', { service: 'cache', metric: 'latency_ms' }, `[c1] get_metric(cache, latency_ms)\n${'x'.repeat(300)}`),
+    { type: 'tool', id: 'c2', name: 'get_logs', args: { service: 'cart' }, text: '', error: true },
+  ];
+  assert.deepEqual(trailOf(events), [
+    { id: 'c0', call: 'top_anomalies()', saw: 'frontend latency_ms z= +20.6' },
+    { id: 'c1', call: 'get_metric(cache, latency_ms)', saw: 'x'.repeat(140) },
+    { id: 'c2', call: 'get_logs(cart)', saw: 'the call failed' },
+  ]);
+  const v = summarizeVerdict({ answer: 'cache', causes: [{ service: 'cache', confidence: 0.9, verified: true,
+    evidence: ['c0', 'c1'], verify_note: 'c0, c1 show cache abnormal' }] });
+  assert.deepEqual(v.causes[0].evidence, ['c0', 'c1']);
+  assert.equal(v.causes[0].verify_note, 'c0, c1 show cache abnormal');
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAdf, toText, whyNot, headline, title } from '../src/report.js';
+import { toAdf, toText, whyNot, headline, title, toPirAdf } from '../src/report.js';
 
 const DONE = {
   kind: 'drill', phase: 'done', service: 'payments', fault: 'latency',
@@ -61,4 +61,13 @@ test('each kind of run has its own title', () => {
   assert.match(title({ kind: 'sample' }), /sample outage/);
   assert.match(title({ kind: 'upload' }), /attached telemetry/);
   assert.match(title({ kind: 'drill', service: 'payments', fault: 'latency' }), /payments broken with latency/);
+});
+
+test('the review carries the evidence trail: each read-only call, and the code check of each citation', () => {
+  const run = { ...DONE, trail: [{ id: 'c2', call: 'get_metric(payments, latency_ms)', saw: 'now 401 ms' }],
+    verdict: { ...DONE.verdict, causes: [{ ...DONE.verdict.causes[0], evidence: ['c2'], verify_note: 'c2 shows payments abnormal' }] } };
+  const words = texts(toPirAdf(run, { key: 'INC-1', summary: 'Checkout slow' })).join('');
+  assert.match(words, /Evidence trail/);
+  assert.match(words, /c2 get_metric\(payments, latency_ms\): now 401 ms/);
+  assert.match(words, /✓ payments cites c2: c2 shows payments abnormal/);
 });
