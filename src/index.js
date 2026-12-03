@@ -99,7 +99,11 @@ export const handler = resolver.getDefinitions();
 export async function runJob(event) {
   const { issueKey, cloudId, requestId, request } = event.body;
   const current = await readRun(issueKey);
-  if (current?.requestId !== requestId || current.phase !== 'queued') return;
+  if (current?.requestId !== requestId || current.phase !== 'queued') {
+    console.log('sherlog run skipped (a repeat, or superseded)', issueKey, current?.phase);
+    return;
+  }
+  console.log('sherlog run started', issueKey, request.kind);
   const save = (state) => kvs.set(runKey(issueKey), { ...state, requestId, by: current.by, updatedAt: Date.now() });
   let final;
   try {
@@ -109,7 +113,7 @@ export async function runJob(event) {
       : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
   } catch (err) {
     await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' });
-    if (!(err instanceof SherlogError)) console.error('sherlog run failed', err);
+    console.error('sherlog run failed', issueKey, request.kind, err instanceof SherlogError ? err.message : err);
     return;
   }
   try {
