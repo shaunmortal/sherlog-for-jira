@@ -123,6 +123,11 @@ resources:
   - key: panel
     path: src/frontend/panel.jsx
 app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
   rovo:
     tag: sherlog
     description: Verified root causes for incidents, proven by a real rollback, with why not the others.
@@ -140,6 +145,8 @@ permissions:
     - read:jira-work
     - write:jira-work
     - storage:app
+    - write:page:confluence
+    - read:space:confluence
   external:
     fetch:
       backend:

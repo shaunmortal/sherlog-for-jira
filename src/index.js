@@ -7,7 +7,7 @@ import { kvs } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runUpload } from './run.js';
-import { toAdf, toText, whyNot } from './report.js';
+import { toAdf, toPirAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
@@ -89,6 +89,58 @@ resolver.define('start', async ({ payload, context }) => {
     return await start(issueKeyOf(context), context.cloudId, payload, context.accountId);
   } catch (err) {
     return { refused: err.message };
+  }
+});
+
+// --- the post-incident review in Confluence (optional: the app must also be installed in Confluence) -------------
+
+const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
+const json = { Accept: 'application/json', 'Content-Type': 'application/json' };
+
+resolver.define('spaces', async () => {
+  try {
+    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=25&status=current`, { headers: json });
+    if (!res.ok) return { error: [401, 403, 404].includes(res.status) ? NOT_IN_CONFLUENCE : `Confluence answered ${res.status}.` };
+    const { results } = await res.json();
+    return { spaces: (results || []).map((s) => ({ id: String(s.id), key: s.key, name: s.name })) };
+  } catch (err) {
+    console.error('sherlog spaces failed', err);
+    return { error: NOT_IN_CONFLUENCE };
+  }
+});
+
+resolver.define('pir', async ({ payload, context }) => {
+  const issueKey = issueKeyOf(context);
+  const run = await readRun(issueKey);
+  if (!run || run.phase !== 'done') return { error: 'Let Sherlog finish an investigation on this issue first.' };
+  if (run.pirUrl) return { url: run.pirUrl };
+  const spaceId = String(payload?.spaceId || '');
+  if (!/^\d+$/.test(spaceId)) return { error: 'Pick a Confluence space.' };
+  try {
+    const found = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
+    const issue = { key: issueKey, summary: (found.ok && (await found.json())?.fields?.summary) || '' };
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const page = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
+      method: 'POST', headers: json,
+      body: JSON.stringify({
+        spaceId, status: 'current', title: `Post-incident review: ${issueKey} ${issue.summary} (${stamp} UTC)`.slice(0, 255),
+        body: { representation: 'atlas_doc_format', value: JSON.stringify(toPirAdf(run, issue)) },
+      }),
+    });
+    if (!page.ok) return { error: `Confluence refused the page (${page.status}).` };
+    const made = await page.json();
+    const url = `${made._links.base}${made._links.webui}`;
+    // the review, linked from the incident; a link that fails leaves the page in place
+    const linked = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}/remotelink`, {
+      method: 'POST', headers: json,
+      body: JSON.stringify({ globalId: `sherlog-pir=${made.id}`, object: { url, title: `Post-incident review: ${issueKey}` } }),
+    });
+    if (!linked.ok) console.error('sherlog pir link failed', linked.status);
+    await kvs.set(runKey(issueKey), { ...run, pirUrl: url });
+    return { url };
+  } catch (err) {
+    console.error('sherlog pir failed', err);
+    return { error: NOT_IN_CONFLUENCE };
   }
 });
 

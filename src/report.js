@@ -105,3 +105,37 @@ export function whyNot(state, service) {
   const suspects = (v.causes || []).map((c) => c.service).join(', ') || 'none';
   return `${service} was not among Sherlog's suspects (${suspects}), so nothing pointed at it.`;
 }
+
+/** A post-incident review for Confluence (ADF), written from a finished run and the issue it belongs to. */
+export function toPirAdf(state, issue) {
+  const v = state.verdict || {};
+  const top = v.causes?.[0];
+  const heading = (t) => ({ type: 'heading', attrs: { level: 2 }, content: [text(t)] });
+  const nextStep = (v.ticket_note || '').split(/Next step:\s*/i)[1];
+  const content = [
+    para(strong('Incident: '), text(`${issue.key} · ${issue.summary}`)),
+    para(text('Written by Sherlog from its investigation: a Claude agent with read-only tools, every cited tool call '
+      + 'checked by plain code' + (state.rollback ? ', and the answer tested by a real rollback.' : '.'))),
+    heading('Summary'),
+    para(text(headline(state))),
+    heading('Root cause and evidence'),
+  ];
+  if (top?.reason) content.push(para(text(top.reason)));
+  if (v.blast?.abnormal?.length) {
+    content.push(para(text(`Abnormal services: ${v.blast.abnormal.join(', ')}; the answer explains ${v.blast.explained.length} of them.`)));
+  }
+  const rb = rollbackLine(state.rollback);
+  if (rb) content.push(heading('Proof'), para(text(rb)));
+  const whyNot = Object.entries(v.why_not || {});
+  if (whyNot.length) {
+    content.push(heading('What was ruled out'), bullets(whyNot.map(([s, r]) => [code(s), text(`: ${r}`)])));
+  }
+  if (state.truth) content.push(para(text(truthLine(state.truth))));
+  if (v.customer_update) content.push(heading('Customer communication (draft)'), para(text(v.customer_update)));
+  content.push(heading('Action items'), bullets([
+    [text(nextStep ? nextStep.trim() : 'Confirm the root cause with the owning team and fix it.')],
+    [text('Add an alert on the root-cause service itself, so it fires before its callers do.')],
+    [text('Review this document with the team and record what to change.')],
+  ]));
+  return { type: 'doc', version: 1, content };
+}

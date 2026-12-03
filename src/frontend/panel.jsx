@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  AdfRenderer, Button, Heading, Inline, Label, ProgressTracker, SectionMessage, Select, Spinner, Stack, Text,
+  AdfRenderer, Button, Heading, Inline, Label, Link, ProgressTracker, SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { toAdf } from '../report.js';
@@ -42,6 +42,41 @@ function Running({ run }) {
   );
 }
 
+/** The post-incident review: written once into a Confluence space the person picks, then linked. */
+function Review({ run }) {
+  const [url, setUrl] = useState(run.pirUrl || null);
+  const [spaces, setSpaces] = useState(null);
+  const [spaceId, setSpaceId] = useState(null);
+  const [note, setNote] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (url) return;
+    invoke('spaces').then((r) => (r?.spaces ? setSpaces(r.spaces) : setNote(r?.error))).catch(() => setNote('Confluence could not be reached.'));
+  }, []);
+  if (url) return <Link href={url} openNewTab>Open the post-incident review in Confluence</Link>;
+  const write = async () => {
+    setBusy(true);
+    const r = await invoke('pir', { spaceId });
+    setBusy(false);
+    if (r?.url) setUrl(r.url);
+    else setNote(r?.error || 'The review could not be written.');
+  };
+  return (
+    <Stack space="space.100">
+      <Heading as="h4">Post-incident review</Heading>
+      {note && <Text>{note}</Text>}
+      {spaces && (
+        <>
+          <Label labelFor="sherlog-space">Confluence space</Label>
+          <Select inputId="sherlog-space" options={spaces.map((sp) => ({ label: `${sp.name} (${sp.key})`, value: sp.id }))}
+            onChange={(o) => setSpaceId(o?.value)} />
+          <Button isDisabled={!spaceId || busy} onClick={write}>{busy ? 'Writing…' : 'Write it in Confluence'}</Button>
+        </>
+      )}
+    </Stack>
+  );
+}
+
 function Result({ run }) {
   if (run.phase === 'failed') {
     return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
@@ -53,6 +88,7 @@ function Result({ run }) {
       <Text>
         {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
       </Text>
+      <Review run={run} />
     </Stack>
   );
 }

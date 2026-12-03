@@ -43,3 +43,16 @@ test('Rovo gets text, and why-not answers from the run', () => {
   assert.match(whyNot(DONE, 'payments'), /is Sherlog's answer/);
   assert.match(whyNot(DONE, 'ledger'), /not among Sherlog's suspects/);
 });
+
+test('the post-incident review carries the evidence, the proof and action items', async () => {
+  const { toPirAdf } = await import('../src/report.js');
+  const done = { ...DONE, verdict: { ...DONE.verdict, ticket_note: 'Rolled back payments. Next step: profile payments.' } };
+  const doc = toPirAdf(done, { key: 'INC-1', summary: 'Checkout is slow' });
+  const all = texts(doc);
+  assert.ok(all.every((t) => t.length > 0));
+  const body = all.join(' ');
+  for (const part of ['INC-1 · Checkout is slow', 'Root cause: payments', 'the outage stopped', 'it calls payments',
+    'profile payments.', 'Customer communication (draft)']) {
+    assert.ok(body.includes(part), part);
+  }
+});
