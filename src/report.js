@@ -152,3 +152,22 @@ export function toPirAdf(state, issue) {
   ]));
   return { type: 'doc', version: 1, content };
 }
+
+/** A rollback request for the team's change process (Jira ADF): what to roll back, why, what was ruled out, and
+    that a person decides. Sherlog files it; it changes nothing itself. */
+export function toRollbackAdf(state, issue) {
+  const v = state.verdict || {};
+  const top = v.causes?.[0];
+  const content = [
+    para(strong('Proposed change: '), text('roll back '), code(v.answer), text(' to its last good version.')),
+    para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}): ${pct(top?.confidence)} sure, `
+      + 'every cited tool call checked by plain code.')),
+  ];
+  if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
+  if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
+  const whyNot = Object.entries(v.why_not || {});
+  if (whyNot.length) content.push(para(strong('Ruled out')), bullets(whyNot.map(([s, r]) => [code(s), text(`: ${r}`)])));
+  content.push(panel('warning', para(text('Sherlog changed nothing. Confirm with the team that owns '), code(v.answer),
+    text(', then approve or decline this request through your change process.'))));
+  return { type: 'doc', version: 1, content };
+}

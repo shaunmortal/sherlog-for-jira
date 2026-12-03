@@ -15,6 +15,7 @@ export function slim(key, run) {
       causes: top ? [{ service: top.service, confidence: top.confidence ?? null }] : [] } : null,
     rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
     duel: run.duel?.score ? { score: run.duel.score } : null,
+    truth: run.truth ? { root: run.truth.root, aiRight: !!run.truth.aiRight } : null,
   };
 }
 
@@ -34,6 +35,9 @@ export function summarize(runs) {
     reviewed: reviewed.length,
     confirmed: reviewed.filter((r) => r.feedback.right).length,
     duel: lastDuel ? lastDuel.duel.score : null,
+    // where the truth is known (a lab drill, the demo store): was Sherlog's first suspect the real cause?
+    truthKnown: done.filter((r) => r.truth).length,
+    truthRight: done.filter((r) => r.truth?.aiRight).length,
   };
 }
 

@@ -19,10 +19,11 @@ const RUNS = [
 test('the totals count only finished runs, and say what each number is out of', () => {
   assert.deepEqual(summarize(RUNS), {
     finished: 4, running: 1, answered: 3, handedOver: 1,
-    rolledBack: 2, proved: 1, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 },
+    rolledBack: 2, proved: 1, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
   });
   assert.deepEqual(summarize([]), {
     finished: 0, running: 0, answered: 0, handedOver: 0, rolledBack: 0, proved: 0, reviewed: 0, confirmed: 0, duel: null,
+    truthKnown: 0, truthRight: 0,
   });
 });
 
@@ -41,4 +42,5 @@ test('only what the page shows leaves storage: no drafts, no reasons', () => {
   assert.equal(kept.issueKey, 'INC-2');
   assert.equal(kept.verdict.ticket_note, undefined);
   assert.equal(kept.verdict.customer_update, undefined);
+  assert.deepEqual(slim('run:INC-1', RUNS[0]).truth, { root: 'payments', aiRight: true });
 });

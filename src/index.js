@@ -7,12 +7,13 @@ import { kvs, WhereConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runSource, runUpload } from './run.js';
-import { toAdf, toPirAdf, toText, whyNot } from './report.js';
+import { toAdf, toPirAdf, toRollbackAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
 import { slim } from './dashboard.js';
+import { canRequestRollback, pickWorkType } from './rollback.js';
 import { cleanSettings, isIncident } from './settings.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
@@ -261,6 +262,50 @@ resolver.define('settings:test', async ({ payload, context }) => {
 resolver.define('source:status', async () => {
   const kept = await kvs.get(SOURCE_KEY);
   return { connected: !!kept?.url, demo: !!kept?.demo, auto: kept?.auto !== false };
+});
+/** File a rollback request for the verified answer, as the person, in the incident's project, linked to it. */
+async function requestRollback(issueKey) {
+  const run = await readRun(issueKey);
+  if (run?.rollbackKey) return { key: run.rollbackKey };
+  if (!canRequestRollback(run)) return { error: 'Only a finished, verified answer from telemetry can be proposed for a rollback.' };
+  const user = api.asUser();
+  const found = await user.requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project`, { headers: json });
+  if (!found.ok) return { error: `Jira answered ${found.status} for ${issueKey}.` };
+  const { fields } = await found.json();
+  const project = fields.project.key;
+  const meta = await user.requestJira(route`/rest/api/3/issue/createmeta/${project}/issuetypes`, { headers: json });
+  const types = meta.ok ? ((await meta.json()).issueTypes || []) : [];
+  const fileAs = async (type) => user.requestJira(route`/rest/api/3/issue`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ fields: { project: { key: project }, issuetype: { id: type.id },
+      summary: `Roll back ${run.verdict.answer}: root cause of ${issueKey} (Sherlog)`.slice(0, 255),
+      description: toRollbackAdf(run, { key: issueKey, summary: (fields.summary || '').trim() }) } }),
+  });
+  let type = pickWorkType(types);
+  if (!type) return { error: `You cannot create work items in ${project}, so the request could not be filed.` };
+  let made = await fileAs(type);
+  if (!made.ok && /\bchange\b/i.test(type.name)) { // a Change with required fields of its own: file it as a plain item
+    type = pickWorkType(types, { skipChange: true });
+    if (type) made = await fileAs(type);
+  }
+  if (!made.ok) return { error: `Jira refused the request (${made.status}).` };
+  const { key } = await made.json();
+  const linked = await user.requestJira(route`/rest/api/3/issueLink`, {
+    method: 'POST', headers: json,
+    body: JSON.stringify({ type: { name: 'Relates' }, inwardIssue: { key }, outwardIssue: { key: issueKey } }),
+  });
+  if (!linked.ok) console.error('sherlog rollback link failed', linked.status);
+  await kvs.set(runKey(issueKey), { ...run, rollbackKey: key });
+  return { key, type: type.name };
+}
+
+resolver.define('rollback', async ({ context }) => {
+  try {
+    return await requestRollback(issueKeyOf(context));
+  } catch (err) {
+    console.error('sherlog rollback request failed', err);
+    return { error: 'The request could not be filed. Try again in a minute.' };
+  }
 });
 resolver.define('spaces', async () => listSpaces());
 resolver.define('pir', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId));

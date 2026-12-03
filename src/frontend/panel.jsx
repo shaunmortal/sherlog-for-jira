@@ -5,6 +5,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import { toAdf } from '../report.js';
 import { feedbackLine } from '../feedback.js';
+import { canRequestRollback } from '../rollback.js';
 
 const POLL_MS = 3000;
 const SAYS = {
@@ -144,6 +145,31 @@ function Evidence({ run }) {
   );
 }
 
+/** After a verified answer from telemetry: file the rollback through the team's own change process. */
+function RollbackRequest({ run, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  if (run.rollbackKey) {
+    return <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>;
+  }
+  if (!canRequestRollback(run)) return null;
+  const request = async () => {
+    setBusy(true);
+    const r = await invoke('rollback');
+    setBusy(false);
+    if (r?.key) onChange({ ...run, rollbackKey: r.key });
+    else setNote(r?.error || 'The request could not be filed.');
+  };
+  return (
+    <Stack space="space.100">
+      <Heading as="h4">Fix it</Heading>
+      <Text>File a request to roll back {run.verdict.answer}, with this evidence, through your change process. Sherlog changes nothing itself; a person approves.</Text>
+      {note && <Text>{note}</Text>}
+      <Button isDisabled={busy} onClick={request}>{busy ? 'Filing…' : `Request a rollback of ${run.verdict.answer}`}</Button>
+    </Stack>
+  );
+}
+
 function Result({ run, onChange }) {
   if (run.phase === 'failed') {
     return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
@@ -157,6 +183,7 @@ function Result({ run, onChange }) {
         {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
       </Text>
       <Feedback run={run} onChange={onChange} />
+      <RollbackRequest run={run} onChange={onChange} />
       <Review run={run} />
     </Stack>
   );

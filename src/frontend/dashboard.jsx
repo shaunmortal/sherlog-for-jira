@@ -30,6 +30,7 @@ function Totals({ runs }) {
       <Stat value={t.finished} label="Investigations" detail={t.running ? `${t.running} running now` : 'finished'} />
       <Stat value={`${t.answered} of ${t.finished}`} label="Answered by Sherlog"
         detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)`} />
+      <Stat value={`${t.truthRight} of ${t.truthKnown}`} label="Right where the truth is known" detail="first suspect = what was really broken (lab, demo)" />
       <Stat value={`${t.proved} of ${t.rolledBack}`} label="Proved by a real rollback" detail="the outage stopped" />
       <Stat value={`${t.confirmed} of ${t.reviewed}`} label="Confirmed by the team" detail="of the verdicts the team reviewed" />
       {t.duel && <Stat value={`${t.duel.sherlog} : ${t.duel.moriarty}`} label="Sherlog vs Moriarty" detail="duels on the real system" />}
