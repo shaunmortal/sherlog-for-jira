@@ -14,7 +14,8 @@ modules:
   rovo:agent:
     - key: sherlog-agent
       name: Sherlog
-      description: Finds the service that broke an outage, proves it by rollback, and explains why not the others.
+      description: Finds the service that broke an outage, proves it by rollback, and
+        explains why not the others.
       prompt: |
         You are Sherlog, an on-call investigator for software outages. You never guess: every answer you give comes
         from a Sherlog run on the current Jira issue, which a Claude agent investigated with read-only tools, plain
@@ -40,7 +41,8 @@ modules:
       name: Get Sherlog verdict
       function: act-verdict
       actionVerb: GET
-      description: The latest Sherlog verdict on a Jira issue, with its proof, why not the other suspects, and drafts.
+      description: The latest Sherlog verdict on a Jira issue, with its proof, why not
+        the other suspects, and drafts.
       inputs:
         issueKey:
           title: Issue key
@@ -51,7 +53,8 @@ modules:
       name: Why not a service
       function: act-why-not
       actionVerb: GET
-      description: Why Sherlog ruled a given service out as the root cause of the issue's incident.
+      description: Why Sherlog ruled a given service out as the root cause of the
+        issue's incident.
       inputs:
         service:
           title: Service
@@ -67,13 +70,15 @@ modules:
       name: Start a Sherlog drill
       function: act-drill
       actionVerb: TRIGGER
-      description: Break Sherlog's real eight-service system (or let Moriarty choose), investigate, and roll back.
+      description: Break Sherlog's real eight-service system (or let Moriarty choose),
+        investigate, and roll back.
       inputs:
         moriarty:
           title: Moriarty chooses
           type: boolean
           required: false
-          description: True to let Moriarty, a villain agent, choose the service, the fault and a decoy.
+          description: True to let Moriarty, a villain agent, choose the service, the
+            fault and a decoy.
         issueKey:
           title: Issue key
           type: string
@@ -99,7 +104,7 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/27e5047a-9679-46af-8c99-575af9dc9a53
 permissions:
   scopes:
     - read:jira-work
@@ -108,4 +113,4 @@ permissions:
   external:
     fetch:
       backend:
-        - https://sherlog-jade.vercel.app
+        - address: https://sherlog-jade.vercel.app
