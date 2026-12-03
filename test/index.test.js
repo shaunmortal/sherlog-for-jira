@@ -10,6 +10,7 @@ const pushed = [];
 const defs = {};
 let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
 let sherlogFetch = async () => { throw new Error('no network in tests'); };
+let llm = async () => { throw new Error('no model in tests'); };
 
 mock.module('@forge/kvs', {
   namedExports: {
@@ -35,6 +36,7 @@ mock.module('@forge/kvs', {
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
   },
 });
+mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: { Queue: class { async push(e) { pushed.push(e); } } } });
 mock.module('@forge/resolver', {
   defaultExport: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return defs; } },
@@ -58,6 +60,7 @@ beforeEach(() => {
   store.clear(); secrets.clear(); pushed.length = 0;
   jira = async () => ok({});
   sherlogFetch = async () => { throw new Error('no network in tests'); };
+  llm = async () => { throw new Error('no model in tests'); };
 });
 
 test('a start is queued once; a second start while it runs is refused', async () => {
@@ -82,7 +85,7 @@ test('a finished run moves to the history when a new one starts, so nothing foun
 
 test('a repeated queue delivery is ignored, and a run replaced by a newer one never writes over it', async () => {
   store.set('run:INC-1', { phase: 'queued', kind: 'sample', requestId: 'A', updatedAt: Date.now() });
-  sherlogFetch = async () => {
+  llm = async () => {
     store.set('run:INC-1', { phase: 'queued', kind: 'sample', requestId: 'B', updatedAt: Date.now() }); // a newer run
     throw new Error('Sherlog unreachable');
   };
@@ -198,4 +201,62 @@ test('a fix check never writes over a run that started while it was checking', a
   assert.match((await call('verifyFix', {}, 'INC-4')).error, /new run started/);
   assert.equal(store.get('run:INC-4').requestId, 'new');
   assert.equal(store.get('run:INC-4').phase, 'queued');
+});
+
+test('the sample is investigated inside Atlassian on its Claude, and the verdict is posted as an internal comment', async () => {
+  store.set('run:INC-2', { phase: 'queued', kind: 'sample', requestId: 'R', updatedAt: Date.now() });
+  const script = [
+    [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"cache","metric":"latency_ms"}' } }],
+    [{ id: 'b', type: 'function', function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: 'cache', fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' }) } }],
+  ];
+  const models = [];
+  llm = async (req) => {
+    models.push(req.model);
+    return { choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] };
+  };
+  sherlogFetch = async () => { throw new Error('the sample never reaches Sherlog\'s server'); };
+  const posted = [];
+  jira = async (path, opts = {}) => {
+    if (String(path).endsWith('/comment') && opts.method === 'POST') posted.push(JSON.parse(opts.body));
+    return ok({}, 201);
+  };
+  await index.runJob({ body: { issueKey: 'INC-2', cloudId: 'c1', requestId: 'R', request: { kind: 'sample' } } });
+  const run = store.get('run:INC-2');
+  assert.equal(run.phase, 'done');
+  assert.equal(run.verdict.answer, 'cache');
+  assert.deepEqual(models, ['claude-haiku-5-5', 'claude-haiku-5-5']);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].properties[0].value.internal, true);
+});
+
+test("each site's share of investigations on Atlassian-hosted Claude is enforced when a run starts", async () => {
+  const hour = new Date().toISOString().slice(0, 13);
+  store.set('usage', { hour, hourRuns: 20, day: hour.slice(0, 10), dayRuns: 20 });
+  const refused = await call('start', { kind: 'sample' });
+  assert.match(refused.refused, /20 Sherlog investigations for this hour/);
+  assert.equal(pushed.length, 0);
+  assert.ok((await call('start', { kind: 'drill', service: 'payments', fault: 'latency' })).phase === 'queued'); // drills run in the lab
+});
+
+test("testing a team's store reads it straight from Atlassian, with its token, and says what it found", async () => {
+  jira = async (path) => (String(path).includes('mypermissions') ? ok({ permissions: { ADMINISTER: { havePermission: true } } }) : ok({}));
+  const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
+  const demo = fixtures.stores['demo-store'];
+  const asked = [];
+  sherlogFetch = async (url, init) => {
+    asked.push({ url, auth: init?.headers?.Authorization });
+    const answer = demo.answers[new URL(url).searchParams.get('query')];
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  };
+  const realNow = Date.now;
+  Date.now = () => demo.end * 1000;
+  try {
+    const found = await call('settings:test', { url: 'https://prom.example.com', token: 't0k', config: { queries: demo.queries } });
+    assert.equal(found.services.length, 11);
+    assert.equal(found.alarm, true);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(asked.length, 4);
+  assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?') && a.auth === 'Bearer t0k'));
 });

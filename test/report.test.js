@@ -80,3 +80,9 @@ test('what the fix check found reads plainly, for a team store and for the demo 
   assert.match(toText({ phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] },
     fixCheck: { cleared: true, service: 'db', method: 'replay' } }), /stopped/);
 });
+
+test('the report says where the investigation ran: inside Atlassian for the team\'s telemetry, the lab for a drill', () => {
+  const done = (kind) => JSON.stringify(toAdf({ phase: 'done', kind, verdict: { answer: 'cache', causes: [] } }));
+  for (const kind of ['upload', 'sample', 'monitoring']) assert.match(done(kind), /inside Atlassian on Atlassian-hosted Claude/);
+  assert.match(done('drill'), /in Sherlog's lab/);
+});

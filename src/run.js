@@ -1,6 +1,13 @@
 // One Sherlog run, start to finish, inside a Forge queue consumer (up to 900 s). Progress goes through `save` so the
 // issue panel and Rovo can read it while it runs. What is kept is a small summary, never the raw telemetry.
+// An investigation of the team's own telemetry (a file, their monitoring, the sample) runs here, inside Atlassian, on
+// Atlassian-hosted Claude; a drill runs in Sherlog's own lab, which holds nothing of the team's.
 import { SherlogError } from './sherlog.js';
+import { investigateAuto } from './engine/agent.js';
+import { hasBaseline, stillAbnormal } from './engine/checks.js';
+import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
+import { fetchDocument } from './engine/prometheus.js';
+import { EVIDENCE_Z } from './engine/tools.js';
 
 export const POLL_MS = 2000;
 export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
@@ -28,7 +35,7 @@ export function summarizeVerdict(v) {
   if (!v) return null;
   const out = Object.fromEntries(VERDICT_FIELDS.filter((k) => v[k] != null).map((k) => [k, v[k]]));
   out.causes = (v.causes || []).slice(0, 5).map((c) => ({
-    service: c.service, fault: c.fault ?? null, confidence: c.confidence ?? null, reason: c.reason ?? '', verified: !!c.verified,
+    service: c.service, fault: c.fault ?? c.fault_type ?? null, confidence: c.confidence ?? null, reason: c.reason ?? '', verified: !!c.verified,
     evidence: (c.evidence || []).slice(0, MAX_CITED).map(String), verify_note: c.verify_note ? String(c.verify_note).slice(0, 200) : null,
   }));
   if (v.blast) out.blast = { abnormal: v.blast.abnormal || [], explained: v.blast.explained || [] };
@@ -108,34 +115,79 @@ export async function runDrill(client, { service, fault, moriarty = false, model
 
 /** The agent on a team's own telemetry (a sherlog-incident/1 document attached to the issue). No rollback: Sherlog
     never touches a team's systems. */
-export async function runUpload(client, incident, model, save, clock, kind = 'upload') {
-  const { job } = await client.startJob(incident, model);
-  let state = { kind, phase: 'investigating' };
+// --- investigations inside Atlassian ---------------------------------------------------------------------------
+
+/** Sherlog's demo store answers these queries; a team's store, the ones its admin saved. */
+export const DEMO_QUERIES = Object.fromEntries(METRICS.map((m) => [m, `sherlog_demo_${m}`]));
+const ABNORMAL_SHOWN = 3;
+
+function incidentOf(doc) {
+  try {
+    return readDoc(doc);
+  } catch (err) {
+    throw new SherlogError(`The telemetry was refused: ${err.message}`);
+  }
+}
+
+/** The store as the engine reads it: {url, demo, config: {queries, service_label, calls, rename}}. */
+function sourceOf(store) {
+  if (store.demo) return { url: store.url, queries: DEMO_QUERIES };
+  const config = store.config || {};
+  return { url: store.url, queries: config.queries || {}, service_label: config.service_label, calls: config.calls ?? null, rename: config.rename ?? {} };
+}
+
+/** The sherlog-incident/1 document a store holds for the 10 minutes ending at `end`; `get` fetches one URL. */
+export async function readStore(store, end, get) {
+  try {
+    return await fetchDocument(sourceOf(store), end, get);
+  } catch (err) {
+    if (err instanceof SherlogError) throw err;
+    throw new SherlogError(`Reading your monitoring failed: ${err.message}`);
+  }
+}
+
+/** Test a store: its services, and whether an alarm is firing now and where. */
+export async function checkStore(store, now, get) {
+  const inc = incidentOf(await readStore(store, now, get));
+  const abnormal = zscoreRanking(inc).filter((s) => inc.worst(s)[1] >= EVIDENCE_Z).slice(0, ABNORMAL_SHOWN);
+  return { services: inc.services, alarm: inc.alarm !== null, abnormal };
+}
+
+/** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. */
+export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
+  const inc = incidentOf(doc);
+  if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
+  let state = { kind, phase: 'investigating', ...extra };
   await save(state);
-  const got = await pollUntil((n) => client.jobEvents(job, n), 0, (e) => e.type === 'agent_end', clock);
-  const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));
-  if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
-  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events), trail: trailOf(got.events) };
+  const until = clock.now() + RUN_DEADLINE_MS;
+  const timed = (request) => (clock.now() > until ? Promise.reject(new SherlogError('The investigation took too long.')) : chat(request));
+  const events = await investigateAuto(inc, timed);
+  const verdict = summarizeVerdict(events.find((e) => e.type === 'verdict'));
+  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events) };
   await save(state);
   return state;
 }
 
-/**
- * An investigation of the 10 minutes before `end` straight from the team's monitoring store. Sherlog reads the
- * store itself; for Sherlog's demo store, what it really broke is read afterwards and shown with the verdict.
- */
-export async function runSource(client, source, end, model, save, clock) {
-  const started = await client.startSourceJob(source, end, model);
-  let state = { kind: 'monitoring', phase: 'investigating', demo: !!started.demo, end: started.end ?? end };
-  await save(state);
-  const got = await pollUntil((n) => client.jobEvents(started.job, n), 0, (e) => e.type === 'agent_end', clock);
-  const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));
-  if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
-  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events), trail: trailOf(got.events) };
-  if (started.demo) {
-    const truth = await client.demoTruth(started.end);
-    state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: verdict.causes?.[0]?.service === truth.root } };
+/** From the team's monitoring (or Sherlog's demo store, whose truth is then known): read, then investigate. */
+export async function runStore(store, end, chat, get, truthOf, save, clock) {
+  const doc = await readStore(store, end, get);
+  let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end });
+  if (store.demo) {
+    const truth = await truthOf(end);
+    state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: state.verdict?.causes?.[0]?.service === truth.root } };
+    await save(state);
   }
-  await save(state);
   return state;
+}
+
+/** After the team's rollback: the incident's 10 minutes and the last 10, read again; every reading's last minute
+    against the incident's healthy baseline. No AI. */
+export async function verifyStoreFix(store, end, now, get) {
+  const before = incidentOf(await readStore(store, end, get));
+  if (!hasBaseline(before)) {
+    throw new SherlogError("The incident's 10 minutes show nothing abnormal at their end against their first 5, so there is "
+      + 'no healthy baseline to judge the fix by. Investigate again with the time the incident started, then check the fix.');
+  }
+  const still = stillAbnormal(before, incidentOf(await readStore(store, now, get)));
+  return { cleared: !still.length, still_abnormal: still, method: 'monitoring' };
 }

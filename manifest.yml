@@ -191,6 +191,10 @@ modules:
           type: integer
           required: false
           description: How many minutes ago the incident started, if the person says; leave it out for just now.
+  llm:
+    - key: sherlog-llm
+      model:
+        - claude
   function:
     - key: resolver
       handler: index.handler
@@ -246,6 +250,10 @@ permissions:
     - write:page:confluence
     - read:space:confluence
   external:
+    # a team's monitoring store, approved by its Jira admin in Atlassian's own dialog (Sherlog settings)
+    configurable:
+      enabled: true
     fetch:
       backend:
+        # Sherlog's lab (drills, Moriarty) and its demo store: none of the team's data goes there
         - address: https://sherlog-jade.vercel.app

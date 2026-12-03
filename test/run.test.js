@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { RUN_DEADLINE_MS, runDrill, runSource, runUpload, summarizeVerdict, trailOf } from '../src/run.js';
+import { readFileSync } from 'node:fs';
+import { checkStore, runLocal, runStore, verifyStoreFix, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -54,53 +55,6 @@ test('with no suspect nothing is rolled back, and an error event ends the run wi
   await assert.rejects(runDrill(scriptedLab({ error: 'Opus failed' }), { moriarty: true }, async () => {}, clock()), /Opus failed/);
 });
 
-test('an upload is investigated through a polled job', async () => {
-  const events = [{ type: 'telemetry' }, VERDICT, { type: 'agent_end' }];
-  const client = { startJob: async () => ({ job: 'J' }), jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }) };
-  const final = await runUpload(client, { services: [] }, 'auto', async () => {}, clock());
-  assert.equal(final.kind, 'upload');
-  assert.deepEqual(final.verdict.blast, { abnormal: ['payments', 'orders'], explained: ['payments', 'orders'] });
-  assert.equal(summarizeVerdict(null), null);
-});
-
-test('the sample outage runs like an upload but keeps its own kind', async () => {
-  const events = [VERDICT, { type: 'agent_end' }];
-  const client = { startJob: async () => ({ job: 'J' }), jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }) };
-  const saved = [];
-  const final = await runUpload(client, { services: [] }, 'auto', async (st) => saved.push(st.kind), clock(), 'sample');
-  assert.equal(final.kind, 'sample');
-  assert.deepEqual([...new Set(saved)], ['sample']);
-});
-
-test("a run from the team's monitoring reads the store, and the demo store's truth is shown after", async () => {
-  const events = [VERDICT, { type: 'agent_end' }];
-  const asked = [];
-  const client = {
-    startSourceJob: async (source, end) => { asked.push({ source, end }); return { job: 'J', demo: true, end: 1700 }; },
-    jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }),
-    demoTruth: async (at) => ({ root: 'payments', fault: 'latency', at }),
-  };
-  const source = { url: 'https://sherlog-jade.vercel.app/demo/prometheus' };
-  const final = await runSource(client, source, 1700, 'auto', async () => {}, clock());
-  assert.deepEqual(asked, [{ source, end: 1700 }]);
-  assert.equal(final.kind, 'monitoring');
-  assert.equal(final.demo, true);
-  assert.deepEqual(final.truth, { root: 'payments', fault: 'latency', decoy: null, aiRight: true });
-  assert.equal(final.end, 1700); // the moment investigated, for checking the fix later
-});
-
-test("a team's own store has no truth to show: the team says whether it was right", async () => {
-  const events = [VERDICT, { type: 'agent_end' }];
-  const client = {
-    startSourceJob: async () => ({ job: 'J', demo: false, end: 1 }),
-    jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }),
-    demoTruth: async () => { throw new Error('never asked for a team store'); },
-  };
-  const final = await runSource(client, { url: 'https://prom.example.com' }, 1, 'auto', async () => {}, clock());
-  assert.equal(final.demo, false);
-  assert.equal(final.truth, undefined);
-});
-
 test("the evidence trail is the final investigation's calls, one line each, and the verdict keeps its citations", () => {
   const tool = (id, name, args, text) => ({ type: 'tool', id, name, args, text, error: false });
   const events = [
@@ -134,4 +88,65 @@ test("a drill that never finishes is stopped by one deadline for the whole run, 
   };
   await assert.rejects(runDrill(client, { service: 'payments', fault: 'latency' }, async () => {}, c), /too long/);
   assert.ok(c.now() <= RUN_DEADLINE_MS + 5000, `stopped at ${c.now() / 60000} min`);
+});
+
+// --- investigations inside Atlassian, with a scripted model and recorded store answers --------------------------
+
+const parity = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
+const SAMPLE = parity.incidents.sample.doc;
+const DEMO = parity.stores['demo-store'];
+const toolCall = (name, args) => ({ id: `t${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+const answering = (service, metric = 'latency_ms') => {
+  const script = [[toolCall('get_metric', { service, metric })],
+    [toolCall('submit_ranking', { causes: [{ service, fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
+  return async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+};
+const recorded = (store) => async (url) => store.answers[new URL(url).searchParams.get('query')];
+
+/** A store's answers built from a document's 120 readings ending at `end`, as Prometheus would give them. */
+function answersFrom(doc, end) {
+  const at = (k) => end - (119 - k) * 5;
+  return async (url) => {
+    const metric = new URL(url).searchParams.get('query').replace('sherlog_demo_', '');
+    return { status: 'success', data: { resultType: 'matrix', result: Object.entries(doc.series).map(([service, m]) => ({
+      metric: { service }, values: [[at(-1), String(m[metric][0])], ...m[metric].map((v, k) => [at(k), String(v)]), [at(120), String(m[metric][119])]] })) } };
+  };
+}
+
+test('a file is investigated inside Atlassian: progress, then a verdict with its trail', async () => {
+  const saved = [];
+  const final = await runLocal(structuredClone(SAMPLE), answering('cache'), async (s) => { saved.push(s.phase); }, clock(), 'sample');
+  assert.deepEqual(saved, ['investigating', 'done']);
+  assert.equal(final.verdict.answer, 'cache');
+  assert.equal(final.verdict.causes[0].fault, 'latency');
+  assert.deepEqual(final.trail.map((t) => t.id), ['c0', 'c1']);
+});
+
+test('telemetry with no alarm, or that is not a sherlog-incident/1 document, is refused with the reason', async () => {
+  const healthy = parity.incidents.healthy.doc;
+  await assert.rejects(runLocal(structuredClone(healthy), answering('cache'), async () => {}, clock(), 'upload'), /No alarm fired/);
+  await assert.rejects(runLocal({ format: 'nope' }, answering('cache'), async () => {}, clock(), 'upload'), /refused: format must be/);
+});
+
+test("an incident from the demo store is read, investigated and scored against the demo's truth", async () => {
+  const store = { url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true };
+  const final = await runStore(store, DEMO.end, answering('email', 'error_rate'), recorded(DEMO), async () => ({ root: 'email', fault: 'errors' }), async () => {}, clock());
+  assert.equal(final.kind, 'monitoring');
+  assert.equal(final.end, DEMO.end);
+  assert.deepEqual(final.truth, { root: 'email', fault: 'errors', decoy: null, aiRight: true });
+  const checked = await checkStore(store, DEMO.end, recorded(DEMO));
+  assert.equal(checked.services.length, 11);
+  assert.equal(checked.alarm, true);
+});
+
+test("a fix is verified on the team's own store: cleared when the readings are back to normal, not while broken", async () => {
+  const store = { url: 'https://prom.example.com', config: { queries: Object.fromEntries(['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'].map((m) => [m, `sherlog_demo_${m}`])) } };
+  const now = DEMO.end + 1800;
+  const healthy = answersFrom(parity.incidents.healthy.doc, now);
+  const get = (url) => (Number(new URL(url).searchParams.get('end')) > DEMO.end + 60 ? healthy(url) : recorded(DEMO)(url));
+  assert.deepEqual(await verifyStoreFix(store, DEMO.end, now, get), { cleared: true, still_abnormal: [], method: 'monitoring' });
+  const stillBroken = answersFrom(DEMO.doc, now); // the rollback changed nothing: the outage, as it was, is now
+  const broken = await verifyStoreFix(store, DEMO.end, now, (url) => (Number(new URL(url).searchParams.get('end')) > DEMO.end + 60 ? stillBroken(url) : recorded(DEMO)(url)));
+  assert.equal(broken.cleared, false);
+  assert.ok(broken.still_abnormal.length);
 });

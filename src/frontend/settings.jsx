@@ -2,10 +2,23 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Button, Inline, Label, SectionMessage, Spinner, Stack, Text, TextArea, Textfield, Toggle,
 } from '@forge/react';
-import { invoke } from '@forge/bridge';
+import { invoke, permissions } from '@forge/bridge';
 import { DEMO_URL, TEMPLATE } from '../settings.js';
 
 const PRETTY = (config) => JSON.stringify(config, null, 2);
+const EGRESS_KEY = 'monitoring-store';
+
+/** Let Sherlog's backend reach the store: Atlassian asks the admin in its own dialog, once per store. */
+async function allowStore(url) {
+  const origin = new URL(url.trim()).origin;
+  const kept = await permissions.egress.get({ keys: [EGRESS_KEY] }).catch(() => null);
+  if (kept?.results?.some((r) => r.configured?.some((c) => c.domain === origin))) return;
+  await permissions.egress.set({ egresses: [{
+    key: EGRESS_KEY,
+    description: 'Your monitoring store: Sherlog reads 10 minutes of metrics from it when it investigates an incident.',
+    configured: [{ domain: origin, type: ['FETCH_BACKEND_SIDE'] }],
+  }] });
+}
 
 function App() {
   const [loaded, setLoaded] = useState(null);
@@ -30,12 +43,24 @@ function App() {
 
   const demo = url.trim().replace(/\/+$/, '') === DEMO_URL;
   const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto });
+  /** For the team's own store, Atlassian's approval first; false (with a note) when it is not given. */
+  const allowed = async () => {
+    if (demo) return true;
+    try {
+      await allowStore(url);
+      return true;
+    } catch (err) {
+      setNote({ appearance: 'error', title: 'Sherlog may not reach this store', text: `Atlassian did not allow the connection${err?.message ? ` (${err.message})` : ''}. Only a Jira admin can approve it.` });
+      return false;
+    }
+  };
   const test = async () => {
     setBusy(true);
+    if (!(await allowed())) return setBusy(false);
     const r = await invoke('settings:test', payload());
     setBusy(false);
     if (r?.error || !r?.services) {
-      setNote({ appearance: 'error', title: 'The store could not be read', text: r?.error || 'No answer from Sherlog.' });
+      setNote({ appearance: 'error', title: 'The store could not be read', text: r?.error || 'No answer from the store.' });
       return;
     }
     setNote({
@@ -46,6 +71,7 @@ function App() {
   };
   const save = async () => {
     setBusy(true);
+    if (!(await allowed())) return setBusy(false);
     const r = await invoke('settings:save', payload());
     setBusy(false);
     setToken('');
@@ -61,6 +87,7 @@ function App() {
         Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
         minutes before the incident from your Prometheus-compatible store (Prometheus, Grafana Mimir, Thanos,
         VictoriaMetrics, Grafana Cloud), finds the service that broke, and posts the verdict as an internal comment.
+        It all happens inside Atlassian, on Atlassian-hosted Claude: your metrics go to no one else.
       </Text>
       <SectionMessage appearance="information" title="No Prometheus to hand?">
         <Stack space="space.100">
@@ -100,9 +127,9 @@ function App() {
       </Inline>
       {note && <SectionMessage appearance={note.appearance} title={note.title}><Text>{note.text}</Text></SectionMessage>}
       <Text size="small">
-        The URL and queries are kept in this site's app storage, the token as a secret; Sherlog receives them only
-        when it reads the store, and keeps neither. Sherlog queries only public https addresses and never follows a
-        redirect.
+        The URL and queries are kept in this site's app storage, the token as a secret. Sherlog reads your store from
+        Atlassian's own servers, only after you approve it in Atlassian's dialog (you can remove it any time in
+        Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a summary of each verdict.
       </Text>
     </Stack>
   );

@@ -5,8 +5,11 @@ import Resolver from '@forge/resolver';
 import api, { fetch, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
+import { chat } from '@forge/llm';
 import { makeClient, SherlogError } from './sherlog.js';
-import { runDrill, runSource, runUpload } from './run.js';
+import { checkStore, runDrill, runLocal, runStore, verifyStoreFix } from './run.js';
+import SAMPLE from './samples/checkout-outage.js';
+import { countRun } from './limits.js';
 import { fixLine, toAdf, toPirAdf, toRollbackAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 import { issueFor } from './access.js';
@@ -22,6 +25,10 @@ const queue = new Queue({ key: 'sherlog-runs' });
 class Superseded extends Error {}
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
 const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample', 'monitoring']);
+// investigated inside Atlassian on Atlassian-hosted Claude, billed to the app's developer: each site has a share
+const LOCAL_KINDS = new Set(['upload', 'sample', 'monitoring']);
+const USAGE_KEY = 'usage';
+const MAX_ANSWER_CHARS = 5_000_000; // one query's answer; ten minutes of a few dozen series is far less
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 const runKey = (issueKey) => `run:${issueKey}`;
@@ -92,13 +99,32 @@ const SOURCE_KEY = 'source';
 const TOKEN_KEY = 'source-token';
 const NOT_CONNECTED = 'Connect your monitoring first: a Jira admin can add it in Jira settings, Apps, Sherlog settings.';
 
-/** The store as Sherlog's API takes it, with its token, or null when none is connected. */
-async function storeForSherlog() {
+/** The connected store as kept, and its token, or null when none is connected. */
+async function connectedStore() {
   const kept = await kvs.get(SOURCE_KEY);
   if (!kept?.url) return null;
-  const token = kept.demo ? null : await kvs.getSecret(TOKEN_KEY);
-  return { url: kept.url, ...(kept.config ? { config: kept.config } : {}), ...(token ? { token } : {}) };
+  return { store: kept, token: kept.demo ? null : await kvs.getSecret(TOKEN_KEY) };
 }
+
+/** GET one query_range URL from the store, straight from Atlassian, with the store's token if it has one. */
+const storeGet = (token) => async (url) => {
+  let res;
+  try {
+    res = await fetch(url, { headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+  } catch (err) {
+    console.error('sherlog store fetch failed', err?.message);
+    throw new SherlogError('Sherlog could not reach your monitoring store. A Jira admin saves it in Sherlog settings and approves '
+      + 'the connection Atlassian asks about; the store must be reachable from the internet.');
+  }
+  const text = await res.text();
+  if (text.length > MAX_ANSWER_CHARS) throw new SherlogError("Your store's answer is too large for one 10-minute window.");
+  if (!res.ok) throw new SherlogError(`Your monitoring store answered ${res.status}${[401, 403].includes(res.status) ? ': check its token in Sherlog settings' : ''}.`);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new SherlogError('Your monitoring store did not answer with JSON: give the base URL of its Prometheus API.');
+  }
+};
 
 /** Whether the person asking is a Jira admin: settings are theirs alone, whatever page sent the request. */
 async function isAdmin() {
@@ -121,6 +147,11 @@ async function start(issueKey, cloudId, request, by) {
   const current = await readRun(issueKey);
   if (busy(current)) return { ...current, refused: 'Sherlog is already working on this issue.' };
   const clean = cleanRequest(request);
+  if (LOCAL_KINDS.has(clean.kind)) {
+    const counted = countRun(await kvs.get(USAGE_KEY), new Date()); // ponytail: read-then-write, may undercount a burst
+    if (counted.refused) return { ...(current ?? {}), refused: counted.refused };
+    await kvs.set(USAGE_KEY, counted.usage);
+  }
   // ponytail: read-then-write, so two starts in the same instant can both queue; the consumer's requestId check
   // then lets only the later one write
   await archive(issueKey, current);
@@ -270,13 +301,12 @@ resolver.define('settings:save', async ({ payload }) => {
     return { error: err.message };
   }
 });
-resolver.define('settings:test', async ({ payload, context }) => {
+resolver.define('settings:test', async ({ payload }) => {
   if (!(await isAdmin())) return { error: 'Only a Jira admin can test the store.' };
   try {
     const settings = cleanSettings(payload);
     const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
-    const store = { url: settings.url, ...(settings.config ? { config: settings.config } : {}), ...(token ? { token } : {}) };
-    return await sherlog(context.cloudId).checkSource(store, Date.now() / 1000);
+    return await checkStore(settings, Date.now() / 1000, storeGet(token));
   } catch (err) {
     return { error: err.message };
   }
@@ -327,12 +357,15 @@ async function verifyFix(issueKey, cloudId) {
   const run = await readRun(issueKey);
   if (!run?.rollbackKey) return { error: 'Request the rollback first, then check the fix once it is done.' };
   if (run.kind !== 'monitoring') return { error: 'The fix can be checked for an incident investigated from monitoring.' };
-  const store = await storeForSherlog();
-  if (!store) return { error: NOT_CONNECTED };
+  const connected = await connectedStore();
+  if (!connected) return { error: NOT_CONNECTED };
   // without the moment it read, the check would compare against the wrong window: refuse rather than guess
   if (run.end == null) return { error: 'This run is older than the fix check. Investigate from monitoring again, then check the fix.' };
   const { end } = run;
-  const found = await sherlog(cloudId).verifyFix(store, end, run.verdict.answer);
+  const { store, token } = connected;
+  // the demo store has no "now" of its own: Sherlog replays its outage with the service rolled back
+  const found = store.demo ? await sherlog(cloudId).verifyFix({ url: store.url }, end, run.verdict.answer)
+    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token));
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
@@ -387,15 +420,14 @@ export async function runJob(event) {
   try {
     const client = sherlog(cloudId);
     if (request.kind === 'monitoring') {
-      const store = await storeForSherlog();
-      if (!store) throw new SherlogError(NOT_CONNECTED);
-      final = await runSource(client, store, request.end, 'auto', save, clock);
+      const connected = await connectedStore();
+      if (!connected) throw new SherlogError(NOT_CONNECTED);
+      final = await runStore(connected.store, request.end, chat, storeGet(connected.token), (at) => client.demoTruth(at), save, clock);
+    } else if (LOCAL_KINDS.has(request.kind)) {
+      const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
+      final = await runLocal(doc, chat, save, clock, request.kind);
     } else {
-      const incident = request.kind === 'sample' ? await client.sample()
-        : request.kind === 'upload' ? await readAttachment(request.attachmentId) : null;
-      final = incident
-        ? await runUpload(client, incident, 'auto', save, clock, request.kind)
-        : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
+      final = await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
     }
   } catch (err) {
     if (err instanceof Superseded) return console.log('sherlog run superseded', issueKey);
@@ -529,7 +561,7 @@ export async function monitoringAction(payload, context) {
   const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
   console.log('sherlog action monitoringAction', issueKey || 'refused');
   if (refusal) return refusal;
-  if (!(await storeForSherlog())) return NOT_CONNECTED;
+  if (!(await connectedStore())) return NOT_CONNECTED;
   const ago = Number(payload?.startedMinutesAgo);
   const end = Number.isFinite(ago) ? windowEnd(Math.min(ago, MAX_MINUTES_AGO)) : undefined;
   try {

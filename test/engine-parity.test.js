@@ -1,0 +1,74 @@
+// The JavaScript engine against the engine of record: test/fixtures/engine-parity.json is written by the Sherlog
+// server's scripts/parity_fixtures.py. For every upload in it, the port must derive the same alarm and baselines,
+// give every tool call the same text and the same evidence, judge every submission the same way, and run the same
+// blast-radius, why-not, update and fix checks.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { readDoc, zscoreRanking } from '../src/engine/incident.js';
+import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, ANSWER_CONFIDENCE, EVIDENCE_Z, MAX_TOOL_ROUNDS } from '../src/engine/tools.js';
+import { fetchDocument } from '../src/engine/prometheus.js';
+import { blastRadius, graphRanking, handoffReason, hasBaseline, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
+
+const fixtures = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
+
+/** The same calls, in the same order, as the fixture script makes. */
+function asks(inc) {
+  return [
+    ['top_anomalies', {}],
+    ...inc.services.flatMap((s) => inc.measured[s].map((m) => ['get_metric', { service: s, metric: m }])),
+    ...inc.services.map((s) => ['get_logs', { service: s }]),
+    ...inc.services.map((s) => ['get_dependencies', { service: s }]),
+    ['get_metric', { service: 'nope', metric: inc.metrics[0] }],
+    ['get_metric', { service: inc.services[0], metric: 'nope' }],
+    ['get_logs', {}], ['read_secrets', { service: inc.services[0] }], ['get_logs', ['not', 'an', 'object']],
+  ];
+}
+
+test('the engine constants are the engine of record\'s', () => {
+  assert.deepEqual({ max_tool_rounds: MAX_TOOL_ROUNDS, evidence_z: EVIDENCE_Z, answer_confidence: ANSWER_CONFIDENCE }, fixtures.engine);
+});
+
+for (const [name, f] of Object.entries(fixtures.incidents)) {
+  test(`${name}: the port derives, says and judges exactly what the engine of record does`, () => {
+    const inc = readDoc(structuredClone(f.doc));
+    assert.equal(inc.alarm, f.alarm, 'alarm');
+    assert.equal(inc.now, f.now, 'now');
+    if (f.alarm === null) return;
+    for (const [key, stats] of Object.entries(f.stats)) assert.deepEqual(inc.stats.get(key), stats, `baseline of ${key}`);
+    for (const [key, z] of Object.entries(f.window_z)) assert.equal(inc.windowZ(...key.split('|')), z, `window z of ${key}`);
+    assert.deepEqual(zscoreRanking(inc), f.zscore_ranking, 'z-score ranking');
+    assert.deepEqual(graphRanking(inc), f.graph_ranking, 'graph ranking');
+    assert.equal(systemPrompt(inc), f.system, 'system prompt');
+    assert.deepEqual(toolsFor(inc), f.tools, 'tool schemas');
+
+    const made = asks(inc).map(([tool, args], i) => runTool(inc, tool, args, `c${i}`));
+    assert.equal(made.length, f.calls.length);
+    made.forEach((c, i) => assert.deepEqual({ ...c, shows: [...c.shows].sort() }, f.calls[i], `call ${c.id} ${c.name}`));
+    assert.equal(alertText(inc, made[0]), f.alert, 'alert');
+
+    const calls = Object.fromEntries(made.map((c) => [c.id, c]));
+    for (const v of f.verdicts) {
+      const verdict = buildVerdict(structuredClone(v.raw), calls);
+      assert.deepEqual(verdict, v.verdict, `verdict of ${JSON.stringify(v.raw).slice(0, 80)}`);
+      assert.equal(handoffReason(inc, verdict), v.handoff, 'handoff');
+      if (verdict.answer) {
+        assert.deepEqual(blastRadius(inc, verdict.answer), v.blast, 'blast of the answer');
+        assert.deepEqual(whyNot(inc, verdict.answer, verdict.causes), v.why_not, 'why not');
+      }
+    }
+    for (const [s, blast] of Object.entries(f.blast)) assert.deepEqual(blastRadius(inc, s), blast, `blast of ${s}`);
+    for (const [text, flags] of Object.entries(f.update_flags)) assert.deepEqual(updateFlags(text, inc.services), flags, `flags of ${text}`);
+    assert.equal(hasBaseline(inc), f.fix.has_baseline, 'has a baseline');
+    assert.deepEqual(stillAbnormal(inc, inc), f.fix.still_abnormal_self, 'still abnormal');
+  });
+}
+
+for (const [name, store] of Object.entries(fixtures.stores)) {
+  test(`${name}: a store read from Prometheus answers becomes the same document`, async () => {
+    const get = async (url) => store.answers[new URL(url).searchParams.get('query')];
+    const doc = await fetchDocument({ url: 'https://demo.example/demo/prometheus', queries: store.queries }, store.end, get);
+    assert.deepEqual(doc, store.doc);
+    readDoc(doc); // and it is accepted as an upload is
+  });
+}

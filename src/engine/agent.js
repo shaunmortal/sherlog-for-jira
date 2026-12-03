@@ -1,0 +1,127 @@
+// The investigating agent, ported from the engine of record (investigate.py's loop and auto route), talking to
+// Atlassian-hosted Claude through Forge LLMs: telemetry and logs never leave Atlassian. `chat` is @forge/llm's chat
+// (a fake in tests). The events are the ones the Sherlog server's jobs produce, so the rest of the app reads them
+// unchanged; the last is always a verdict.
+import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, MAX_TOOL_ROUNDS } from './tools.js';
+import { blastRadius, handoffReason, updateFlags, whyNot } from './checks.js';
+import { pyRepr } from './pynum.js';
+
+export const CHEAP = 'claude-haiku-5-5';
+export const STRONG = 'claude-opus-5-5';
+const MAX_TOKENS = 16000;
+
+const toolEvent = (c) => ({ type: 'tool', id: c.id, name: c.name, args: c.args, text: c.text, error: c.error });
+const textOf = (content) => (typeof content === 'string' ? content : (content || []).filter((p) => p?.type === 'text').map((p) => p.text).join(''));
+
+/** A tool call's arguments: Forge sends them as a JSON string. Anything unparseable stays as it came, and the tool
+    then answers that arguments must be an object. */
+function argsOf(raw) {
+  if (typeof raw !== 'string') return raw ?? {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+
+const isDict = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+async function agentLoop(inc, chat, model, emit) {
+  const schemas = toolsFor(inc);
+  const offered = new Set(schemas.map((t) => t.name));
+  const tools = schemas.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+  const first = runTool(inc, 'top_anomalies', {}, 'c0');
+  let calls = { c0: first };
+  emit(toolEvent(first));
+  let messages = [{ role: 'system', content: systemPrompt(inc) }, { role: 'user', content: alertText(inc, first) }];
+  let usage = { input_tokens: 0, output_tokens: 0, model_calls: 0 };
+
+  for (let round = 0; round < MAX_TOOL_ROUNDS + 2; round += 1) {
+    const response = await chat({ model, messages, tools, max_completion_tokens: MAX_TOKENS });
+    usage = {
+      input_tokens: usage.input_tokens + (response.usage?.input_tokens ?? 0),
+      output_tokens: usage.output_tokens + (response.usage?.output_tokens ?? 0),
+      model_calls: usage.model_calls + 1,
+    };
+    const choice = response.choices?.[0] ?? {};
+    if (choice.finish_reason === 'refusal') {
+      emit({ type: 'error', message: 'The model declined to continue this investigation.' });
+      break;
+    }
+    const message = choice.message ?? {};
+    const uses = message.tool_calls ?? [];
+    messages = [...messages, { role: 'assistant', content: textOf(message.content), ...(uses.length ? { tool_calls: uses } : {}) }];
+
+    const submission = uses.find((u) => u.function?.name === 'submit_ranking');
+    if (submission) {
+      const raw = argsOf(submission.function.arguments);
+      return emit({ ...buildVerdict(isDict(raw) ? raw : {}, calls), usage, model });
+    }
+    if (!uses.length) {
+      messages = [...messages, { role: 'user', content: 'Call submit_ranking now with your best ranking.' }];
+      continue;
+    }
+    for (const use of uses) {
+      const id = `c${Object.keys(calls).length}`;
+      const name = use.function?.name;
+      const call = offered.has(name) ? runTool(inc, name, argsOf(use.function?.arguments), id)
+        : { id, name, args: {}, text: `[${id}] error: tool ${pyRepr(name)} is not available`, shows: [], error: true };
+      calls = { ...calls, [id]: call };
+      emit(toolEvent(call));
+      messages = [...messages, { role: 'tool', tool_call_id: use.id, content: call.text }];
+    }
+    if (round >= MAX_TOOL_ROUNDS - 1) messages = [...messages, { role: 'user', content: 'Tool budget used up: call submit_ranking now.' }];
+  }
+  return emit({ ...buildVerdict({}, calls), usage, model });
+}
+
+/** A failure as a person can act on it, never a stack trace. */
+function failureMessage(err) {
+  const status = err?.status;
+  if (status === 429) return "Atlassian's Claude rate limit was reached; try again in a minute.";
+  if (status === 401 || status === 403) return "This app may not use Atlassian's Claude models right now.";
+  if (status) return `Atlassian's Claude answered with an error (${status}).`;
+  return 'The investigation hit an unexpected error.';
+}
+
+/** One model's investigation; the last event emitted is always its verdict. */
+export async function investigate(inc, chat, model, emit) {
+  if (inc.alarm === null) {
+    emit({ type: 'error', message: 'No alarm fired, so there is nothing to investigate.' });
+    return emit(buildVerdict({}, {}));
+  }
+  try {
+    return await agentLoop(inc, chat, model, emit);
+  } catch (err) { // the last line of defence: the events always end with a verdict
+    console.error('sherlog investigation failed', model, err?.status ?? '', err?.message ?? err);
+    const message = failureMessage(err);
+    emit({ type: 'error', message });
+    return emit({ ...buildVerdict({}, {}), escalation: `investigation failed: ${message}` });
+  }
+}
+
+/** Cheapest model first; only when its answer does not stand does the strongest take over, afresh. Returns every
+    event in order, the final verdict carrying the checks the server adds: update flags, blast radius, why not. */
+export async function investigateAuto(inc, chat) {
+  const events = [];
+  const emit = (event) => {
+    events.push(event);
+    return event;
+  };
+  const pass = (e) => (e.type === 'verdict' ? e : emit(e)); // only the final verdict is emitted, enriched
+  const first = await investigate(inc, chat, CHEAP, pass);
+  const doubt = handoffReason(inc, first);
+  let verdict;
+  if (doubt === null) {
+    verdict = { ...first, route: [CHEAP] };
+  } else {
+    emit({ type: 'handoff', from: CHEAP, to: STRONG, reason: doubt, usage: first.usage });
+    const second = await investigate(inc, chat, STRONG, pass);
+    verdict = { ...second, route: [CHEAP, STRONG], first_usage: first.usage };
+  }
+  const checked = { update_flags: updateFlags(verdict.customer_update, inc.services) };
+  if (verdict.answer) Object.assign(checked, { blast: blastRadius(inc, verdict.answer), why_not: whyNot(inc, verdict.answer, verdict.causes) });
+  emit({ ...verdict, ...checked });
+  emit({ type: 'agent_end' });
+  return events;
+}

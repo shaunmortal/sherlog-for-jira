@@ -69,6 +69,16 @@ function duelLine(d) {
 }
 
 /** The comment body. */
+// the team's own telemetry is investigated inside Atlassian; a drill runs in Sherlog's lab on its own systems
+const IN_ATLASSIAN = new Set(['upload', 'sample', 'monitoring']);
+
+/** Where the investigation ran and how its answer is held to account. */
+export function whereLine(state) {
+  return IN_ATLASSIAN.has(state.kind)
+    ? 'Investigated inside Atlassian on Atlassian-hosted Claude, with read-only tools; plain code checks every citation.'
+    : "Investigated in Sherlog's lab, on its own systems, with read-only tools; plain code checks every citation.";
+}
+
 export function toAdf(state) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
@@ -94,7 +104,7 @@ export function toAdf(state) {
     const flags = v.update_flags?.length ? ` Check before sending: ${v.update_flags.join('; ')}.` : '';
     content.push(para(strong('Customer update (draft for a person to send): '), text(v.customer_update + flags)));
   }
-  content.push(para(text('Sherlog investigates with read-only tools; plain code checks every citation. Review the drafts before sending.')));
+  content.push(para(text(`${whereLine(state)} Review the drafts before sending.`)));
   return { type: 'doc', version: 1, content };
 }
 
