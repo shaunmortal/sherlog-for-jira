@@ -9,6 +9,7 @@ import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runUpload } from './run.js';
 import { toAdf, toPirAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
+import { issueFor } from './access.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
@@ -209,25 +210,24 @@ export async function onAttachmentEvent(event, context) {
 // --- Rovo actions: answers come only from stored runs, never invented -------------------------------------------
 
 const actionIssue = (payload) => payload?.issueKey || payload?.context?.jira?.issueKey;
+const asTheUser = (issueKey) => api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
 
 export async function getVerdict(payload) {
-  const issueKey = actionIssue(payload);
-  console.log('sherlog action getVerdict', issueKey || 'no issue key');
-  if (!issueKey) return 'Open the incident in Jira, or give its issue key.';
-  return toText(await readRun(issueKey));
+  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  console.log('sherlog action getVerdict', issueKey || 'refused');
+  return refusal || toText(await readRun(issueKey));
 }
 
 export async function whyNotService(payload) {
-  const issueKey = actionIssue(payload);
-  console.log('sherlog action whyNotService', issueKey || 'no issue key');
-  if (!issueKey) return 'Open the incident in Jira, or give its issue key.';
-  return whyNot(await readRun(issueKey), payload?.service);
+  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  console.log('sherlog action whyNotService', issueKey || 'refused');
+  return refusal || whyNot(await readRun(issueKey), payload?.service);
 }
 
 export async function startDrillAction(payload, context) {
-  const issueKey = actionIssue(payload);
-  console.log('sherlog action startDrillAction', issueKey || 'no issue key');
-  if (!issueKey) return 'Open an issue in Jira first: the drill reports there.';
+  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  console.log('sherlog action startDrillAction', issueKey || 'refused');
+  if (refusal) return refusal;
   const cloudId = context?.cloudId || payload?.context?.cloudId || 'rovo';
   let request = { kind: 'moriarty' };
   if (!payload?.moriarty) {
