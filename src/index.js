@@ -102,7 +102,10 @@ resolver.define('spaces', async () => {
     const res = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=25&status=current`, { headers: json });
     if (!res.ok) return { error: [401, 403, 404].includes(res.status) ? NOT_IN_CONFLUENCE : `Confluence answered ${res.status}.` };
     const { results } = await res.json();
-    return { spaces: (results || []).map((s) => ({ id: String(s.id), key: s.key, name: s.name })) };
+    const spaces = (results || []).map((s) => ({
+      id: String(s.id), key: s.type === 'personal' ? 'personal' : s.key, name: s.type === 'personal' ? 'Your personal space' : s.name,
+    }));
+    return { spaces: [...spaces.filter((s) => s.key !== 'personal'), ...spaces.filter((s) => s.key === 'personal')] };
   } catch (err) {
     console.error('sherlog spaces failed', err);
     return { error: NOT_IN_CONFLUENCE };
