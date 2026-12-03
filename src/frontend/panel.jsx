@@ -20,7 +20,7 @@ const UPLOAD_STEPS = [['queued', 'Start'], ['investigating', 'Investigate'], ['d
 
 /** Where the run is, as the tracker's stages: done ones visited, this one current. */
 function stages(run) {
-  const list = ['upload', 'sample'].includes(run.kind) ? UPLOAD_STEPS : DRILL_STEPS;
+  const list = ['upload', 'sample', 'monitoring'].includes(run.kind) ? UPLOAD_STEPS : DRILL_STEPS;
   const at = Math.max(0, list.findIndex(([phase]) => phase === run.phase));
   return list.map(([id, label], i) => ({
     id, label, percentageComplete: i < at ? 100 : 0, status: i < at ? 'visited' : i === at ? 'current' : 'unvisited',
@@ -83,7 +83,8 @@ function Feedback({ run, onChange }) {
   const [wrong, setWrong] = useState(false);
   const [cause, setCause] = useState(null);
   const [note, setNote] = useState(null);
-  if (!['upload', 'sample'].includes(run.kind)) return null; // a drill's truth comes from the lab, and is shown
+  // a drill's truth comes from the lab, and the demo store's from the demo: both are shown, so nobody is asked
+  if (!['upload', 'sample', 'monitoring'].includes(run.kind) || run.demo) return null;
   if (run.feedback) return <Text>{feedbackLine(run.feedback)}</Text>;
   const send = async (right) => {
     const r = await invoke('feedback', { right, cause });
@@ -129,7 +130,7 @@ function Result({ run, onChange }) {
   );
 }
 
-function Controls({ meta, files, onStart }) {
+function Controls({ meta, files, source, onStart }) {
   const [service, setService] = useState(null);
   const [fault, setFault] = useState(null);
   return (
@@ -149,6 +150,18 @@ function Controls({ meta, files, onStart }) {
           onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
         <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
       </Inline>
+      <Heading as="h4">Investigate from your monitoring</Heading>
+      {source?.connected ? (
+        <Stack space="space.050">
+          <Text>
+            Sherlog reads the last 10 minutes from {source.demo ? "Sherlog's demo store (a simulated shop, this hour's outage)" : 'your monitoring store'} and investigates them.
+            {source.auto ? ' New incidents are investigated this way as they are created.' : ''}
+          </Text>
+          <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring' })}>Investigate from monitoring</Button>
+        </Stack>
+      ) : (
+        <Text>Not connected yet: a Jira admin can connect your Prometheus, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings. New incidents are then investigated as they are created.</Text>
+      )}
       <Heading as="h4">Investigate an outage's telemetry</Heading>
       <Text>
         Try a recorded outage of an online shop: checkout is slow and many services look red. About a minute, no file
@@ -174,12 +187,14 @@ function App() {
   const [meta, setMeta] = useState(null);
   const [files, setFiles] = useState([]);
   const [notice, setNotice] = useState(null);
+  const [source, setSource] = useState(null);
   const refresh = () => invoke('get').then((r) => setRun(isRun(r) ? r : null)).catch((e) => setNotice(e.message));
 
   useEffect(() => {
     refresh();
     invoke('meta').then(setMeta).catch(() => setNotice('Sherlog could not be reached. Try again in a minute.'));
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
+    invoke('source:status').then(setSource).catch(() => setSource(null));
   }, []);
 
   const working = isRun(run) && !['done', 'failed'].includes(run.phase);
@@ -200,7 +215,7 @@ function App() {
     <Stack space="space.200">
       {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
       {isRun(run) && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
-      {!working && <Controls meta={meta} files={files} onStart={onStart} />}
+      {!working && <Controls meta={meta} files={files} source={source} onStart={onStart} />}
     </Stack>
   );
 }

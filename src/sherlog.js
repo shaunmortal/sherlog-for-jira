@@ -45,5 +45,9 @@ export function makeClient({ fetch, base = SHERLOG_URL, key, site }) {
     startJob: (incident, model = 'auto') => call('POST', '/api/jobs/investigate', { incident, model }),
     jobEvents: (job, start) => call('GET', `/api/jobs/events?${q({ job, start })}`),
     sample: () => call('GET', '/static/samples/checkout-outage.json'), // a recorded outage to try, no file needed
+    // the team's monitoring store: Sherlog reads the 10 minutes before `end` (unix seconds) itself
+    checkSource: (source, end) => call('POST', '/api/sources/check', { source, end }),
+    startSourceJob: (source, end, model = 'auto') => call('POST', '/api/jobs/investigate-source', { source, end, model }),
+    demoTruth: (at) => call('GET', `/demo/prometheus/truth?${q({ at })}`),
   };
 }

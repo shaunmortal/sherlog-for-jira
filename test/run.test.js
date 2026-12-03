@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runDrill, runUpload, summarizeVerdict } from '../src/run.js';
+import { runDrill, runSource, runUpload, summarizeVerdict } from '../src/run.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -70,4 +70,32 @@ test('the sample outage runs like an upload but keeps its own kind', async () =>
   const final = await runUpload(client, { services: [] }, 'auto', async (st) => saved.push(st.kind), clock(), 'sample');
   assert.equal(final.kind, 'sample');
   assert.deepEqual([...new Set(saved)], ['sample']);
+});
+
+test("a run from the team's monitoring reads the store, and the demo store's truth is shown after", async () => {
+  const events = [VERDICT, { type: 'agent_end' }];
+  const asked = [];
+  const client = {
+    startSourceJob: async (source, end) => { asked.push({ source, end }); return { job: 'J', demo: true, end: 1700 }; },
+    jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }),
+    demoTruth: async (at) => ({ root: 'payments', fault: 'latency', at }),
+  };
+  const source = { url: 'https://sherlog-jade.vercel.app/demo/prometheus' };
+  const final = await runSource(client, source, 1700, 'auto', async () => {}, clock());
+  assert.deepEqual(asked, [{ source, end: 1700 }]);
+  assert.equal(final.kind, 'monitoring');
+  assert.equal(final.demo, true);
+  assert.deepEqual(final.truth, { root: 'payments', fault: 'latency', decoy: null, aiRight: true });
+});
+
+test("a team's own store has no truth to show: the team says whether it was right", async () => {
+  const events = [VERDICT, { type: 'agent_end' }];
+  const client = {
+    startSourceJob: async () => ({ job: 'J', demo: false, end: 1 }),
+    jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }),
+    demoTruth: async () => { throw new Error('never asked for a team store'); },
+  };
+  const final = await runSource(client, { url: 'https://prom.example.com' }, 1, 'auto', async () => {}, clock());
+  assert.equal(final.demo, false);
+  assert.equal(final.truth, undefined);
 });

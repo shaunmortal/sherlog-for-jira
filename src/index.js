@@ -6,17 +6,18 @@ import api, { fetch, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
-import { runDrill, runUpload } from './run.js';
+import { runDrill, runSource, runUpload } from './run.js';
 import { toAdf, toPirAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
 import { slim } from './dashboard.js';
+import { cleanSettings, isIncident } from './settings.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
-const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample']);
+const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample', 'monitoring']);
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 const runKey = (issueKey) => `run:${issueKey}`;
@@ -64,8 +65,36 @@ function cleanRequest(request) {
     throw new SherlogError('Pick a service and a fault for the drill.');
   }
   if (kind === 'upload' && !/^\d+$/.test(String(request.attachmentId || ''))) throw new SherlogError('Pick an attachment.');
+  if (kind === 'monitoring') return { kind, end: momentOf(request.end) };
   return kind === 'drill' ? { kind, service: request.service, fault: request.fault }
     : kind === 'upload' ? { kind, attachmentId: String(request.attachmentId) } : { kind };
+}
+
+const DAY_SECONDS = 24 * 3600;
+/** The moment to investigate, in unix seconds: the one asked for if it is within the last day, else now. */
+function momentOf(end) {
+  const now = Date.now() / 1000;
+  return Number.isFinite(end) && end > now - DAY_SECONDS && end <= now + 60 ? end : now;
+}
+
+// --- the team's monitoring store, kept by a Jira admin on the settings page ------------------------------------
+
+const SOURCE_KEY = 'source';
+const TOKEN_KEY = 'source-token';
+const NOT_CONNECTED = 'Connect your monitoring first: a Jira admin can add it in Jira settings, Apps, Sherlog settings.';
+
+/** The store as Sherlog's API takes it, with its token, or null when none is connected. */
+async function storeForSherlog() {
+  const kept = await kvs.get(SOURCE_KEY);
+  if (!kept?.url) return null;
+  const token = kept.demo ? null : await kvs.getSecret(TOKEN_KEY);
+  return { url: kept.url, ...(kept.config ? { config: kept.config } : {}), ...(token ? { token } : {}) };
+}
+
+/** Whether the person asking is a Jira admin: settings are theirs alone, whatever page sent the request. */
+async function isAdmin() {
+  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`, { headers: json });
+  return res.ok && !!(await res.json())?.permissions?.ADMINISTER?.havePermission;
 }
 
 async function start(issueKey, cloudId, request, by) {
@@ -200,6 +229,39 @@ resolver.define('dashboard', async () => {
     return { error: 'Sherlog could not read its investigations right now. Try again in a minute.' };
   }
 });
+resolver.define('settings:get', async () => {
+  if (!(await isAdmin())) return { error: 'Only a Jira admin can see these settings.' };
+  const kept = (await kvs.get(SOURCE_KEY)) || {};
+  return { url: kept.url || '', config: kept.config || null, auto: kept.auto !== false, demo: !!kept.demo,
+    hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)) };
+});
+resolver.define('settings:save', async ({ payload }) => {
+  if (!(await isAdmin())) return { error: 'Only a Jira admin can change these settings.' };
+  try {
+    const settings = cleanSettings(payload);
+    await kvs.set(SOURCE_KEY, settings);
+    if (settings.demo || payload?.clearToken) await kvs.deleteSecret(TOKEN_KEY);
+    else if (payload?.token) await kvs.setSecret(TOKEN_KEY, String(payload.token));
+    return { saved: true, demo: settings.demo };
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+resolver.define('settings:test', async ({ payload, context }) => {
+  if (!(await isAdmin())) return { error: 'Only a Jira admin can test the store.' };
+  try {
+    const settings = cleanSettings(payload);
+    const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
+    const store = { url: settings.url, ...(settings.config ? { config: settings.config } : {}), ...(token ? { token } : {}) };
+    return await sherlog(context.cloudId).checkSource(store, Date.now() / 1000);
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+resolver.define('source:status', async () => {
+  const kept = await kvs.get(SOURCE_KEY);
+  return { connected: !!kept?.url, demo: !!kept?.demo, auto: kept?.auto !== false };
+});
 resolver.define('spaces', async () => listSpaces());
 resolver.define('pir', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId));
 
@@ -219,11 +281,17 @@ export async function runJob(event) {
   let final;
   try {
     const client = sherlog(cloudId);
-    const incident = request.kind === 'sample' ? await client.sample()
-      : request.kind === 'upload' ? await readAttachment(request.attachmentId) : null;
-    final = incident
-      ? await runUpload(client, incident, 'auto', save, clock, request.kind)
-      : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
+    if (request.kind === 'monitoring') {
+      const store = await storeForSherlog();
+      if (!store) throw new SherlogError(NOT_CONNECTED);
+      final = await runSource(client, store, request.end, 'auto', save, clock);
+    } else {
+      const incident = request.kind === 'sample' ? await client.sample()
+        : request.kind === 'upload' ? await readAttachment(request.attachmentId) : null;
+      final = incident
+        ? await runUpload(client, incident, 'auto', save, clock, request.kind)
+        : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
+    }
   } catch (err) {
     await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' });
     console.error('sherlog run failed', issueKey, request.kind, err instanceof SherlogError ? err.message : err);
@@ -326,4 +394,38 @@ export async function reviewAction(payload) {
   if (!space) return `Which Confluence space should the review go in? The spaces you can use: ${names || 'none'}.`;
   const made = await writeReview(issueKey, space.id);
   return made.url ? `The post-incident review for ${issueKey} is in ${space.name}: ${made.url} (linked from the issue).` : made.error;
+}
+
+/** Automatic: a new incident on a site with its monitoring connected is investigated from the store at once, before
+    anyone opens it. Other work items, and sites without a store or with automatic runs off, are left alone. */
+export async function onIssueCreated(event, context) {
+  const kept = await kvs.get(SOURCE_KEY);
+  const key = event?.issue?.key;
+  if (!kept?.url || kept.auto === false || !key) return;
+  let fields = event.issue.fields;
+  if (!fields?.issuetype) {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=issuetype,labels`, { headers: json });
+    fields = res.ok ? (await res.json()).fields : null;
+  }
+  if (!isIncident(fields)) return;
+  try {
+    const state = await start(key, cloudIdOf(context), { kind: 'monitoring', end: Date.now() / 1000 }, 'automation');
+    console.log('sherlog automatic monitoring run', key, state.refused || state.phase);
+  } catch (err) {
+    console.error('sherlog automatic monitoring run not started', err);
+  }
+}
+
+export async function monitoringAction(payload, context) {
+  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  console.log('sherlog action monitoringAction', issueKey || 'refused');
+  if (refusal) return refusal;
+  if (!(await storeForSherlog())) return NOT_CONNECTED;
+  try {
+    const state = await start(issueKey, context?.cloudId || payload?.context?.cloudId || 'rovo', { kind: 'monitoring' }, 'rovo');
+    if (state.refused) return state.refused;
+  } catch (err) {
+    return err.message;
+  }
+  return `Started: Sherlog is reading the last 10 minutes from your monitoring and investigating them for ${issueKey}. In about a minute the verdict is posted there as an internal comment; Sherlog does not message you by itself, so ask "What did Sherlog find?" then.`;
 }

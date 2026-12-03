@@ -101,3 +101,23 @@ export async function runUpload(client, incident, model, save, clock, kind = 'up
   await save(state);
   return state;
 }
+
+/**
+ * An investigation of the 10 minutes before `end` straight from the team's monitoring store. Sherlog reads the
+ * store itself; for Sherlog's demo store, what it really broke is read afterwards and shown with the verdict.
+ */
+export async function runSource(client, source, end, model, save, clock) {
+  const started = await client.startSourceJob(source, end, model);
+  let state = { kind: 'monitoring', phase: 'investigating', demo: !!started.demo };
+  await save(state);
+  const got = await pollUntil((n) => client.jobEvents(started.job, n), 0, (e) => e.type === 'agent_end', clock);
+  const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));
+  if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
+  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events) };
+  if (started.demo) {
+    const truth = await client.demoTruth(started.end);
+    state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: verdict.causes?.[0]?.service === truth.root } };
+  }
+  await save(state);
+  return state;
+}

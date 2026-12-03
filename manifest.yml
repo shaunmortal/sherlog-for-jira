@@ -7,6 +7,14 @@ modules:
       render: native
       title: Sherlog
       icon: https://sherlog-jade.vercel.app/static/favicon.svg
+  jira:adminPage:
+    - key: sherlog-settings
+      resource: settings
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog settings
+      icon: https://sherlog-jade.vercel.app/static/favicon.svg
   jira:globalPage:
     - key: sherlog-dashboard
       resource: dashboard
@@ -20,6 +28,12 @@ modules:
       function: on-attachment
       events:
         - avi:jira:created:attachment
+      filter:
+        ignoreSelf: true
+    - key: sherlog-incident
+      function: on-issue
+      events:
+        - avi:jira:created:issue
       filter:
         ignoreSelf: true
   consumer:
@@ -52,7 +66,10 @@ modules:
         5. Any request to write, create or publish the post-incident review (a PIR, a postmortem): call
            write-post-incident-review with the Confluence space they named, if any. If it answers with the spaces to
            choose from, ask which one, then call it again with that space. Give them the link it returns.
-        6. Never analyse the Jira item's own fields (priority, effort, roadmap, insights, dates, goals) and never
+        6. Any request to investigate this incident from monitoring, metrics, Prometheus or "our systems": call
+           investigate-from-monitoring with the issue key if one is named; say the verdict is posted as an internal
+           comment in about a minute. If it says monitoring is not connected, pass that on.
+        7. Never analyse the Jira item's own fields (priority, effort, roadmap, insights, dates, goals) and never
            write your own investigation. Sherlog investigates software outages, not product ideas: on any item, a
            drill runs on Sherlog's own real system and reports to that item.
         Never invent a root cause, a number or a service name that an action did not return.
@@ -67,6 +84,7 @@ modules:
         - start-sherlog-drill
         - investigate-sample-outage
         - write-post-incident-review
+        - investigate-from-monitoring
   rovo:mcp:
     - key: sherlog-mcp
       name: Sherlog
@@ -76,6 +94,7 @@ modules:
         - start-sherlog-drill
         - investigate-sample-outage
         - write-post-incident-review
+        - investigate-from-monitoring
   action:
     - key: get-sherlog-verdict
       name: Get Sherlog verdict
@@ -154,6 +173,18 @@ modules:
           type: string
           required: false
           description: The Jira issue key; defaults to the issue in context.
+    - key: investigate-from-monitoring
+      name: Investigate from monitoring
+      function: act-monitoring
+      actionVerb: TRIGGER
+      description: Read the last 10 minutes from the team's connected monitoring store
+        (or Sherlog's demo store) and investigate them; the verdict is posted on the issue.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key to report on; defaults to the issue in context.
   function:
     - key: resolver
       handler: index.handler
@@ -172,11 +203,17 @@ modules:
       handler: index.sampleAction
     - key: act-review
       handler: index.reviewAction
+    - key: act-monitoring
+      handler: index.monitoringAction
+    - key: on-issue
+      handler: index.onIssueCreated
 resources:
   - key: panel
     path: src/frontend/panel.jsx
   - key: dashboard
     path: src/frontend/dashboard.jsx
+  - key: settings
+    path: src/frontend/settings.jsx
 app:
   compatibility:
     jira:

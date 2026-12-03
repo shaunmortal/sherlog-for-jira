@@ -10,7 +10,7 @@ export function slim(key, run) {
   const top = v.causes?.[0];
   return {
     issueKey: key.replace(/^run:/, ''), kind: run.kind, phase: run.phase, service: run.service ?? null,
-    fault: run.fault ?? null, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
+    fault: run.fault ?? null, demo: !!run.demo, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
     verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null,
       causes: top ? [{ service: top.service, confidence: top.confidence ?? null }] : [] } : null,
     rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
@@ -41,6 +41,7 @@ function what(run) {
   if (run.kind === 'drill') return `Drill: ${run.service} · ${run.fault}`;
   if (run.kind === 'moriarty') return 'Moriarty duel';
   if (run.kind === 'sample') return 'Sample outage';
+  if (run.kind === 'monitoring') return run.demo ? 'Demo monitoring' : 'Your monitoring';
   return 'Attached telemetry';
 }
 
@@ -55,6 +56,7 @@ function verdictText(run) {
 
 function teamText(run) {
   if (LAB.has(run.kind)) return 'n/a: the lab knows the truth';
+  if (run.demo) return 'n/a: the demo knows the truth';
   if (!run.feedback) return 'Not reviewed';
   return run.feedback.right ? 'Confirmed' : `Corrected${run.feedback.cause ? `: ${run.feedback.cause}` : ''}`;
 }

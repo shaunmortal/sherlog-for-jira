@@ -14,6 +14,7 @@ const panel = (panelType, ...content) => ({ type: 'panel', attrs: { panelType },
 export function title(state) {
   if (state.kind === 'moriarty') return 'Sherlog vs Moriarty: a drill on a real system';
   if (state.kind === 'drill') return `Sherlog drill: ${state.service} broken with ${state.fault} on a real system`;
+  if (state.kind === 'monitoring') return state.demo ? "Sherlog investigation from the demo monitoring store" : 'Sherlog investigation from your monitoring';
   if (state.kind === 'sample') return 'Sherlog investigation of a sample outage: an online shop where checkout is slow';
   return 'Sherlog investigation of the attached telemetry';
 }
