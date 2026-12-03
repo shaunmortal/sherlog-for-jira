@@ -8,11 +8,10 @@ import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runUpload } from './run.js';
 import { toAdf, toText, whyNot } from './report.js';
-import { FORMAT, addedJsonAttachments, cloudIdOf } from './auto.js';
+import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
-const MAX_ATTACHMENT_BYTES = 2_000_000; // Sherlog's own upload limit
 const KINDS = new Set(['drill', 'moriarty', 'upload']);
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
@@ -122,28 +121,29 @@ export async function runJob(event) {
   }
 }
 
-/** Automatic: a sherlog-incident/1 file attached to an issue, when it is created or later, starts an investigation
-    as if someone had pressed Investigate. Other files, and issues already being worked on, are left alone. */
-export async function onIssueEvent(event, context) {
-  const issueKey = event?.issue?.key;
-  if (!issueKey) return;
-  const ids = event.eventType === 'avi:jira:updated:issue'
-    ? addedJsonAttachments(event)
-    : (await jsonAttachments(issueKey)).map((a) => a.id);
-  for (const id of [...ids].reverse()) {
-    let doc;
-    try {
-      doc = await readAttachment(id);
-    } catch {
-      continue;
-    }
-    if (doc?.format !== FORMAT) continue;
-    try {
-      await start(issueKey, cloudIdOf(context), { kind: 'upload', attachmentId: id }, 'automation');
-    } catch (err) {
-      console.error('sherlog automatic run not started', err);
-    }
+/** Automatic: a sherlog-incident/1 file attached to an issue (when it is created, in a comment, or later) starts an
+    investigation as if someone had pressed Investigate. Other files, and issues already being worked on, are left
+    alone. */
+export async function onAttachmentEvent(event, context) {
+  const attachment = event?.attachment;
+  if (!maybeTelemetry(attachment)) return;
+  let doc;
+  try {
+    doc = await readAttachment(attachment.id);
+  } catch {
     return;
+  }
+  if (doc?.format !== FORMAT) return;
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${attachment.issueId}?fields=summary`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new Error(`Jira answered ${res.status}`);
+    const { key } = await res.json();
+    const state = await start(key, cloudIdOf(context), { kind: 'upload', attachmentId: String(attachment.id) }, 'automation');
+    console.log('sherlog automatic run', key, state.refused || state.phase);
+  } catch (err) {
+    console.error('sherlog automatic run not started', err);
   }
 }
 
