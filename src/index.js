@@ -86,7 +86,7 @@ resolver.define('meta', async ({ context }) => {
 });
 resolver.define('start', async ({ payload, context }) => {
   try {
-    return await start(issueKeyOf(context), context.cloudId, payload, context.accountId);
+    return await start(issueKeyOf(context), context.cloudId, payload, 'person');
   } catch (err) {
     return { refused: err.message };
   }
@@ -236,7 +236,7 @@ export async function startDrillAction(payload, context) {
     request = { kind: 'drill', service: pick(meta?.real?.services || []), fault: pick(Object.keys(meta?.faults || {})) };
   }
   try {
-    const state = await start(issueKey, cloudId, request, context?.accountId || payload?.context?.accountId);
+    const state = await start(issueKey, cloudId, request, 'rovo');
     if (state.refused) return state.refused;
   } catch (err) {
     return err.message;
