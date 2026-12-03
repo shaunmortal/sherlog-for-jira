@@ -1,6 +1,8 @@
 // A finished run as a Jira comment (Atlassian Document Format) and as plain text for Rovo. Drafts are marked as
 // drafts; nothing here is sent to customers.
 
+import { feedbackLine } from './feedback.js';
+
 const pct = (x) => `${Math.round(100 * (x || 0))}%`;
 const text = (t, marks) => ({ type: 'text', text: String(t), ...(marks ? { marks } : {}) });
 const strong = (t) => text(t, [{ type: 'strong' }]);
@@ -88,7 +90,8 @@ export function toText(state) {
   if (state.phase === 'failed') return `Sherlog's last run on this issue failed: ${state.error}`;
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
-  const lines = [title(state), headline(state), rollbackLine(state.rollback), truthLine(state.truth), duelLine(state.duel)];
+  const lines = [title(state), headline(state), rollbackLine(state.rollback), truthLine(state.truth), duelLine(state.duel),
+    feedbackLine(state.feedback)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${r}`);
   if (v.ticket_note) lines.push(`Ticket note (draft): ${v.ticket_note}`);
@@ -119,6 +122,7 @@ export function toPirAdf(state, issue) {
       + 'checked by plain code' + (state.rollback ? ', and the answer tested by a real rollback.' : '.'))),
     heading('Summary'),
     para(text(headline(state))),
+    ...(state.feedback ? [para(strong('Team review: '), text(feedbackLine(state.feedback)))] : []),
     heading('Root cause and evidence'),
   ];
   if (top?.reason) content.push(para(text(top.reason)));

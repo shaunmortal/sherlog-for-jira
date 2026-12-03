@@ -11,6 +11,7 @@ import { toAdf, toPirAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
+import { cleanFeedback } from './feedback.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
@@ -119,7 +120,7 @@ async function writeReview(issueKey, spaceId) {
   if (!/^\d+$/.test(String(spaceId || ''))) return { error: 'Pick a Confluence space.' };
   try {
     const found = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
-    const issue = { key: issueKey, summary: (found.ok && (await found.json())?.fields?.summary) || '' };
+    const issue = { key: issueKey, summary: ((found.ok && (await found.json())?.fields?.summary) || '').trim() };
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
     const page = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
       method: 'POST', headers: json,
@@ -146,6 +147,17 @@ async function writeReview(issueKey, spaceId) {
   }
 }
 
+resolver.define('feedback', async ({ payload, context }) => {
+  const issueKey = issueKeyOf(context);
+  const run = await readRun(issueKey);
+  try {
+    const next = { ...run, feedback: { ...cleanFeedback(payload, run), at: Date.now() } };
+    await kvs.set(runKey(issueKey), next);
+    return next;
+  } catch (err) {
+    return { refused: err.message };
+  }
+});
 resolver.define('spaces', async () => listSpaces());
 resolver.define('pir', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId));
 

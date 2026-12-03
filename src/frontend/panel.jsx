@@ -4,6 +4,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { toAdf } from '../report.js';
+import { feedbackLine } from '../feedback.js';
 
 const POLL_MS = 3000;
 const SAYS = {
@@ -77,7 +78,41 @@ function Review({ run }) {
   );
 }
 
-function Result({ run }) {
+/** For an uploaded or sample outage, whose truth Sherlog cannot know: the team says whether it was right. */
+function Feedback({ run, onChange }) {
+  const [wrong, setWrong] = useState(false);
+  const [cause, setCause] = useState(null);
+  const [note, setNote] = useState(null);
+  if (!['upload', 'sample'].includes(run.kind)) return null; // a drill's truth comes from the lab, and is shown
+  if (run.feedback) return <Text>{feedbackLine(run.feedback)}</Text>;
+  const send = async (right) => {
+    const r = await invoke('feedback', { right, cause });
+    if (r?.refused) setNote(r.refused);
+    else if (isRun(r)) onChange(r);
+  };
+  const named = [...(run.verdict?.causes || []).map((c) => c.service), ...(run.verdict?.blast?.abnormal || [])];
+  const options = [...new Set(named)].map(option).concat([{ label: 'Something else', value: 'something else' }]);
+  return (
+    <Stack space="space.100">
+      <Heading as="h4">Was Sherlog right?</Heading>
+      {note && <Text>{note}</Text>}
+      {!wrong ? (
+        <Inline space="space.100">
+          <Button onClick={() => send(true)}>Yes, that was the cause</Button>
+          <Button onClick={() => setWrong(true)}>No</Button>
+        </Inline>
+      ) : (
+        <>
+          <Label labelFor="sherlog-real-cause">What was the real cause?</Label>
+          <Select inputId="sherlog-real-cause" options={options} onChange={(o) => setCause(o?.value)} />
+          <Button appearance="primary" onClick={() => send(false)}>Save</Button>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+function Result({ run, onChange }) {
   if (run.phase === 'failed') {
     return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
   }
@@ -88,6 +123,7 @@ function Result({ run }) {
       <Text>
         {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
       </Text>
+      <Feedback run={run} onChange={onChange} />
       <Review run={run} />
     </Stack>
   );
@@ -163,7 +199,7 @@ function App() {
   return (
     <Stack space="space.200">
       {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
-      {isRun(run) && (working ? <Running run={run} /> : <Result run={run} />)}
+      {isRun(run) && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
       {!working && <Controls meta={meta} files={files} onStart={onStart} />}
     </Stack>
   );
