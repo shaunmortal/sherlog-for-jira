@@ -155,7 +155,7 @@ function Controls({ meta, files, source, onStart }) {
         <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
       </Inline>
       <Heading as="h4">Investigate from your monitoring</Heading>
-      {source?.connected ? (
+      {source === null ? null : source.connected ? (
         <Stack space="space.050">
           <Text>
             Sherlog reads the last 10 minutes from {source.demo ? "Sherlog's demo store (a simulated shop, this hour's outage)" : 'your monitoring store'} and investigates them.
@@ -198,7 +198,7 @@ function App() {
     refresh();
     invoke('meta').then(setMeta).catch(() => setNotice('Sherlog could not be reached. Try again in a minute.'));
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
-    invoke('source:status').then(setSource).catch(() => setSource(null));
+    invoke('source:status').then((r) => setSource(r || { connected: false })).catch(() => setSource({ connected: false }));
   }, []);
 
   const working = isRun(run) && !['done', 'failed'].includes(run.phase);
