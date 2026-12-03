@@ -36,6 +36,13 @@ modules:
         - get-sherlog-verdict
         - why-not-service
         - start-sherlog-drill
+  rovo:mcp:
+    - key: sherlog-mcp
+      name: Sherlog
+      tools:
+        - get-sherlog-verdict
+        - why-not-service
+        - start-sherlog-drill
   action:
     - key: get-sherlog-verdict
       name: Get Sherlog verdict
@@ -100,6 +107,13 @@ resources:
   - key: panel
     path: src/frontend/panel.jsx
 app:
+  rovo:
+    tag: sherlog
+    description: Verified root causes for incidents, proven by a real rollback, with why not the others.
+    keywords:
+      - incident
+      - root cause
+      - SRE
   runtime:
     name: nodejs24.x
     memoryMB: 256
