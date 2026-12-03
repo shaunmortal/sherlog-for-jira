@@ -28,6 +28,8 @@ function App() {
   const [auto, setAuto] = useState(true);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
+  // the fields are uncontrolled (typing stays in the browser, however fast); a new key shows a value set by code
+  const [formKey, setFormKey] = useState(0);
 
   useEffect(() => {
     invoke('settings:get').then((r) => {
@@ -75,6 +77,7 @@ function App() {
     const r = await invoke('settings:save', payload());
     setBusy(false);
     setToken('');
+    setFormKey((k) => k + 1);
     setNote(r?.saved
       ? { appearance: 'success', title: 'Saved', text: auto ? 'New incidents will be investigated from this store as they are created.' : 'Saved. Investigations start from the Sherlog panel.' }
       : { appearance: 'error', title: 'Not saved', text: r?.error || 'Try again.' });
@@ -92,23 +95,23 @@ function App() {
       <SectionMessage appearance="information" title="No Prometheus to hand?">
         <Stack space="space.100">
           <Text>Try Sherlog's demo store: a simulated online shop with a different outage every hour, live now.</Text>
-          <Button onClick={() => setUrl(DEMO_URL)}>Use the demo store</Button>
+          <Button onClick={() => { setUrl(DEMO_URL); setFormKey((k) => k + 1); }}>Use the demo store</Button>
         </Stack>
       </SectionMessage>
       <Stack space="space.050">
         <Label labelFor="sherlog-url">Store URL</Label>
-        <Textfield id="sherlog-url" value={url} placeholder="https://prometheus.example.com" onChange={(e) => setUrl(e.target.value)} />
+        <Textfield key={`url-${formKey}`} id="sherlog-url" defaultValue={url} placeholder="https://prometheus.example.com" onChange={(e) => setUrl(e.target.value)} />
       </Stack>
       {!demo && (
         <>
           <Stack space="space.050">
             <Label labelFor="sherlog-token">Bearer token (optional)</Label>
-            <Textfield id="sherlog-token" type="password" value={token} onChange={(e) => setToken(e.target.value)}
+            <Textfield key={`token-${formKey}`} id="sherlog-token" type="password" defaultValue="" onChange={(e) => setToken(e.target.value)}
               placeholder={loaded.hasToken ? 'A token is saved; type a new one to replace it' : 'Leave empty if the store needs none'} />
           </Stack>
           <Stack space="space.050">
             <Label labelFor="sherlog-queries">Queries</Label>
-            <TextArea id="sherlog-queries" value={config} onChange={(e) => setConfig(e.target.value)} />
+            <TextArea key={`queries-${formKey}`} id="sherlog-queries" defaultValue={config} onChange={(e) => setConfig(e.target.value)} />
             <Text size="small">
               PromQL for latency_ms, error_rate, cpu_pct and memory_mb, each returning one series per service labelled
               by service_label. "calls" is optional: without it Sherlog still finds the service that went wrong, but
