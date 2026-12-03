@@ -4,6 +4,7 @@ import { SherlogError } from './sherlog.js';
 
 export const POLL_MS = 2000;
 export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
+export const RUN_DEADLINE_MS = 13 * 60 * 1000; // a whole run ends inside the queue consumer's 15 minutes
 
 const MAX_CITED = 8;
 const MAX_TRAIL_CALLS = 24; // 8 rounds of calls at most; 24 held every cited call in the runs looked at
@@ -35,9 +36,9 @@ export function summarizeVerdict(v) {
 }
 
 /** Read events from `start` until one satisfies `stop`; an error event ends the run with its reason. */
-async function pollUntil(read, start, stop, clock) {
+async function pollUntil(read, start, stop, clock, until = Infinity) {
   const seen = [];
-  const deadline = clock.now() + GIVE_UP_MS;
+  const deadline = Math.min(clock.now() + GIVE_UP_MS, until);
   for (let next = start; ;) {
     const got = await read(next);
     for (const ev of got.events) {
@@ -59,6 +60,7 @@ const handoffsOf = (events) => events.filter((e) => e.type === 'handoff').map((e
  * the agent investigate, roll its answer back for real, and judge whether the outage stopped.
  */
 export async function runDrill(client, { service, fault, moriarty = false, model = 'auto' }, save, clock) {
+  const until = clock.now() + RUN_DEADLINE_MS;
   const started = moriarty ? await client.startMoriarty(model) : await client.startDrill(service, fault, model);
   const { lab } = started;
   let state = {
@@ -66,13 +68,13 @@ export async function runDrill(client, { service, fault, moriarty = false, model
     service: moriarty ? null : service, fault: moriarty ? null : fault,
   };
   await save(state);
-  const recorded = await pollUntil((n) => client.labEvents(lab, n), 0, isPhase('window'), clock);
+  const recorded = await pollUntil((n) => client.labEvents(lab, n), 0, isPhase('window'), clock, until);
 
   state = { ...state, phase: 'investigating' };
   await save(state);
   const begun = await client.investigateLab(lab);
   if (!begun?.polling) throw new SherlogError('This Sherlog server streams investigations; the Jira app needs one with shared state.');
-  const agent = await pollUntil((n) => client.labAgent(lab, n), 0, (e) => e.type === 'agent_end', clock);
+  const agent = await pollUntil((n) => client.labAgent(lab, n), 0, (e) => e.type === 'agent_end', clock, until);
   const verdict = summarizeVerdict(agent.events.find((e) => e.type === 'verdict'));
   if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
   state = { ...state, verdict, handoffs: handoffsOf(agent.events), trail: trailOf(agent.events) };
@@ -85,7 +87,7 @@ export async function runDrill(client, { service, fault, moriarty = false, model
 
   state = { ...state, phase: 'rolling_back', rolledBack: rolling.service };
   await save(state);
-  await pollUntil((n) => client.labEvents(lab, n), recorded.next, isPhase('after_done'), clock);
+  await pollUntil((n) => client.labEvents(lab, n), recorded.next, isPhase('after_done'), clock, until);
   const judged = (await client.judgeLab(lab)).events;
   const failed = judged.find((e) => e.type === 'error');
   if (failed) throw new SherlogError(failed.message);

@@ -167,6 +167,10 @@ export function toRollbackAdf(state, issue) {
   if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
   const whyNot = Object.entries(v.why_not || {});
   if (whyNot.length) content.push(para(strong('Ruled out')), bullets(whyNot.map(([s, r]) => [code(s), text(`: ${r}`)])));
+  if (state.demo) {
+    content.unshift(panel('note', para(strong('Demo: '), text("this request comes from Sherlog's demo monitoring store, a simulated shop. "
+      + 'Nothing on your systems needs rolling back; marking it done shows how Sherlog checks a fix.'))));
+  }
   content.push(panel('warning', para(text('Sherlog changed nothing. Confirm with the team that owns '), code(v.answer),
     text(', then approve or decline this request through your change process.'))));
   return { type: 'doc', version: 1, content };

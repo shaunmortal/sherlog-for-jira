@@ -17,6 +17,7 @@ import { canRequestRollback, pickWorkType } from './rollback.js';
 import { cleanSettings, isIncident } from './settings.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
+class Superseded extends Error {}
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
 const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample', 'monitoring']);
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
@@ -98,10 +99,24 @@ async function isAdmin() {
   return res.ok && !!(await res.json())?.permissions?.ADMINISTER?.havePermission;
 }
 
+const MAX_HISTORY = 5;
+const historyKey = (issueKey) => `history:${issueKey}`;
+
+/** Keep a finished run before a new one takes its place: its verdict, proof, the team's word and its links stay
+    readable under "Earlier runs", so trying Sherlog on an issue never loses what was found there before. */
+async function archive(issueKey, run) {
+  if (!run || !['done', 'failed'].includes(run.phase)) return;
+  const earlier = (await kvs.get(historyKey(issueKey))) || [];
+  await kvs.set(historyKey(issueKey), [slim(runKey(issueKey), run), ...earlier].slice(0, MAX_HISTORY));
+}
+
 async function start(issueKey, cloudId, request, by) {
   const current = await readRun(issueKey);
   if (busy(current)) return { ...current, refused: 'Sherlog is already working on this issue.' };
   const clean = cleanRequest(request);
+  // ponytail: read-then-write, so two starts in the same instant can both queue; the consumer's requestId check
+  // then lets only the later one write
+  await archive(issueKey, current);
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now() };
   await kvs.set(runKey(issueKey), queued);
@@ -278,7 +293,7 @@ async function requestRollback(issueKey) {
   const fileAs = async (type) => user.requestJira(route`/rest/api/3/issue`, {
     method: 'POST', headers: json,
     body: JSON.stringify({ fields: { project: { key: project }, issuetype: { id: type.id },
-      summary: `Roll back ${run.verdict.answer}: root cause of ${issueKey} (Sherlog)`.slice(0, 255),
+      summary: `${run.demo ? '[Demo store] ' : ''}Roll back ${run.verdict.answer}: root cause of ${issueKey} (Sherlog)`.slice(0, 255),
       description: toRollbackAdf(run, { key: issueKey, summary: (fields.summary || '').trim() }) } }),
   });
   let type = pickWorkType(types);
@@ -307,6 +322,7 @@ resolver.define('rollback', async ({ context }) => {
     return { error: 'The request could not be filed. Try again in a minute.' };
   }
 });
+resolver.define('history', async ({ context }) => (await kvs.get(historyKey(issueKeyOf(context)))) || []);
 resolver.define('spaces', async () => listSpaces());
 resolver.define('pir', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId));
 
@@ -322,7 +338,11 @@ export async function runJob(event) {
     return;
   }
   console.log('sherlog run started', issueKey, request.kind);
-  const save = (state) => kvs.set(runKey(issueKey), { ...state, requestId, by: current.by, updatedAt: Date.now() });
+  // a run that a newer one replaced (after it went stale) must never write over the newer one
+  const save = async (state) => {
+    if ((await readRun(issueKey))?.requestId !== requestId) throw new Superseded();
+    await kvs.set(runKey(issueKey), { ...state, requestId, by: current.by, updatedAt: Date.now() });
+  };
   let final;
   try {
     const client = sherlog(cloudId);
@@ -338,17 +358,21 @@ export async function runJob(event) {
         : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
     }
   } catch (err) {
-    await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' });
+    if (err instanceof Superseded) return console.log('sherlog run superseded', issueKey);
     console.error('sherlog run failed', issueKey, request.kind, err instanceof SherlogError ? err.message : err);
+    await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' })
+      .catch(() => console.log('sherlog run superseded', issueKey));
     return;
   }
+  let commented = true;
   try {
     await addComment(issueKey, final);
-    await save({ ...final, commented: true });
   } catch (err) {
     console.error('sherlog comment failed', err);
-    await save({ ...final, commentError: 'The verdict is here, but Jira refused the comment.' });
+    commented = false;
   }
+  await save(commented ? { ...final, commented: true } : { ...final, commentError: 'The verdict is here, but Jira refused the comment.' })
+    .catch(() => console.log('sherlog run superseded', issueKey));
 }
 
 /** Automatic: a sherlog-incident/1 file attached to an issue (when it is created, in a comment, or later) starts an

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runDrill, runSource, runUpload, summarizeVerdict, trailOf } from '../src/run.js';
+import { RUN_DEADLINE_MS, runDrill, runSource, runUpload, summarizeVerdict, trailOf } from '../src/run.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -118,4 +118,19 @@ test("the evidence trail is the final investigation's calls, one line each, and 
     evidence: ['c0', 'c1'], verify_note: 'c0, c1 show cache abnormal' }] });
   assert.deepEqual(v.causes[0].evidence, ['c0', 'c1']);
   assert.equal(v.causes[0].verify_note, 'c0, c1 show cache abnormal');
+});
+
+test("a drill that never finishes is stopped by one deadline for the whole run, inside Forge's 15 minutes", async () => {
+  assert.ok(RUN_DEADLINE_MS < 15 * 60 * 1000);
+  const c = clock();
+  const RECORDED_AT_MS = 6.5 * 60 * 1000; // the recording ends late, then the agent never finishes
+  const client = {
+    startDrill: async () => ({ lab: 'L' }),
+    labEvents: async () => (c.now() >= RECORDED_AT_MS
+      ? { events: [{ type: 'lab', phase: 'window' }], next: 1 } : { events: [], next: 0 }),
+    investigateLab: async () => ({ polling: true }),
+    labAgent: async () => ({ events: [], next: 0 }),
+  };
+  await assert.rejects(runDrill(client, { service: 'payments', fault: 'latency' }, async () => {}, c), /too long/);
+  assert.ok(c.now() <= RUN_DEADLINE_MS + 5000, `stopped at ${c.now() / 60000} min`);
 });

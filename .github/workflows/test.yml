@@ -11,5 +11,10 @@ jobs:
         with:
           node-version: 24
       - run: npm test
-      - name: the panel bundles
-        run: npx --yes esbuild@0.25.0 src/frontend/panel.jsx --bundle --outfile=/dev/null --log-level=error '--external:@forge/*' --external:react --jsx=automatic
+      - name: every page bundles (the issue panel, the dashboard, the settings page)
+        run: |
+          for page in src/frontend/*.jsx; do
+            npx --yes esbuild@0.25.0 "$page" --bundle --outfile=/dev/null --log-level=error '--external:@forge/*' --external:react --jsx=automatic
+          done
+      - name: every function the manifest names is exported
+        run: node test/manifest-handlers.mjs

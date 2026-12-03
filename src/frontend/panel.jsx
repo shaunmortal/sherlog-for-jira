@@ -6,8 +6,10 @@ import { invoke } from '@forge/bridge';
 import { toAdf } from '../report.js';
 import { feedbackLine } from '../feedback.js';
 import { canRequestRollback } from '../rollback.js';
+import { toRow } from '../dashboard.js';
 
 const POLL_MS = 3000;
+const STALE_MS = 8 * 60 * 1000; // as the resolver: a run with no progress for this long has stopped
 const SAYS = {
   queued: 'Queued. Sherlog starts in a few seconds…',
   recording: 'Eight real services are running in a cloud sandbox with the fault on. Recording their telemetry…',
@@ -189,54 +191,69 @@ function Result({ run, onChange }) {
   );
 }
 
-function Controls({ meta, files, source, onStart }) {
+/** The issue's own investigation first: from the team's monitoring, or a telemetry file attached to it. */
+function InvestigateThis({ files, source, onStart }) {
+  return (
+    <Stack space="space.100">
+      <Heading as="h4">Investigate this incident</Heading>
+      {source === null ? null : source.connected ? (
+        <Stack space="space.050">
+          <Text>
+            Sherlog reads the 10 minutes before now from {source.demo ? "Sherlog's demo store (a simulated shop, this hour's outage)" : 'your monitoring'} and investigates them.
+            {source.auto ? ' New incidents are investigated this way as they are created.' : ''}
+          </Text>
+          <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring' })}>Investigate from monitoring</Button>
+        </Stack>
+      ) : (
+        <Text>Connect your monitoring and every new incident is investigated as it is created: a Jira admin adds your Prometheus, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings.</Text>
+      )}
+      {files.map((f) => (
+        <Button key={f.id} onClick={() => onStart({ kind: 'upload', attachmentId: f.id })}>Investigate {f.filename}</Button>
+      ))}
+      {!files.length && (
+        <Text size="small">Or attach a telemetry export of the outage (a sherlog-incident/1 JSON file, made from Prometheus) to this issue: Sherlog investigates it by itself.</Text>
+      )}
+    </Stack>
+  );
+}
+
+/** Sherlog on its own demo systems, kept apart from the issue's own investigation and behind one button. */
+function TrySherlog({ meta, onStart }) {
+  const [open, setOpen] = useState(false);
   const [service, setService] = useState(null);
   const [fault, setFault] = useState(null);
+  if (!open) {
+    return <Button appearance="subtle" onClick={() => setOpen(true)}>Try Sherlog on a demo (no outage of your own needed)</Button>;
+  }
   return (
     <Stack space="space.150">
-      <Heading as="h4">Run a live drill</Heading>
-      <Text>
-        Sherlog breaks its own real eight-service system, investigates, and rolls its answer back for real. About two
-        minutes; the verdict comes back here and as an internal comment.
-      </Text>
+      <Heading as="h4">Try Sherlog on a demo</Heading>
+      <Text>These run on Sherlog's own systems, not yours, and report here; what this issue had before stays under Earlier runs.</Text>
+      <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage (about a minute)</Button>
+      <Text weight="bold">Or break Sherlog's real eight-service system and watch it prove its answer by rolling it back (about two minutes)</Text>
       {meta && !meta.labOn && <Text>The real-system lab is switched off on the Sherlog server right now.</Text>}
       <Label labelFor="sherlog-service">Service to break</Label>
       <Select inputId="sherlog-service" options={(meta?.services || []).map(option)} onChange={(o) => setService(o?.value)} />
       <Label labelFor="sherlog-fault">Fault</Label>
       <Select inputId="sherlog-fault" options={(meta?.faults || []).map(option)} onChange={(o) => setFault(o?.value)} />
       <Inline space="space.100">
-        <Button appearance="primary" isDisabled={!service || !fault || !meta?.labOn}
-          onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
+        <Button isDisabled={!service || !fault || !meta?.labOn} onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
         <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
       </Inline>
-      <Heading as="h4">Investigate from your monitoring</Heading>
-      {source === null ? null : source.connected ? (
-        <Stack space="space.050">
-          <Text>
-            Sherlog reads the last 10 minutes from {source.demo ? "Sherlog's demo store (a simulated shop, this hour's outage)" : 'your monitoring store'} and investigates them.
-            {source.auto ? ' New incidents are investigated this way as they are created.' : ''}
-          </Text>
-          <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring' })}>Investigate from monitoring</Button>
-        </Stack>
-      ) : (
-        <Text>Not connected yet: a Jira admin can connect your Prometheus, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings. New incidents are then investigated as they are created.</Text>
-      )}
-      <Heading as="h4">Investigate an outage's telemetry</Heading>
-      <Text>
-        Try a recorded outage of an online shop: checkout is slow and many services look red. About a minute, no file
-        needed.
-      </Text>
-      <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage</Button>
-      {files.length
-        ? files.map((f) => (
-          <Button key={f.id} onClick={() => onStart({ kind: 'upload', attachmentId: f.id })}>Investigate {f.filename}</Button>
-        ))
-        : (
-          <Stack space="space.050">
-            <Text>Or attach your own outage, a sherlog-incident/1 JSON export (from Prometheus), to this issue: Sherlog investigates it by itself, and it appears here.</Text>
-            <Link href="https://sherlog-jade.vercel.app/static/samples/checkout-outage.json" openNewTab>Download the sample file to try attaching it</Link>
-          </Stack>
-        )}
+    </Stack>
+  );
+}
+
+/** What earlier runs on this issue found, newest first, so a new run never hides them. */
+function EarlierRuns({ runs }) {
+  if (!runs?.length) return null;
+  return (
+    <Stack space="space.050">
+      <Heading as="h4">Earlier runs on this issue</Heading>
+      {runs.map((r) => {
+        const row = toRow(r);
+        return <Text key={`${r.updatedAt}-${r.kind}`}>{`${row.what}: ${row.verdict}${r.rollback ? ` · ${row.proof}` : ''}${r.feedback ? ` · ${row.team}` : ''} · ${new Date(r.updatedAt).toLocaleString()}`}</Text>;
+      })}
     </Stack>
   );
 }
@@ -247,16 +264,21 @@ function App() {
   const [files, setFiles] = useState([]);
   const [notice, setNotice] = useState(null);
   const [source, setSource] = useState(null);
+  const [history, setHistory] = useState([]);
   const refresh = () => invoke('get').then((r) => setRun(isRun(r) ? r : null)).catch((e) => setNotice(e.message));
+  const refreshHistory = () => invoke('history').then((h) => setHistory(Array.isArray(h) ? h : [])).catch(() => setHistory([]));
 
   useEffect(() => {
     refresh();
+    refreshHistory();
     invoke('meta').then(setMeta).catch(() => setNotice('Sherlog could not be reached. Try again in a minute.'));
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
     invoke('source:status').then((r) => setSource(r || { connected: false })).catch(() => setSource({ connected: false }));
   }, []);
 
-  const working = isRun(run) && !['done', 'failed'].includes(run.phase);
+  const unfinished = isRun(run) && !['done', 'failed'].includes(run.phase);
+  const stalled = unfinished && Date.now() - (run.updatedAt || 0) > STALE_MS;
+  const working = unfinished && !stalled;
   useEffect(() => {
     if (!working) return undefined;
     const timer = setInterval(refresh, POLL_MS);
@@ -267,14 +289,24 @@ function App() {
     setNotice(null);
     const state = await invoke('start', request);
     if (state?.refused) setNotice(state.refused);
-    if (isRun(state)) setRun(state);
+    if (isRun(state)) {
+      setRun(state);
+      refreshHistory();
+    }
   };
 
   return (
     <Stack space="space.200">
       {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
-      {isRun(run) && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
-      {!working && <Controls meta={meta} files={files} source={source} onStart={onStart} />}
+      {stalled && <SectionMessage appearance="warning"><Text>The last run stopped without finishing. Start it again below.</Text></SectionMessage>}
+      {isRun(run) && !stalled && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
+      {!working && (
+        <>
+          <InvestigateThis files={files} source={source} onStart={onStart} />
+          <TrySherlog meta={meta} onStart={onStart} />
+          <EarlierRuns runs={history} />
+        </>
+      )}
     </Stack>
   );
 }

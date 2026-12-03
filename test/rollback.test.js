@@ -18,6 +18,7 @@ test('only a verified answer from telemetry can be proposed for a rollback, once
   assert.equal(canRequestRollback(done), true);
   assert.equal(canRequestRollback({ ...done, verdict: { answer: null } }), false); // handed to a person
   assert.equal(canRequestRollback({ ...done, kind: 'drill' }), false); // the lab already rolled it back for real
+  assert.equal(canRequestRollback({ ...done, kind: 'sample' }), false); // a recorded shop: nothing of theirs
   assert.equal(canRequestRollback({ ...done, rollbackKey: 'INC-9' }), false);
   assert.equal(canRequestRollback({ ...done, phase: 'investigating' }), false);
 });
