@@ -8,12 +8,14 @@ is rolled back to see whether the outage stops. This Forge app brings it into Ji
 
 - **An issue panel.** Run a **live drill**: Sherlog breaks its own real eight-service system (in a cloud sandbox) with
   the fault you pick, investigates, and rolls its answer back on the running system. Or **Summon Moriarty**, a villain
-  agent that chooses the service, the fault and a decoy to fool Sherlog. Or investigate **your own telemetry**: attach
-  a `sherlog-incident/1` JSON export of the outage (made from Prometheus) to the issue.
+  agent that chooses the service, the fault and a decoy to fool Sherlog. Or **investigate a sample outage** in one
+  click (a recorded outage of an online shop, no file needed), or your own telemetry: attach a `sherlog-incident/1`
+  JSON export of the outage (made from Prometheus) to the issue and Sherlog investigates it by itself.
 - **An internal comment** with the verdict: the root cause and how sure, the proof by rollback, why not each other
   suspect, and drafts of the ticket note and the customer update, marked as drafts. Never shown to JSM customers.
 - **A Rovo agent**, Sherlog: "What caused this incident?", "Why was it not the database?", "Run a Sherlog drill".
-  It answers only from Sherlog's stored runs and never invents a root cause.
+  It answers only from Sherlog's stored runs and never invents a root cause, and only about issues the person asking
+  can see in Jira: Rovo passes the issue key from the chat, so every action first opens the issue as that person.
 
 ## How it works
 
@@ -28,7 +30,7 @@ the panel and Rovo read its progress from the app's storage. Delivery is at leas
 
 | Module | What it does |
 |---|---|
-| `jira:issuePanel` | Start a drill, a Moriarty duel or an investigation of an attachment; watch it; read the verdict |
+| `jira:issuePanel` | Start a drill, a Moriarty duel, the sample outage or an investigation of an attachment; watch it; read the verdict |
 | `consumer` + queue | Runs a Sherlog investigation to the end and writes the comment |
 | `rovo:agent` + 3 `action`s | Read the verdict, explain why not a service, start a drill |
 
@@ -42,7 +44,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                        # the client, the run and the comment, with no Atlassian login
+npm test                                        # 20 tests: the client, the run, the comment, the access check; no login
 forge login
 forge register                                  # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's server trusts, so each site gets its own limits
@@ -54,7 +56,8 @@ forge deploy && forge install --site YOUR-SITE.atlassian.net --product jira
 1. Open any issue, find the **Sherlog** panel, pick a service and a fault, press **Break it for real**. About two
    minutes later the verdict and the rollback's result appear in the panel and as an internal comment.
 2. Press **Summon Moriarty** to let the villain agent choose.
-3. Attach [the sample outage](https://sherlog-jade.vercel.app/static/samples/checkout-outage.json) to the issue: Sherlog
+3. Press **Investigate a sample outage**: a recorded outage of an online shop, investigated in about a minute. Or
+   attach [the same file](https://sherlog-jade.vercel.app/static/samples/checkout-outage.json) to an issue: Sherlog
    investigates it by itself, and posts the verdict as an internal comment.
 4. With a verdict on the issue, press **Write it in Confluence** for a post-incident review, linked from the issue.
 5. Ask Rovo's **Sherlog** agent (a new chat, with Sherlog picked): "What caused this incident?" or "Why not cart?".
