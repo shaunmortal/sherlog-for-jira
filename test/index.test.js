@@ -174,4 +174,6 @@ test('verifying the fix asks Sherlog, keeps the answer, and says so on the incid
   assert.deepEqual(commentedOn, ['INC-4', 'INC-5']);
   store.set('run:INC-6', { phase: 'done', kind: 'sample', verdict: { answer: 'cache', causes: [] }, rollbackKey: 'INC-7' });
   assert.match((await call('verifyFix', {}, 'INC-6')).error, /monitoring/);
+  store.set('run:INC-8', { phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] }, rollbackKey: 'INC-9' });
+  assert.match((await call('verifyFix', {}, 'INC-8')).error, /older than the fix check/); // no stored moment: no guessing
 });

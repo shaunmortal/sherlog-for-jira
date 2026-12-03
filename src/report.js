@@ -45,8 +45,8 @@ export function fixLine(fix) {
   if (!fix) return null;
   if (fix.method === 'replay') {
     return fix.cleared
-      ? `Demo store: this hour's outage, replayed with ${fix.service} rolled back, stopped. The fix is proven.`
-      : `Demo store: this hour's outage, replayed with ${fix.service} rolled back, went on${fix.stillAbnormal?.length ? ` (${fix.stillAbnormal.join(', ')})` : ''}. The fix did not work.`;
+      ? `Demo store: the outage Sherlog investigated, replayed with ${fix.service} rolled back, stopped. The fix is proven.`
+      : `Demo store: the outage Sherlog investigated, replayed with ${fix.service} rolled back, went on${fix.stillAbnormal?.length ? ` (${fix.stillAbnormal.join(', ')})` : ''}. The fix did not work.`;
   }
   return fix.cleared
     ? `After the team rolled back ${fix.service}, every reading is back to its healthy baseline: the fix worked.`

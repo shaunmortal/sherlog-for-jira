@@ -327,7 +327,9 @@ async function verifyFix(issueKey, cloudId) {
   if (run.kind !== 'monitoring') return { error: 'The fix can be checked for an incident investigated from monitoring.' };
   const store = await storeForSherlog();
   if (!store) return { error: NOT_CONNECTED };
-  const end = run.end ?? (run.startedAt ? run.startedAt / 1000 : Date.now() / 1000);
+  // without the moment it read, the check would compare against the wrong window: refuse rather than guess
+  if (run.end == null) return { error: 'This run is older than the fix check. Investigate from monitoring again, then check the fix.' };
+  const { end } = run;
   const found = await sherlog(cloudId).verifyFix(store, end, run.verdict.answer);
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8) };
