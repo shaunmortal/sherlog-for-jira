@@ -33,6 +33,9 @@ export function summarize(runs) {
     handedOver: done.filter((r) => r.verdict && !r.verdict.answer).length,
     rolledBack: rolled.length,
     proved: rolled.filter((r) => r.rollback.proves).length,
+    // on the team's own incidents: after their rollback, did the outage stop?
+    fixChecked: done.filter((r) => r.fixCheck).length,
+    fixVerified: done.filter((r) => r.fixCheck?.cleared).length,
     reviewed: reviewed.length,
     confirmed: reviewed.filter((r) => r.feedback.right).length,
     duel: lastDuel ? lastDuel.duel.score : null,

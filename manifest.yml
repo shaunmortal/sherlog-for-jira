@@ -67,7 +67,8 @@ modules:
            write-post-incident-review with the Confluence space they named, if any. If it answers with the spaces to
            choose from, ask which one, then call it again with that space. Give them the link it returns.
         6. Any request to investigate this incident from monitoring, metrics, Prometheus or "our systems": call
-           investigate-from-monitoring with the issue key if one is named; say the verdict is posted as an internal
+           investigate-from-monitoring with the issue key if one is named, and startedMinutesAgo if they say when it
+           started (for example 30 for "half an hour ago"); say the verdict is posted as an internal
            comment in about a minute. If it says monitoring is not connected, pass that on.
         7. Never analyse the Jira item's own fields (priority, effort, roadmap, insights, dates, goals) and never
            write your own investigation. Sherlog investigates software outages, not product ideas: on any item, a
@@ -185,6 +186,11 @@ modules:
           type: string
           required: false
           description: The Jira issue key to report on; defaults to the issue in context.
+        startedMinutesAgo:
+          title: Started minutes ago
+          type: integer
+          required: false
+          description: How many minutes ago the incident started, if the person says; leave it out for just now.
   function:
     - key: resolver
       handler: index.handler

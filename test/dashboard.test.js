@@ -19,10 +19,10 @@ const RUNS = [
 test('the totals count only finished runs, and say what each number is out of', () => {
   assert.deepEqual(summarize(RUNS), {
     finished: 4, running: 1, answered: 3, handedOver: 1,
-    rolledBack: 2, proved: 1, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
+    rolledBack: 2, proved: 1, fixChecked: 0, fixVerified: 0, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
   });
   assert.deepEqual(summarize([]), {
-    finished: 0, running: 0, answered: 0, handedOver: 0, rolledBack: 0, proved: 0, reviewed: 0, confirmed: 0, duel: null,
+    finished: 0, running: 0, answered: 0, handedOver: 0, rolledBack: 0, proved: 0, fixChecked: 0, fixVerified: 0, reviewed: 0, confirmed: 0, duel: null,
     truthKnown: 0, truthRight: 0,
   });
 });
@@ -52,4 +52,12 @@ test("a verified fix is the proof for a team's own incident", () => {
   assert.equal(toRow(run).proved, true);
   assert.equal(toRow({ ...run, fixCheck: { cleared: false, service: 'cart' } }).proof, 'Fix did not clear it');
   assert.deepEqual(slim('run:INC-4', run).fixCheck, run.fixCheck);
+});
+
+test("the team's fix checks are counted apart from the lab's rollbacks", () => {
+  const done = (fixCheck) => ({ phase: 'done', kind: 'monitoring', updatedAt: 1, verdict: { answer: 'db', causes: [] }, fixCheck });
+  const t = summarize([done({ cleared: true }), done({ cleared: false }), done(undefined)]);
+  assert.equal(t.fixChecked, 2);
+  assert.equal(t.fixVerified, 1);
+  assert.equal(t.rolledBack, 0);
 });

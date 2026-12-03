@@ -14,7 +14,9 @@ import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
 import { slim } from './dashboard.js';
 import { canRequestRollback, pickWorkType } from './rollback.js';
-import { cleanSettings, isIncident } from './settings.js';
+import { cleanSettings, isIncident, windowEnd } from './settings.js';
+
+const MAX_MINUTES_AGO = 23 * 60; // Sherlog reads a store back at most a day
 
 const queue = new Queue({ key: 'sherlog-runs' });
 class Superseded extends Error {}
@@ -333,7 +335,10 @@ async function verifyFix(issueKey, cloudId) {
   const found = await sherlog(cloudId).verifyFix(store, end, run.verdict.answer);
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8) };
-  await kvs.set(runKey(issueKey), { ...run, fixCheck });
+  // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
+  const now = await readRun(issueKey);
+  if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
+  await kvs.set(runKey(issueKey), { ...now, fixCheck });
   const body = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: fixLine(fixCheck) }] }] };
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
@@ -525,11 +530,14 @@ export async function monitoringAction(payload, context) {
   console.log('sherlog action monitoringAction', issueKey || 'refused');
   if (refusal) return refusal;
   if (!(await storeForSherlog())) return NOT_CONNECTED;
+  const ago = Number(payload?.startedMinutesAgo);
+  const end = Number.isFinite(ago) ? windowEnd(Math.min(ago, MAX_MINUTES_AGO)) : undefined;
   try {
-    const state = await start(issueKey, context?.cloudId || payload?.context?.cloudId || 'rovo', { kind: 'monitoring' }, 'rovo');
+    const state = await start(issueKey, context?.cloudId || payload?.context?.cloudId || 'rovo', { kind: 'monitoring', end }, 'rovo');
     if (state.refused) return state.refused;
   } catch (err) {
     return err.message;
   }
-  return `Started: Sherlog is reading the last 10 minutes from your monitoring and investigating them for ${issueKey}. In about a minute the verdict is posted there as an internal comment; Sherlog does not message you by itself, so ask "What did Sherlog find?" then.`;
+  const window = end ? 'the 10 minutes from 5 minutes before it started' : 'the last 10 minutes';
+  return `Started: Sherlog is reading ${window} from your monitoring and investigating them for ${issueKey}. In about a minute the verdict is posted there as an internal comment; Sherlog does not message you by itself, so ask "What did Sherlog find?" then.`;
 }

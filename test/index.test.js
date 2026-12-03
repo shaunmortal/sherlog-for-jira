@@ -177,3 +177,25 @@ test('verifying the fix asks Sherlog, keeps the answer, and says so on the incid
   store.set('run:INC-8', { phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] }, rollbackKey: 'INC-9' });
   assert.match((await call('verifyFix', {}, 'INC-8')).error, /older than the fix check/); // no stored moment: no guessing
 });
+
+test('asked through Rovo when the incident started, Sherlog reads from 5 minutes before then', async () => {
+  store.set('source', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', auto: true, demo: true });
+  jira = async () => ok({ key: 'INC-1', fields: { summary: 'Slow checkout' } });
+  const said = await index.monitoringAction({ issueKey: 'INC-1', startedMinutesAgo: 30 }, { cloudId: 'c1' });
+  assert.match(said, /5 minutes before it started/);
+  const end = pushed[0].body.request.end;
+  assert.ok(Math.abs(end - (Date.now() / 1000 - 25 * 60)) < 5, `read up to ${end}`);
+});
+
+test('a fix check never writes over a run that started while it was checking', async () => {
+  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', end: 1700, updatedAt: 1, rollbackKey: 'INC-5', requestId: 'old',
+    verdict: { answer: 'checkout', causes: [] } });
+  store.set('source', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true, auto: true });
+  sherlogFetch = async () => {
+    store.set('run:INC-4', { phase: 'queued', kind: 'monitoring', requestId: 'new', updatedAt: Date.now() }); // clicked meanwhile
+    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared: true, still_abnormal: [], method: 'replay' }) };
+  };
+  assert.match((await call('verifyFix', {}, 'INC-4')).error, /new run started/);
+  assert.equal(store.get('run:INC-4').requestId, 'new');
+  assert.equal(store.get('run:INC-4').phase, 'queued');
+});
