@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_URL, TEMPLATE, cleanSettings, isIncident } from '../src/settings.js';
+import { DEMO_URL, TEMPLATE, cleanSettings, isIncident, windowEnd } from '../src/settings.js';
 
 test("Sherlog's demo store needs no queries, and is said to be the demo", () => {
   assert.deepEqual(cleanSettings({ url: `${DEMO_URL}/`, auto: true }), { url: DEMO_URL, config: null, auto: true, demo: true });
@@ -27,4 +27,15 @@ test('an incident is an Incident work type or anything labelled incident', () =>
   assert.equal(isIncident({ issuetype: { name: 'Bug' }, labels: ['Incident'] }), true);
   assert.equal(isIncident({ issuetype: { name: 'Story' }, labels: ['ui'] }), false);
   assert.equal(isIncident(undefined), false);
+});
+
+test('the window read for an incident that started a while ago keeps 5 healthy minutes before it', () => {
+  const now = 1_800_000_000;
+  assert.equal(windowEnd(0, now), undefined); // just now: the 10 minutes before now
+  assert.equal(windowEnd(30, now), now - 25 * 60); // started 30 minutes ago: 5 minutes before it, 5 after
+  assert.equal(windowEnd(3, now), undefined);
+});
+
+test("the starting template's error rate is 0, not missing, for a service that never answered a 5xx", () => {
+  assert.match(TEMPLATE.queries.error_rate, /\bor\b.*\* 0/);
 });

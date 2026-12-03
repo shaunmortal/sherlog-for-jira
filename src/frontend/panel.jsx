@@ -8,6 +8,10 @@ import { feedbackLine } from '../feedback.js';
 import { fixLine } from '../report.js';
 import { canRequestRollback } from '../rollback.js';
 import { toRow } from '../dashboard.js';
+import { windowEnd } from '../settings.js';
+
+const STARTED = [['Just now', 0], ['About 15 minutes ago', 15], ['About 30 minutes ago', 30], ['About an hour ago', 60],
+  ['About 2 hours ago', 120]].map(([label, value]) => ({ label, value }));
 
 const POLL_MS = 3000;
 const STALE_MS = 8 * 60 * 1000; // as the resolver: a run with no progress for this long has stopped
@@ -218,16 +222,19 @@ function Result({ run, onChange }) {
 
 /** The issue's own investigation first: from the team's monitoring, or a telemetry file attached to it. */
 function InvestigateThis({ files, source, onStart }) {
+  const [started, setStarted] = useState(STARTED[0]);
   return (
     <Stack space="space.100">
       <Heading as="h4">Investigate this incident</Heading>
       {source === null ? null : source.connected ? (
         <Stack space="space.050">
           <Text>
-            Sherlog reads the 10 minutes before now from {source.demo ? "Sherlog's demo store (a simulated shop, this hour's outage)" : 'your monitoring'} and investigates them.
+            Sherlog reads 10 minutes of {source.demo ? "Sherlog's demo store (a simulated shop with an outage each hour)" : 'your monitoring'}, from 5 minutes before the incident started, and investigates them.
             {source.auto ? ' New incidents are investigated this way as they are created.' : ''}
           </Text>
-          <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring' })}>Investigate from monitoring</Button>
+          <Label labelFor="sherlog-started">When did it start?</Label>
+          <Select inputId="sherlog-started" options={STARTED} value={started} onChange={(o) => setStarted(o || STARTED[0])} />
+          <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring', end: windowEnd(started.value) })}>Investigate from monitoring</Button>
         </Stack>
       ) : (
         <Text>Connect your monitoring and every new incident is investigated as it is created: a Jira admin adds your Prometheus, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings.</Text>

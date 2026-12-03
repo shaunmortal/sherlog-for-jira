@@ -84,7 +84,8 @@ function App() {
             <TextArea id="sherlog-queries" value={config} onChange={(e) => setConfig(e.target.value)} />
             <Text size="small">
               PromQL for latency_ms, error_rate, cpu_pct and memory_mb, each returning one series per service labelled
-              by service_label. Add "calls" (each service and the services it calls) to give Sherlog your call graph.
+              by service_label. "calls" is optional: without it Sherlog still finds the service that went wrong, but
+              cannot tell a cause from a service it slowed down. Add it (each service and the services it calls) for that.
             </Text>
           </Stack>
         </>

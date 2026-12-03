@@ -9,12 +9,21 @@ const MAX_URL_CHARS = 500;
 export const TEMPLATE = {
   queries: {
     latency_ms: 'sum by (service) (rate(http_server_request_duration_seconds_sum[1m])) / sum by (service) (rate(http_server_request_duration_seconds_count[1m])) * 1000',
-    error_rate: 'sum by (service) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1m])) / sum by (service) (rate(http_server_request_duration_seconds_count[1m]))',
+    // `or ... * 0`: a service that never answered a 5xx has no such series, and its error rate is 0, not missing
+    error_rate: '(sum by (service) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1m])) or sum by (service) (rate(http_server_request_duration_seconds_count[1m])) * 0) / sum by (service) (rate(http_server_request_duration_seconds_count[1m]))',
     cpu_pct: 'sum by (service) (rate(process_cpu_seconds_total[1m])) * 100',
     memory_mb: 'sum by (service) (process_resident_memory_bytes) / 1048576',
   },
   service_label: 'service',
 };
+
+const HEALTHY_MINUTES_BEFORE = 5; // Sherlog reads 10 minutes; the first 5 set what normal looks like
+
+/** The end of the 10 minutes read for an incident that started `minutesAgo`: 5 healthy minutes before it and 5
+    after. Undefined (the 10 minutes before now) when it started just now. */
+export function windowEnd(minutesAgo, nowSeconds = Date.now() / 1000) {
+  return minutesAgo > HEALTHY_MINUTES_BEFORE ? nowSeconds - (minutesAgo - HEALTHY_MINUTES_BEFORE) * 60 : undefined;
+}
 
 /** Settings as they will be kept: {url, config, auto, demo}. Throws with a reason a person can act on. */
 export function cleanSettings(input) {
