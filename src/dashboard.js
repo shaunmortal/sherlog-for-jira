@@ -16,6 +16,7 @@ export function slim(key, run) {
     rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
     duel: run.duel?.score ? { score: run.duel.score } : null,
     truth: run.truth ? { root: run.truth.root, aiRight: !!run.truth.aiRight } : null,
+    fixCheck: run.fixCheck ?? null,
   };
 }
 
@@ -69,7 +70,8 @@ function teamText(run) {
 export function toRow(run) {
   return {
     issueKey: run.issueKey, what: what(run), verdict: verdictText(run), answered: !!run.verdict?.answer,
-    proof: !run.rollback ? 'n/a' : run.rollback.proves ? 'Outage stopped' : 'Outage kept going',
-    proved: !!run.rollback?.proves, team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
+    proof: run.rollback ? (run.rollback.proves ? 'Outage stopped' : 'Outage kept going')
+      : run.fixCheck ? (run.fixCheck.cleared ? 'Fix verified' : 'Fix did not clear it') : 'n/a',
+    proved: !!(run.rollback?.proves || run.fixCheck?.cleared), team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
   };
 }

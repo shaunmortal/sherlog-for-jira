@@ -126,7 +126,7 @@ export async function runUpload(client, incident, model, save, clock, kind = 'up
  */
 export async function runSource(client, source, end, model, save, clock) {
   const started = await client.startSourceJob(source, end, model);
-  let state = { kind: 'monitoring', phase: 'investigating', demo: !!started.demo };
+  let state = { kind: 'monitoring', phase: 'investigating', demo: !!started.demo, end: started.end ?? end };
   await save(state);
   const got = await pollUntil((n) => client.jobEvents(started.job, n), 0, (e) => e.type === 'agent_end', clock);
   const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));

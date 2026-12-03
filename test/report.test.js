@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAdf, toText, whyNot, headline, title, toPirAdf } from '../src/report.js';
+import { toAdf, toText, whyNot, headline, title, toPirAdf, fixLine } from '../src/report.js';
 
 const DONE = {
   kind: 'drill', phase: 'done', service: 'payments', fault: 'latency',
@@ -70,4 +70,13 @@ test('the review carries the evidence trail: each read-only call, and the code c
   assert.match(words, /Evidence trail/);
   assert.match(words, /c2 get_metric\(payments, latency_ms\): now 401 ms/);
   assert.match(words, /✓ payments cites c2: c2 shows payments abnormal/);
+});
+
+test('what the fix check found reads plainly, for a team store and for the demo replay', () => {
+  assert.equal(fixLine(null), null);
+  assert.match(fixLine({ cleared: true, service: 'checkout', method: 'monitoring' }), /rolled back checkout.*every reading is back/);
+  assert.match(fixLine({ cleared: false, service: 'cart', method: 'monitoring', stillAbnormal: ['cache latency_ms'] }), /still abnormal: cache latency_ms/);
+  assert.match(fixLine({ cleared: true, service: 'db', method: 'replay' }), /demo.*replayed.*stopped/i);
+  assert.match(toText({ phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] },
+    fixCheck: { cleared: true, service: 'db', method: 'replay' } }), /stopped/);
 });

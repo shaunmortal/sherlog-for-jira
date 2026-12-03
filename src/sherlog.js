@@ -49,5 +49,6 @@ export function makeClient({ fetch, base = SHERLOG_URL, key, site }) {
     checkSource: (source, end) => call('POST', '/api/sources/check', { source, end }),
     startSourceJob: (source, end, model = 'auto') => call('POST', '/api/jobs/investigate-source', { source, end, model }),
     demoTruth: (at) => call('GET', `/demo/prometheus/truth?${q({ at })}`),
+    verifyFix: (source, end, rolledBack) => call('POST', '/api/sources/verify-fix', { source, end, rolled_back: rolledBack }),
   };
 }

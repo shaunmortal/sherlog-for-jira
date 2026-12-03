@@ -86,6 +86,7 @@ test("a run from the team's monitoring reads the store, and the demo store's tru
   assert.equal(final.kind, 'monitoring');
   assert.equal(final.demo, true);
   assert.deepEqual(final.truth, { root: 'payments', fault: 'latency', decoy: null, aiRight: true });
+  assert.equal(final.end, 1700); // the moment investigated, for checking the fix later
 });
 
 test("a team's own store has no truth to show: the team says whether it was right", async () => {

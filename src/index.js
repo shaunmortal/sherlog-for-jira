@@ -7,7 +7,7 @@ import { kvs, WhereConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runSource, runUpload } from './run.js';
-import { toAdf, toPirAdf, toRollbackAdf, toText, whyNot } from './report.js';
+import { fixLine, toAdf, toPirAdf, toRollbackAdf, toText, whyNot } from './report.js';
 import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.js';
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
@@ -51,10 +51,15 @@ async function readAttachment(id) {
 
 /** An internal comment (never shown to JSM customers) with the verdict and its proof. */
 async function addComment(issueKey, state) {
+  return postInternal(issueKey, toAdf(state));
+}
+
+/** An internal comment (never shown to JSM customers) with any ADF body. */
+async function postInternal(issueKey, body) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body: toAdf(state), properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
+    body: JSON.stringify({ body, properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
   });
   if (!res.ok) throw new Error(`Jira refused the comment (${res.status}).`);
 }
@@ -314,6 +319,34 @@ async function requestRollback(issueKey) {
   return { key, type: type.name };
 }
 
+/** After the team's rollback: ask Sherlog whether the outage stopped, keep the answer, and say so on the incident and
+    on the rollback request. Only for an incident investigated from monitoring, the store being what is read again. */
+async function verifyFix(issueKey, cloudId) {
+  const run = await readRun(issueKey);
+  if (!run?.rollbackKey) return { error: 'Request the rollback first, then check the fix once it is done.' };
+  if (run.kind !== 'monitoring') return { error: 'The fix can be checked for an incident investigated from monitoring.' };
+  const store = await storeForSherlog();
+  if (!store) return { error: NOT_CONNECTED };
+  const end = run.end ?? (run.startedAt ? run.startedAt / 1000 : Date.now() / 1000);
+  const found = await sherlog(cloudId).verifyFix(store, end, run.verdict.answer);
+  const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
+    stillAbnormal: (found.still_abnormal || []).slice(0, 8) };
+  await kvs.set(runKey(issueKey), { ...run, fixCheck });
+  const body = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: fixLine(fixCheck) }] }] };
+  for (const key of [issueKey, run.rollbackKey]) {
+    await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
+  }
+  return { fixCheck };
+}
+
+resolver.define('verifyFix', async ({ context }) => {
+  try {
+    return await verifyFix(issueKeyOf(context), context.cloudId);
+  } catch (err) {
+    console.error('sherlog fix check failed', err);
+    return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked. Try again in a minute.' };
+  }
+});
 resolver.define('rollback', async ({ context }) => {
   try {
     return await requestRollback(issueKeyOf(context));

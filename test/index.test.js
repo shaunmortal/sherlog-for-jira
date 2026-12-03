@@ -151,3 +151,27 @@ test('a new incident is investigated from monitoring only when a store is connec
   assert.equal(pushed.length, 1);
   assert.equal(pushed[0].body.request.kind, 'monitoring');
 });
+
+test('verifying the fix asks Sherlog, keeps the answer, and says so on the incident and the rollback request', async () => {
+  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, rollbackKey: 'INC-5',
+    verdict: { answer: 'checkout', causes: [] } });
+  store.set('source', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true, auto: true });
+  let asked;
+  sherlogFetch = async (url, init) => {
+    asked = { url, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared: true, still_abnormal: [], demo: true, method: 'replay' }) };
+  };
+  const commentedOn = [];
+  jira = async (path, opts = {}) => {
+    if (String(path).endsWith('/comment') && opts.method === 'POST') commentedOn.push(String(path).split('/')[5]);
+    return ok({}, 201);
+  };
+  const { fixCheck } = await call('verifyFix', {}, 'INC-4');
+  assert.match(asked.url, /\/api\/sources\/verify-fix$/);
+  assert.deepEqual(asked.body, { source: { url: 'https://sherlog-jade.vercel.app/demo/prometheus' }, end: 1700, rolled_back: 'checkout' });
+  assert.equal(fixCheck.cleared, true);
+  assert.equal(store.get('run:INC-4').fixCheck.cleared, true);
+  assert.deepEqual(commentedOn, ['INC-4', 'INC-5']);
+  store.set('run:INC-6', { phase: 'done', kind: 'sample', verdict: { answer: 'cache', causes: [] }, rollbackKey: 'INC-7' });
+  assert.match((await call('verifyFix', {}, 'INC-6')).error, /monitoring/);
+});

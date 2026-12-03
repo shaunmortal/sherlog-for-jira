@@ -44,3 +44,12 @@ test('only what the page shows leaves storage: no drafts, no reasons', () => {
   assert.equal(kept.verdict.customer_update, undefined);
   assert.deepEqual(slim('run:INC-1', RUNS[0]).truth, { root: 'payments', aiRight: true });
 });
+
+test("a verified fix is the proof for a team's own incident", () => {
+  const run = { issueKey: 'INC-4', kind: 'monitoring', phase: 'done', updatedAt: 1, verdict: { answer: 'checkout', causes: [] },
+    fixCheck: { cleared: true, service: 'checkout', method: 'monitoring' } };
+  assert.equal(toRow(run).proof, 'Fix verified');
+  assert.equal(toRow(run).proved, true);
+  assert.equal(toRow({ ...run, fixCheck: { cleared: false, service: 'cart' } }).proof, 'Fix did not clear it');
+  assert.deepEqual(slim('run:INC-4', run).fixCheck, run.fixCheck);
+});

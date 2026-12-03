@@ -5,6 +5,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import { toAdf } from '../report.js';
 import { feedbackLine } from '../feedback.js';
+import { fixLine } from '../report.js';
 import { canRequestRollback } from '../rollback.js';
 import { toRow } from '../dashboard.js';
 
@@ -151,8 +152,32 @@ function Evidence({ run }) {
 function RollbackRequest({ run, onChange }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
+  const verify = async () => {
+    setBusy(true);
+    const r = await invoke('verifyFix');
+    setBusy(false);
+    if (r?.fixCheck) onChange({ ...run, fixCheck: r.fixCheck });
+    else setNote(r?.error || 'The fix could not be checked.');
+  };
   if (run.rollbackKey) {
-    return <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>;
+    return (
+      <Stack space="space.100">
+        <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>
+        {run.fixCheck && (
+          <SectionMessage appearance={run.fixCheck.cleared ? 'success' : 'warning'}
+            title={run.fixCheck.cleared ? 'The fix is verified' : 'The fix did not clear it'}>
+            <Text>{fixLine(run.fixCheck)}</Text>
+          </SectionMessage>
+        )}
+        {run.kind === 'monitoring' && !run.fixCheck?.cleared && (
+          <Stack space="space.050">
+            <Text>When the rollback is done, Sherlog reads your monitoring again and checks whether the outage stopped.</Text>
+            {note && <Text>{note}</Text>}
+            <Button isDisabled={busy} onClick={verify}>{busy ? 'Checking…' : run.fixCheck ? 'Check again' : 'Verify the fix'}</Button>
+          </Stack>
+        )}
+      </Stack>
+    );
   }
   if (!canRequestRollback(run)) return null;
   const request = async () => {
@@ -252,7 +277,7 @@ function EarlierRuns({ runs }) {
       <Heading as="h4">Earlier runs on this issue</Heading>
       {runs.map((r) => {
         const row = toRow(r);
-        return <Text key={`${r.updatedAt}-${r.kind}`}>{`${row.what}: ${row.verdict}${r.rollback ? ` · ${row.proof}` : ''}${r.feedback ? ` · ${row.team}` : ''} · ${new Date(r.updatedAt).toLocaleString()}`}</Text>;
+        return <Text key={`${r.updatedAt}-${r.kind}`}>{`${row.what}: ${row.verdict}${row.proof !== 'n/a' ? ` · ${row.proof}` : ''}${r.feedback ? ` · ${row.team}` : ''} · ${new Date(r.updatedAt).toLocaleString()}`}</Text>;
       })}
     </Stack>
   );

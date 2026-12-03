@@ -40,6 +40,19 @@ function rollbackLine(rb) {
     : `Rolled back ${rb.service} on the running system: the outage kept going${rb.stillAlarming.length ? ` (${rb.stillAlarming.join(', ')})` : ''}.`;
 }
 
+/** What checking the fix found: after the team's rollback, did the outage stop? */
+export function fixLine(fix) {
+  if (!fix) return null;
+  if (fix.method === 'replay') {
+    return fix.cleared
+      ? `Demo store: this hour's outage, replayed with ${fix.service} rolled back, stopped. The fix is proven.`
+      : `Demo store: this hour's outage, replayed with ${fix.service} rolled back, went on${fix.stillAbnormal?.length ? ` (${fix.stillAbnormal.join(', ')})` : ''}. The fix did not work.`;
+  }
+  return fix.cleared
+    ? `After the team rolled back ${fix.service}, every reading is back to its healthy baseline: the fix worked.`
+    : `After the team rolled back ${fix.service}, still abnormal: ${(fix.stillAbnormal || []).join(', ') || 'the alarm'}. The fix did not clear it.`;
+}
+
 function truthLine(t) {
   if (!t) return null;
   return `What was really broken: ${t.root} (${t.fault})${t.decoy ? `, with a harmless decoy on ${t.decoy}` : ''}.`;
@@ -92,7 +105,7 @@ export function toText(state) {
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
   const lines = [title(state), headline(state), rollbackLine(state.rollback), truthLine(state.truth), duelLine(state.duel),
-    feedbackLine(state.feedback)];
+    feedbackLine(state.feedback), fixLine(state.fixCheck)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${r}`);
   if (v.ticket_note) lines.push(`Ticket note (draft): ${v.ticket_note}`);
@@ -132,6 +145,7 @@ export function toPirAdf(state, issue) {
   }
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(heading('Proof'), para(text(rb)));
+  if (state.fixCheck) content.push(heading('The fix, checked'), para(text(fixLine(state.fixCheck))));
   const whyNot = Object.entries(v.why_not || {});
   if (whyNot.length) {
     content.push(heading('What was ruled out'), bullets(whyNot.map(([s, r]) => [code(s), text(`: ${r}`)])));
