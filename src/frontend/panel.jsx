@@ -1,0 +1,113 @@
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  AdfRenderer, Button, Heading, Inline, Label, SectionMessage, Select, Spinner, Stack, Text,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import { toAdf } from '../report.js';
+
+const POLL_MS = 3000;
+const SAYS = {
+  queued: 'Queued. Sherlog starts in a few seconds…',
+  recording: 'Eight real services are running in a cloud sandbox with the fault on. Recording their telemetry…',
+  investigating: 'Claude is investigating with read-only tools; plain code checks every call it cites…',
+  rolling_back: 'Rolling the answer back on the running system to see whether the outage stops…',
+};
+const option = (value) => ({ label: value, value });
+
+function Running({ run }) {
+  return (
+    <Stack space="space.100">
+      {run.taunt && <Text>Moriarty broke something, and says: “{run.taunt}”</Text>}
+      <Inline space="space.100" alignBlock="center">
+        <Spinner size="small" label="Sherlog is working" />
+        <Text>{SAYS[run.phase] || 'Working…'}</Text>
+      </Inline>
+    </Stack>
+  );
+}
+
+function Result({ run }) {
+  if (run.phase === 'failed') {
+    return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
+  }
+  return (
+    <Stack space="space.100">
+      <AdfRenderer document={toAdf(run)} />
+      <Text>
+        {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
+      </Text>
+    </Stack>
+  );
+}
+
+function Controls({ meta, files, onStart }) {
+  const [service, setService] = useState(null);
+  const [fault, setFault] = useState(null);
+  return (
+    <Stack space="space.150">
+      <Heading as="h4">Run a live drill</Heading>
+      <Text>
+        Sherlog breaks its own real eight-service system, investigates, and rolls its answer back for real. About two
+        minutes; the verdict comes back here and as an internal comment.
+      </Text>
+      {meta && !meta.labOn && <Text>The real-system lab is switched off on the Sherlog server right now.</Text>}
+      <Label labelFor="sherlog-service">Service to break</Label>
+      <Select inputId="sherlog-service" options={(meta?.services || []).map(option)} onChange={(o) => setService(o?.value)} />
+      <Label labelFor="sherlog-fault">Fault</Label>
+      <Select inputId="sherlog-fault" options={(meta?.faults || []).map(option)} onChange={(o) => setFault(o?.value)} />
+      <Inline space="space.100">
+        <Button appearance="primary" isDisabled={!service || !fault || !meta?.labOn}
+          onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
+        <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
+      </Inline>
+      <Heading as="h4">Investigate your own telemetry</Heading>
+      {files.length
+        ? files.map((f) => (
+          <Button key={f.id} onClick={() => onStart({ kind: 'upload', attachmentId: f.id })}>Investigate {f.filename}</Button>
+        ))
+        : <Text>Attach a sherlog-incident/1 JSON export of the outage (from Prometheus) to this issue, and it appears here.</Text>}
+    </Stack>
+  );
+}
+
+function App() {
+  const [run, setRun] = useState(null);
+  const [meta, setMeta] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [notice, setNotice] = useState(null);
+  const refresh = () => invoke('get').then(setRun).catch((e) => setNotice(e.message));
+
+  useEffect(() => {
+    refresh();
+    invoke('meta').then(setMeta).catch(() => setNotice('Sherlog could not be reached. Try again in a minute.'));
+    invoke('attachments').then(setFiles).catch(() => setFiles([]));
+  }, []);
+
+  const working = run && !['done', 'failed'].includes(run.phase);
+  useEffect(() => {
+    if (!working) return undefined;
+    const timer = setInterval(refresh, POLL_MS);
+    return () => clearInterval(timer);
+  }, [working]);
+
+  const onStart = async (request) => {
+    setNotice(null);
+    const state = await invoke('start', request);
+    if (state?.refused) setNotice(state.refused);
+    if (state?.phase) setRun(state);
+  };
+
+  return (
+    <Stack space="space.200">
+      {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
+      {run && (working ? <Running run={run} /> : <Result run={run} />)}
+      {!working && <Controls meta={meta} files={files} onStart={onStart} />}
+    </Stack>
+  );
+}
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

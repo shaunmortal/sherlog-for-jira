@@ -1,0 +1,45 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { toAdf, toText, whyNot, headline } from '../src/report.js';
+
+const DONE = {
+  kind: 'drill', phase: 'done', service: 'payments', fault: 'latency',
+  verdict: { answer: 'payments', why_not: { orders: 'it calls payments' }, ticket_note: 'Rolled back payments.',
+    customer_update: 'Checkout was slow.', update_flags: ['names a system: "the payments service"'],
+    blast: { abnormal: ['payments', 'orders'], explained: ['payments', 'orders'] },
+    causes: [{ service: 'payments', confidence: 0.9, reason: 'Latency jumped first.', verified: true }] },
+  rollback: { service: 'payments', proves: true, stillAlarming: [] },
+  truth: { root: 'payments', fault: 'latency', decoy: null, aiRight: true },
+};
+
+function texts(node, out = []) {
+  if (node.type === 'text') out.push(node.text);
+  for (const child of node.content || []) texts(child, out);
+  return out;
+}
+
+test('the comment is valid ADF with no empty text and every part of the verdict', () => {
+  const doc = toAdf(DONE);
+  assert.equal(doc.type, 'doc');
+  const all = texts(doc);
+  assert.ok(all.every((t) => t.length > 0));
+  const body = all.join('');
+  for (const part of ['Root cause: payments', 'the outage stopped', 'it calls payments', 'Ticket note (draft)', 'Check before sending']) {
+    assert.ok(body.includes(part), part);
+  }
+});
+
+test('a hand-over says so and names the first suspect', () => {
+  const handed = { ...DONE, verdict: { ...DONE.verdict, answer: null, escalation: 'confidence 70% is below 80%' } };
+  assert.match(headline(handed), /Handed to a person: confidence 70% is below 80%\. First suspect: payments \(90% sure\)/);
+  assert.ok(texts(toAdf(handed)).join('').includes('Handed to a person'));
+});
+
+test('Rovo gets text, and why-not answers from the run', () => {
+  assert.match(toText(DONE), /Root cause: payments/);
+  assert.match(toText(undefined), /has not investigated/);
+  assert.match(toText({ phase: 'investigating' }), /still working/);
+  assert.equal(whyNot(DONE, 'Orders'), 'Why not orders: it calls payments');
+  assert.match(whyNot(DONE, 'payments'), /is Sherlog's answer/);
+  assert.match(whyNot(DONE, 'ledger'), /not among Sherlog's suspects/);
+});

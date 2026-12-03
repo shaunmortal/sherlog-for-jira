@@ -1,0 +1,103 @@
+// One Sherlog run, start to finish, inside a Forge queue consumer (up to 900 s). Progress goes through `save` so the
+// issue panel and Rovo can read it while it runs. What is kept is a small summary, never the raw telemetry.
+import { SherlogError } from './sherlog.js';
+
+export const POLL_MS = 2000;
+export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
+
+const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model'];
+
+/** The parts of a Sherlog verdict a person or Rovo needs, and nothing that quotes the telemetry. */
+export function summarizeVerdict(v) {
+  if (!v) return null;
+  const out = Object.fromEntries(VERDICT_FIELDS.filter((k) => v[k] != null).map((k) => [k, v[k]]));
+  out.causes = (v.causes || []).slice(0, 5).map((c) => ({
+    service: c.service, fault: c.fault ?? null, confidence: c.confidence ?? null, reason: c.reason ?? '', verified: !!c.verified,
+  }));
+  if (v.blast) out.blast = { abnormal: v.blast.abnormal || [], explained: v.blast.explained || [] };
+  return out;
+}
+
+/** Read events from `start` until one satisfies `stop`; an error event ends the run with its reason. */
+async function pollUntil(read, start, stop, clock) {
+  const seen = [];
+  const deadline = clock.now() + GIVE_UP_MS;
+  for (let next = start; ;) {
+    const got = await read(next);
+    for (const ev of got.events) {
+      if (ev.type === 'error') throw new SherlogError(ev.message);
+      seen.push(ev);
+      if (stop(ev)) return { next: got.next, events: seen };
+    }
+    next = got.next;
+    if (clock.now() > deadline) throw new SherlogError('Sherlog took too long, so the run was stopped.');
+    await clock.sleep(POLL_MS);
+  }
+}
+
+const isPhase = (phase) => (e) => e.type === 'lab' && e.phase === phase;
+const handoffsOf = (events) => events.filter((e) => e.type === 'handoff').map((e) => ({ from: e.from, to: e.to, reason: e.reason }));
+
+/**
+ * A live drill on Sherlog's real eight-service system: break `service` with `fault` (or let Moriarty choose), let
+ * the agent investigate, roll its answer back for real, and judge whether the outage stopped.
+ */
+export async function runDrill(client, { service, fault, moriarty = false, model = 'auto' }, save, clock) {
+  const started = moriarty ? await client.startMoriarty(model) : await client.startDrill(service, fault, model);
+  const { lab } = started;
+  let state = {
+    kind: moriarty ? 'moriarty' : 'drill', phase: 'recording', taunt: started.taunt ?? null,
+    service: moriarty ? null : service, fault: moriarty ? null : fault,
+  };
+  await save(state);
+  const recorded = await pollUntil((n) => client.labEvents(lab, n), 0, isPhase('window'), clock);
+
+  state = { ...state, phase: 'investigating' };
+  await save(state);
+  const begun = await client.investigateLab(lab);
+  if (!begun?.polling) throw new SherlogError('This Sherlog server streams investigations; the Jira app needs one with shared state.');
+  const agent = await pollUntil((n) => client.labAgent(lab, n), 0, (e) => e.type === 'agent_end', clock);
+  const verdict = summarizeVerdict(agent.events.find((e) => e.type === 'verdict'));
+  if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
+  state = { ...state, verdict, handoffs: handoffsOf(agent.events) };
+  const rolling = agent.events.find(isPhase('rolling_back'));
+  if (!rolling) {
+    state = { ...state, phase: 'done', rollback: null };
+    await save(state);
+    return state;
+  }
+
+  state = { ...state, phase: 'rolling_back', rolledBack: rolling.service };
+  await save(state);
+  await pollUntil((n) => client.labEvents(lab, n), recorded.next, isPhase('after_done'), clock);
+  const judged = (await client.judgeLab(lab)).events;
+  const failed = judged.find((e) => e.type === 'error');
+  if (failed) throw new SherlogError(failed.message);
+  const pick = (type) => judged.find((e) => e.type === type) || null;
+  const rb = pick('real_rollback');
+  const truth = pick('truth');
+  const duel = pick('duel');
+  state = {
+    ...state,
+    phase: 'done',
+    rollback: rb && { service: rb.service, proves: !!rb.proves, stillAlarming: rb.still_alarming || [] },
+    truth: truth && { root: truth.root, fault: truth.fault, decoy: truth.decoy ?? null, aiRight: !!truth.ai_top1 },
+    duel: duel && { sherlogWon: !!duel.sherlog_won, score: duel.score, handedOver: !!duel.handed_over, suspectRight: !!duel.suspect_right },
+  };
+  await save(state);
+  return state;
+}
+
+/** The agent on a team's own telemetry (a sherlog-incident/1 document attached to the issue). No rollback: Sherlog
+    never touches a team's systems. */
+export async function runUpload(client, incident, model, save, clock) {
+  const { job } = await client.startJob(incident, model);
+  let state = { kind: 'upload', phase: 'investigating' };
+  await save(state);
+  const got = await pollUntil((n) => client.jobEvents(job, n), 0, (e) => e.type === 'agent_end', clock);
+  const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));
+  if (!verdict) throw new SherlogError('The investigation ended without a verdict.');
+  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(got.events) };
+  await save(state);
+  return state;
+}

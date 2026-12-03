@@ -1,0 +1,158 @@
+// Sherlog for Jira: the issue panel's resolver, the queue consumer that runs a Sherlog investigation to the end, and
+// the Rovo agent's actions. Long work never runs in a resolver (25 s): the panel queues it, the consumer (up to
+// 900 s) drives it, and both the panel and Rovo read its progress from the app's storage.
+import Resolver from '@forge/resolver';
+import api, { fetch, route } from '@forge/api';
+import { kvs } from '@forge/kvs';
+import { Queue } from '@forge/events';
+import { makeClient, SherlogError } from './sherlog.js';
+import { runDrill, runUpload } from './run.js';
+import { toAdf, toText, whyNot } from './report.js';
+
+const queue = new Queue({ key: 'sherlog-runs' });
+const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
+const MAX_ATTACHMENT_BYTES = 2_000_000; // Sherlog's own upload limit
+const KINDS = new Set(['drill', 'moriarty', 'upload']);
+const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+
+const runKey = (issueKey) => `run:${issueKey}`;
+const readRun = async (issueKey) => (await kvs.get(runKey(issueKey))) ?? null;
+const busy = (run) => run && !['done', 'failed'].includes(run.phase) && Date.now() - (run.updatedAt || 0) < STALE_MS;
+const sherlog = (cloudId) => makeClient({ fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });
+
+/** The issue's JSON attachments small enough to investigate (sherlog-incident/1 documents). */
+async function jsonAttachments(issueKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=attachment`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`Jira answered ${res.status} for ${issueKey}.`);
+  const { fields } = await res.json();
+  return (fields?.attachment || [])
+    .filter((a) => a.filename.toLowerCase().endsWith('.json') && a.size <= MAX_ATTACHMENT_BYTES)
+    .map((a) => ({ id: String(a.id), filename: a.filename, size: a.size }));
+}
+
+async function readAttachment(id) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/attachment/content/${id}?redirect=false`);
+  if (!res.ok) throw new SherlogError(`Could not read the attachment (Jira answered ${res.status}).`);
+  try {
+    return JSON.parse(await res.text());
+  } catch {
+    throw new SherlogError('The attachment is not valid JSON: it should be a sherlog-incident/1 document.');
+  }
+}
+
+/** An internal comment (never shown to JSM customers) with the verdict and its proof. */
+async function addComment(issueKey, state) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/comment`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body: toAdf(state), properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
+  });
+  if (!res.ok) throw new Error(`Jira refused the comment (${res.status}).`);
+}
+
+/** Check a request from the panel or Rovo before it is queued: only known kinds and plain values go through. */
+function cleanRequest(request) {
+  const kind = request?.kind;
+  if (!KINDS.has(kind)) throw new SherlogError('Unknown kind of run.');
+  if (kind === 'drill' && !(typeof request.service === 'string' && typeof request.fault === 'string')) {
+    throw new SherlogError('Pick a service and a fault for the drill.');
+  }
+  if (kind === 'upload' && !/^\d+$/.test(String(request.attachmentId || ''))) throw new SherlogError('Pick an attachment.');
+  return kind === 'drill' ? { kind, service: request.service, fault: request.fault }
+    : kind === 'upload' ? { kind, attachmentId: String(request.attachmentId) } : { kind };
+}
+
+async function start(issueKey, cloudId, request, by) {
+  const current = await readRun(issueKey);
+  if (busy(current)) return { ...current, refused: 'Sherlog is already working on this issue.' };
+  const clean = cleanRequest(request);
+  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now() };
+  await kvs.set(runKey(issueKey), queued);
+  await queue.push({ body: { issueKey, cloudId, requestId, request: clean } });
+  return queued;
+}
+
+const resolver = new Resolver();
+const issueKeyOf = (context) => context?.extension?.issue?.key;
+
+resolver.define('get', async ({ context }) => readRun(issueKeyOf(context)));
+resolver.define('attachments', async ({ context }) => jsonAttachments(issueKeyOf(context)));
+resolver.define('meta', async ({ context }) => {
+  const meta = await sherlog(context.cloudId).meta();
+  return { labOn: !!meta?.real?.enabled, services: meta?.real?.services || [], faults: Object.keys(meta?.faults || {}) };
+});
+resolver.define('start', async ({ payload, context }) => {
+  try {
+    return await start(issueKeyOf(context), context.cloudId, payload, context.accountId);
+  } catch (err) {
+    return { refused: err.message };
+  }
+});
+
+export const handler = resolver.getDefinitions();
+
+/** The queue consumer: one run, start to finish, then the comment. Delivery is at least once, so a repeat of a
+    request that already started is ignored. */
+export async function runJob(event) {
+  const { issueKey, cloudId, requestId, request } = event.body;
+  const current = await readRun(issueKey);
+  if (current?.requestId !== requestId || current.phase !== 'queued') return;
+  const save = (state) => kvs.set(runKey(issueKey), { ...state, requestId, by: current.by, updatedAt: Date.now() });
+  let final;
+  try {
+    const client = sherlog(cloudId);
+    final = request.kind === 'upload'
+      ? await runUpload(client, await readAttachment(request.attachmentId), 'auto', save, clock)
+      : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
+  } catch (err) {
+    await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' });
+    if (!(err instanceof SherlogError)) console.error('sherlog run failed', err);
+    return;
+  }
+  try {
+    await addComment(issueKey, final);
+    await save({ ...final, commented: true });
+  } catch (err) {
+    console.error('sherlog comment failed', err);
+    await save({ ...final, commentError: 'The verdict is here, but Jira refused the comment.' });
+  }
+}
+
+// --- Rovo actions: answers come only from stored runs, never invented -------------------------------------------
+
+const actionIssue = (payload) => payload?.issueKey || payload?.context?.jira?.issueKey;
+
+export async function getVerdict(payload) {
+  const issueKey = actionIssue(payload);
+  if (!issueKey) return 'Open the incident in Jira, or give its issue key.';
+  return toText(await readRun(issueKey));
+}
+
+export async function whyNotService(payload) {
+  const issueKey = actionIssue(payload);
+  if (!issueKey) return 'Open the incident in Jira, or give its issue key.';
+  return whyNot(await readRun(issueKey), payload?.service);
+}
+
+export async function startDrillAction(payload, context) {
+  const issueKey = actionIssue(payload);
+  if (!issueKey) return 'Open an issue in Jira first: the drill reports there.';
+  const cloudId = context?.cloudId || payload?.context?.cloudId || 'rovo';
+  let request = { kind: 'moriarty' };
+  if (!payload?.moriarty) {
+    const meta = await sherlog(cloudId).meta();
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    request = { kind: 'drill', service: pick(meta?.real?.services || []), fault: pick(Object.keys(meta?.faults || {})) };
+  }
+  try {
+    const state = await start(issueKey, cloudId, request, context?.accountId || payload?.context?.accountId);
+    if (state.refused) return state.refused;
+  } catch (err) {
+    return err.message;
+  }
+  const what = request.kind === 'moriarty' ? 'Moriarty is choosing what to break' : `breaking ${request.service} with ${request.fault}`;
+  return `Started: ${what} on Sherlog's real system. The verified result arrives in about two minutes, here and as an internal comment on ${issueKey}.`;
+}

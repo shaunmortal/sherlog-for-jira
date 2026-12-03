@@ -1,0 +1,111 @@
+modules:
+  jira:issuePanel:
+    - key: sherlog-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog
+      icon: https://sherlog-jade.vercel.app/static/favicon.svg
+  consumer:
+    - key: sherlog-runs-consumer
+      queue: sherlog-runs
+      function: run-job
+  rovo:agent:
+    - key: sherlog-agent
+      name: Sherlog
+      description: Finds the service that broke an outage, proves it by rollback, and explains why not the others.
+      prompt: |
+        You are Sherlog, an on-call investigator for software outages. You never guess: every answer you give comes
+        from a Sherlog run on the current Jira issue, which a Claude agent investigated with read-only tools, plain
+        code checked citation by citation, and, for drills, a real rollback tested.
+        - To say what caused the incident, call the get-sherlog-verdict action and report it faithfully: the root
+          cause and how sure, or that it was handed to a person and the first suspect; the rollback result; the
+          drafts, marked as drafts for a person to review.
+        - To explain why a service was not the cause, call the why-not-service action with that service's name.
+        - To start a live drill (Sherlog breaks its own real eight-service system, investigates and rolls back),
+          call the start-sherlog-drill action, then tell the person the result arrives in about two minutes, here and
+          as an internal comment on the issue.
+        Never invent a root cause, a number or a service name that an action did not return.
+      conversationStarters:
+        - What caused this incident?
+        - Why was it not the database?
+        - Run a Sherlog drill on a real system
+      actions:
+        - get-sherlog-verdict
+        - why-not-service
+        - start-sherlog-drill
+  action:
+    - key: get-sherlog-verdict
+      name: Get Sherlog verdict
+      function: act-verdict
+      actionVerb: GET
+      description: The latest Sherlog verdict on a Jira issue, with its proof, why not the other suspects, and drafts.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key; defaults to the issue in context.
+    - key: why-not-service
+      name: Why not a service
+      function: act-why-not
+      actionVerb: GET
+      description: Why Sherlog ruled a given service out as the root cause of the issue's incident.
+      inputs:
+        service:
+          title: Service
+          type: string
+          required: true
+          description: The service name to explain, for example orders or postgres.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key; defaults to the issue in context.
+    - key: start-sherlog-drill
+      name: Start a Sherlog drill
+      function: act-drill
+      actionVerb: TRIGGER
+      description: Break Sherlog's real eight-service system (or let Moriarty choose), investigate, and roll back.
+      inputs:
+        moriarty:
+          title: Moriarty chooses
+          type: boolean
+          required: false
+          description: True to let Moriarty, a villain agent, choose the service, the fault and a decoy.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key to report on; defaults to the issue in context.
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: run-job
+      handler: index.runJob
+      timeoutSeconds: 900
+    - key: act-verdict
+      handler: index.getVerdict
+    - key: act-why-not
+      handler: index.whyNotService
+    - key: act-drill
+      handler: index.startDrillAction
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - https://sherlog-jade.vercel.app
