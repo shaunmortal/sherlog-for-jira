@@ -32,8 +32,9 @@ modules:
           drafts, marked as drafts for a person to review.
         - To explain why a service was not the cause, call the why-not-service action with that service's name.
         - To start a live drill (Sherlog breaks its own real eight-service system, investigates and rolls back),
-          call the start-sherlog-drill action, then tell the person the result arrives in about two minutes, here and
-          as an internal comment on the issue.
+          call the start-sherlog-drill action, then tell the person the result is posted as an internal comment on the
+          issue in about two minutes, and that they can ask you "What did Sherlog find?" then. You cannot message them
+          later by yourself, so never promise to.
         Never invent a root cause, a number or a service name that an action did not return.
       conversationStarters:
         - What caused this incident?

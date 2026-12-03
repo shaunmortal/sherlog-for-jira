@@ -184,5 +184,5 @@ export async function startDrillAction(payload, context) {
     return err.message;
   }
   const what = request.kind === 'moriarty' ? 'Moriarty is choosing what to break' : `breaking ${request.service} with ${request.fault}`;
-  return `Started: ${what} on Sherlog's real system. The verified result arrives in about two minutes, here and as an internal comment on ${issueKey}.`;
+  return `Started: ${what} on Sherlog's real system. In about two minutes the verified result is posted as an internal comment on ${issueKey}; Sherlog does not message you by itself, so ask "What did Sherlog find?" then.`;
 }
