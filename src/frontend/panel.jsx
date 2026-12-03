@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  AdfRenderer, Button, Heading, Inline, Label, SectionMessage, Select, Spinner, Stack, Text,
+  AdfRenderer, Button, Heading, Inline, Label, ProgressTracker, SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { toAdf } from '../report.js';
@@ -13,12 +13,26 @@ const SAYS = {
   rolling_back: 'Rolling the answer back on the running system to see whether the outage stops…',
 };
 const option = (value) => ({ label: value, value });
+const DRILL_STEPS = [['queued', 'Start'], ['recording', 'Break and record'], ['investigating', 'Investigate'],
+  ['rolling_back', 'Roll back for real'], ['done', 'Verdict']];
+const UPLOAD_STEPS = [['queued', 'Start'], ['investigating', 'Investigate'], ['done', 'Verdict']];
+
+/** Where the run is, as the tracker's stages: done ones visited, this one current. */
+function stages(run) {
+  const list = run.kind === 'upload' ? UPLOAD_STEPS : DRILL_STEPS;
+  const at = Math.max(0, list.findIndex(([phase]) => phase === run.phase));
+  return list.map(([id, label], i) => ({
+    id, label, percentageComplete: i < at ? 100 : 0, status: i < at ? 'visited' : i === at ? 'current' : 'unvisited',
+  }));
+}
 // the bridge can hand back {} for "no run yet": only an object with a phase is a run
 const isRun = (r) => !!r && typeof r.phase === 'string';
 
 function Running({ run }) {
   return (
-    <Stack space="space.100">
+    <Stack space="space.150">
+      <ProgressTracker items={stages(run)} label="Sherlog's progress" />
+      {run.by === 'automation' && <Text>Started by itself when the telemetry file was attached.</Text>}
       {run.taunt && <Text>Moriarty broke something, and says: “{run.taunt}”</Text>}
       <Inline space="space.100" alignBlock="center">
         <Spinner size="small" label="Sherlog is working" />
@@ -34,6 +48,7 @@ function Result({ run }) {
   }
   return (
     <Stack space="space.100">
+      {run.by === 'automation' && <Text>Investigated by itself when the telemetry file was attached.</Text>}
       <AdfRenderer document={toAdf(run)} />
       <Text>
         {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
