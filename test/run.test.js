@@ -62,3 +62,12 @@ test('an upload is investigated through a polled job', async () => {
   assert.deepEqual(final.verdict.blast, { abnormal: ['payments', 'orders'], explained: ['payments', 'orders'] });
   assert.equal(summarizeVerdict(null), null);
 });
+
+test('the sample outage runs like an upload but keeps its own kind', async () => {
+  const events = [VERDICT, { type: 'agent_end' }];
+  const client = { startJob: async () => ({ job: 'J' }), jobEvents: async (_, s) => ({ events: events.slice(s), next: events.length }) };
+  const saved = [];
+  const final = await runUpload(client, { services: [] }, 'auto', async (st) => saved.push(st.kind), clock(), 'sample');
+  assert.equal(final.kind, 'sample');
+  assert.deepEqual([...new Set(saved)], ['sample']);
+});

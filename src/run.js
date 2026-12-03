@@ -90,9 +90,9 @@ export async function runDrill(client, { service, fault, moriarty = false, model
 
 /** The agent on a team's own telemetry (a sherlog-incident/1 document attached to the issue). No rollback: Sherlog
     never touches a team's systems. */
-export async function runUpload(client, incident, model, save, clock) {
+export async function runUpload(client, incident, model, save, clock, kind = 'upload') {
   const { job } = await client.startJob(incident, model);
-  let state = { kind: 'upload', phase: 'investigating' };
+  let state = { kind, phase: 'investigating' };
   await save(state);
   const got = await pollUntil((n) => client.jobEvents(job, n), 0, (e) => e.type === 'agent_end', clock);
   const verdict = summarizeVerdict(got.events.find((e) => e.type === 'verdict'));

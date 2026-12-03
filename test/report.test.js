@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAdf, toText, whyNot, headline } from '../src/report.js';
+import { toAdf, toText, whyNot, headline, title } from '../src/report.js';
 
 const DONE = {
   kind: 'drill', phase: 'done', service: 'payments', fault: 'latency',
@@ -55,4 +55,10 @@ test('the post-incident review carries the evidence, the proof and action items'
     'profile payments.', 'Customer communication (draft)']) {
     assert.ok(body.includes(part), part);
   }
+});
+
+test('each kind of run has its own title', () => {
+  assert.match(title({ kind: 'sample' }), /sample outage/);
+  assert.match(title({ kind: 'upload' }), /attached telemetry/);
+  assert.match(title({ kind: 'drill', service: 'payments', fault: 'latency' }), /payments broken with latency/);
 });

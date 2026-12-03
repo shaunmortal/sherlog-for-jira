@@ -19,7 +19,7 @@ const UPLOAD_STEPS = [['queued', 'Start'], ['investigating', 'Investigate'], ['d
 
 /** Where the run is, as the tracker's stages: done ones visited, this one current. */
 function stages(run) {
-  const list = run.kind === 'upload' ? UPLOAD_STEPS : DRILL_STEPS;
+  const list = ['upload', 'sample'].includes(run.kind) ? UPLOAD_STEPS : DRILL_STEPS;
   const at = Math.max(0, list.findIndex(([phase]) => phase === run.phase));
   return list.map(([id, label], i) => ({
     id, label, percentageComplete: i < at ? 100 : 0, status: i < at ? 'visited' : i === at ? 'current' : 'unvisited',
@@ -113,15 +113,20 @@ function Controls({ meta, files, onStart }) {
           onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
         <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
       </Inline>
-      <Heading as="h4">Investigate your own telemetry</Heading>
+      <Heading as="h4">Investigate an outage's telemetry</Heading>
+      <Text>
+        Try a recorded outage of an online shop: checkout is slow and many services look red. About a minute, no file
+        needed.
+      </Text>
+      <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage</Button>
       {files.length
         ? files.map((f) => (
           <Button key={f.id} onClick={() => onStart({ kind: 'upload', attachmentId: f.id })}>Investigate {f.filename}</Button>
         ))
         : (
           <Stack space="space.050">
-            <Text>Attach a sherlog-incident/1 JSON export of the outage (from Prometheus) to this issue: Sherlog investigates it by itself, and it appears here.</Text>
-            <Link href="https://sherlog-jade.vercel.app/static/samples/checkout-outage.json" openNewTab>Download a sample outage to try</Link>
+            <Text>Or attach your own outage, a sherlog-incident/1 JSON export (from Prometheus), to this issue: Sherlog investigates it by itself, and it appears here.</Text>
+            <Link href="https://sherlog-jade.vercel.app/static/samples/checkout-outage.json" openNewTab>Download the sample file to try attaching it</Link>
           </Stack>
         )}
     </Stack>

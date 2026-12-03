@@ -13,7 +13,7 @@ import { issueFor } from './access.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
-const KINDS = new Set(['drill', 'moriarty', 'upload']);
+const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample']);
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 const runKey = (issueKey) => `run:${issueKey}`;
@@ -164,8 +164,10 @@ export async function runJob(event) {
   let final;
   try {
     const client = sherlog(cloudId);
-    final = request.kind === 'upload'
-      ? await runUpload(client, await readAttachment(request.attachmentId), 'auto', save, clock)
+    const incident = request.kind === 'sample' ? await client.sample()
+      : request.kind === 'upload' ? await readAttachment(request.attachmentId) : null;
+    final = incident
+      ? await runUpload(client, incident, 'auto', save, clock, request.kind)
       : await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
   } catch (err) {
     await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' });

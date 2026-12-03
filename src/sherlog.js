@@ -44,5 +44,6 @@ export function makeClient({ fetch, base = SHERLOG_URL, key, site }) {
     judgeLab: (lab) => call('POST', '/api/chaos/judge', { lab }),
     startJob: (incident, model = 'auto') => call('POST', '/api/jobs/investigate', { incident, model }),
     jobEvents: (job, start) => call('GET', `/api/jobs/events?${q({ job, start })}`),
+    sample: () => call('GET', '/static/samples/checkout-outage.json'), // a recorded outage to try, no file needed
   };
 }

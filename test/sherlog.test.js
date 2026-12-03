@@ -31,3 +31,11 @@ test("Sherlog's refusal reaches the person as its own words", async () => {
   const { fetch } = fakeFetch(429, { detail: 'Today\'s live runs are used up.' });
   await assert.rejects(makeClient({ fetch }).startMoriarty(), (e) => e instanceof SherlogError && /used up/.test(e.message));
 });
+
+test('the sample outage comes from Sherlog\'s own site', async () => {
+  const { fetch, calls } = fakeFetch(200, { format: 'sherlog-incident/1' });
+  const doc = await makeClient({ fetch, base: 'https://s.example' }).sample();
+  assert.equal(doc.format, 'sherlog-incident/1');
+  assert.equal(calls[0].url, 'https://s.example/static/samples/checkout-outage.json');
+  assert.equal(calls[0].method, 'GET');
+});
