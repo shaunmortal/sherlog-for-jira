@@ -3,7 +3,7 @@
 // 900 s) drives it, and both the panel and Rovo read its progress from the app's storage.
 import Resolver from '@forge/resolver';
 import api, { fetch, route } from '@forge/api';
-import { kvs } from '@forge/kvs';
+import { kvs, WhereConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runUpload } from './run.js';
@@ -12,6 +12,7 @@ import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
+import { slim } from './dashboard.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
@@ -156,6 +157,47 @@ resolver.define('feedback', async ({ payload, context }) => {
     return next;
   } catch (err) {
     return { refused: err.message };
+  }
+});
+const MAX_DASHBOARD_RUNS = 300;
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
+const JQL_BATCH = 50;
+
+/** Every stored run on the site, newest first, slimmed to what the dashboard shows. */
+async function storedRuns() {
+  const runs = [];
+  let cursor;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith('run:')).limit(100);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    runs.push(...page.results.map((r) => slim(r.key, r.value)));
+    cursor = page.nextCursor;
+  } while (cursor && runs.length < MAX_DASHBOARD_RUNS);
+  return runs.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** The issues among `keys` the person can see, with their summaries: Jira's own search, run as them. */
+async function visibleIssues(keys) {
+  const seen = new Map();
+  const safe = keys.filter((k) => ISSUE_KEY.test(k));
+  for (let i = 0; i < safe.length; i += JQL_BATCH) {
+    const jql = `key in (${safe.slice(i, i + JQL_BATCH).join(',')})`;
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary&maxResults=${JQL_BATCH}`, { headers: json });
+    if (!res.ok) throw new Error(`Jira search answered ${res.status}`);
+    for (const issue of (await res.json()).issues || []) seen.set(issue.key, (issue.fields?.summary || '').trim());
+  }
+  return seen;
+}
+
+resolver.define('dashboard', async () => {
+  try {
+    const runs = await storedRuns();
+    const visible = await visibleIssues(runs.map((r) => r.issueKey));
+    return { runs: runs.filter((r) => visible.has(r.issueKey)).map((r) => ({ ...r, summary: visible.get(r.issueKey) })) };
+  } catch (err) {
+    console.error('sherlog dashboard failed', err);
+    return { error: 'Sherlog could not read its investigations right now. Try again in a minute.' };
   }
 });
 resolver.define('spaces', async () => listSpaces());

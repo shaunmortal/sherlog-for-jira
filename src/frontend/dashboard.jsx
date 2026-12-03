@@ -1,0 +1,92 @@
+import React, { useEffect, useState } from 'react';
+import ForgeReconciler, {
+  Box, DynamicTable, EmptyState, Heading, Inline, Link, Lozenge, SectionMessage, Spinner, Stack, Text, xcss,
+} from '@forge/react';
+import { invoke } from '@forge/bridge';
+import { summarize, toRow } from '../dashboard.js';
+
+const tile = xcss({
+  borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius',
+  padding: 'space.200', minWidth: '180px',
+});
+
+/** One number and what it is out of. */
+function Stat({ value, label, detail }) {
+  return (
+    <Box xcss={tile}>
+      <Stack space="space.050">
+        <Heading as="h2">{value}</Heading>
+        <Text weight="bold">{label}</Text>
+        <Text size="small">{detail}</Text>
+      </Stack>
+    </Box>
+  );
+}
+
+function Totals({ runs }) {
+  const t = summarize(runs);
+  return (
+    <Inline space="space.200" shouldWrap>
+      <Stat value={t.finished} label="Investigations" detail={t.running ? `${t.running} running now` : 'finished'} />
+      <Stat value={`${t.answered} of ${t.finished}`} label="Answered by Sherlog"
+        detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)`} />
+      <Stat value={`${t.proved} of ${t.rolledBack}`} label="Proved by a real rollback" detail="the outage stopped" />
+      <Stat value={`${t.confirmed} of ${t.reviewed}`} label="Confirmed by the team" detail="of the verdicts the team reviewed" />
+      {t.duel && <Stat value={`${t.duel.sherlog} : ${t.duel.moriarty}`} label="Sherlog vs Moriarty" detail="duels on the real system" />}
+    </Inline>
+  );
+}
+
+const HEAD = { cells: ['Issue', 'What ran', 'Verdict', 'Proof', 'Team', 'Review', 'When'].map((c) => ({ key: c, content: c })) };
+
+function rowOf(run) {
+  const r = toRow(run);
+  const cell = (key, content) => ({ key, content });
+  return {
+    key: r.issueKey,
+    cells: [
+      cell('issue', <Stack space="space.0"><Link href={`/browse/${r.issueKey}`}>{r.issueKey}</Link><Text size="small">{run.summary}</Text></Stack>),
+      cell('what', r.what),
+      cell('verdict', <Lozenge appearance={r.answered ? 'success' : run.phase === 'done' ? 'moved' : 'default'}>{r.verdict}</Lozenge>),
+      cell('proof', r.proof === 'n/a' ? 'n/a' : <Lozenge appearance={r.proved ? 'success' : 'removed'}>{r.proof}</Lozenge>),
+      cell('team', r.team),
+      cell('review', r.review ? <Link href={r.review} openNewTab>Open</Link> : 'n/a'),
+      cell('when', r.when ? new Date(r.when).toLocaleString() : ''),
+    ],
+  };
+}
+
+function App() {
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    invoke('dashboard').then(setData).catch(() => setData({ error: 'Sherlog could not be reached. Try again in a minute.' }));
+  }, []);
+  if (!data) return <Spinner label="Loading Sherlog's investigations" />;
+  if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
+  return (
+    <Stack space="space.300">
+      <Stack space="space.100">
+        <Heading as="h1">Sherlog</Heading>
+        <Text>
+          Every investigation on this site that you can see: what ran, Sherlog's verdict, whether a real rollback proved
+          it, and what your team said. A Claude agent investigates with read-only tools; plain code checks every citation.
+        </Text>
+      </Stack>
+      {data.runs.length ? (
+        <>
+          <Totals runs={data.runs} />
+          <DynamicTable head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
+        </>
+      ) : (
+        <EmptyState header="No investigations yet"
+          description="Open any issue and use the Sherlog panel: run a drill on a real system, or investigate the sample outage in one click." />
+      )}
+    </Stack>
+  );
+}
+
+ForgeReconciler.render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

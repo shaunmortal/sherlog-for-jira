@@ -7,6 +7,14 @@ modules:
       render: native
       title: Sherlog
       icon: https://sherlog-jade.vercel.app/static/favicon.svg
+  jira:globalPage:
+    - key: sherlog-dashboard
+      resource: dashboard
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog
+      icon: https://sherlog-jade.vercel.app/static/favicon.svg
   trigger:
     - key: sherlog-auto
       function: on-attachment
@@ -167,6 +175,8 @@ modules:
 resources:
   - key: panel
     path: src/frontend/panel.jsx
+  - key: dashboard
+    path: src/frontend/dashboard.jsx
 app:
   compatibility:
     jira:

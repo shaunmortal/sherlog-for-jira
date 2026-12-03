@@ -1,0 +1,69 @@
+// Every Sherlog run on the site, as the dashboard shows it: totals that say what they are out of, and one row per
+// issue. Plain values only, so this is tested without Forge.
+
+const pct = (x) => `${Math.round(100 * (x || 0))}%`;
+const LAB = new Set(['drill', 'moriarty']);
+
+/** What the page needs from a stored run, and nothing else: no drafts, no reasons, no telemetry. */
+export function slim(key, run) {
+  const v = run.verdict || {};
+  const top = v.causes?.[0];
+  return {
+    issueKey: key.replace(/^run:/, ''), kind: run.kind, phase: run.phase, service: run.service ?? null,
+    fault: run.fault ?? null, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
+    verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null,
+      causes: top ? [{ service: top.service, confidence: top.confidence ?? null }] : [] } : null,
+    rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
+    duel: run.duel?.score ? { score: run.duel.score } : null,
+  };
+}
+
+/** Totals over finished runs; each count comes with what it is out of. */
+export function summarize(runs) {
+  const done = runs.filter((r) => r.phase === 'done');
+  const rolled = done.filter((r) => r.rollback);
+  const reviewed = done.filter((r) => r.feedback);
+  const lastDuel = [...done].filter((r) => r.duel?.score).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  return {
+    finished: done.length,
+    running: runs.filter((r) => !['done', 'failed'].includes(r.phase)).length,
+    answered: done.filter((r) => r.verdict?.answer).length,
+    handedOver: done.filter((r) => r.verdict && !r.verdict.answer).length,
+    rolledBack: rolled.length,
+    proved: rolled.filter((r) => r.rollback.proves).length,
+    reviewed: reviewed.length,
+    confirmed: reviewed.filter((r) => r.feedback.right).length,
+    duel: lastDuel ? lastDuel.duel.score : null,
+  };
+}
+
+function what(run) {
+  if (run.kind === 'drill') return `Drill: ${run.service} · ${run.fault}`;
+  if (run.kind === 'moriarty') return 'Moriarty duel';
+  if (run.kind === 'sample') return 'Sample outage';
+  return 'Attached telemetry';
+}
+
+function verdictText(run) {
+  if (run.phase === 'failed') return 'Failed';
+  if (run.phase !== 'done') return 'Working…';
+  const v = run.verdict || {};
+  const top = v.causes?.[0];
+  if (v.answer) return `${v.answer} · ${pct(top?.confidence)}`;
+  return `Handed to a person${top ? ` · first suspect ${top.service}` : ''}`;
+}
+
+function teamText(run) {
+  if (LAB.has(run.kind)) return 'n/a: the lab knows the truth';
+  if (!run.feedback) return 'Not reviewed';
+  return run.feedback.right ? 'Confirmed' : `Corrected${run.feedback.cause ? `: ${run.feedback.cause}` : ''}`;
+}
+
+/** One table row: what was run, the verdict, the proof, what the team said, the review. */
+export function toRow(run) {
+  return {
+    issueKey: run.issueKey, what: what(run), verdict: verdictText(run), answered: !!run.verdict?.answer,
+    proof: !run.rollback ? 'n/a' : run.rollback.proves ? 'Outage stopped' : 'Outage kept going',
+    proved: !!run.rollback?.proves, team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
+  };
+}

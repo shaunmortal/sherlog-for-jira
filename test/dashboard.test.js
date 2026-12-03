@@ -1,0 +1,44 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { summarize, toRow, slim } from '../src/dashboard.js';
+
+const RUNS = [
+  { issueKey: 'INC-1', kind: 'drill', phase: 'done', service: 'payments', fault: 'latency', updatedAt: 3,
+    verdict: { answer: 'payments', causes: [{ service: 'payments', confidence: 0.85 }] },
+    rollback: { service: 'payments', proves: true }, truth: { root: 'payments', aiRight: true }, pirUrl: 'https://x/p' },
+  { issueKey: 'INC-2', kind: 'sample', phase: 'done', updatedAt: 5, feedback: { right: true },
+    verdict: { answer: 'cache', causes: [{ service: 'cache', confidence: 0.85 }] } },
+  { issueKey: 'INC-3', kind: 'moriarty', phase: 'done', updatedAt: 4,
+    verdict: { answer: null, escalation: 'confidence 55% is below 80%', causes: [{ service: 'catalog', confidence: 0.55 }] },
+    rollback: { service: 'catalog', proves: false }, duel: { sherlogWon: false, score: { sherlog: 3, moriarty: 6 } } },
+  { issueKey: 'INC-4', kind: 'upload', phase: 'investigating', updatedAt: 6 },
+  { issueKey: 'INC-5', kind: 'upload', phase: 'done', updatedAt: 2, feedback: { right: false, cause: 'db' },
+    verdict: { answer: 'api', causes: [{ service: 'api', confidence: 0.9 }] } },
+];
+
+test('the totals count only finished runs, and say what each number is out of', () => {
+  assert.deepEqual(summarize(RUNS), {
+    finished: 4, running: 1, answered: 3, handedOver: 1,
+    rolledBack: 2, proved: 1, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 },
+  });
+  assert.deepEqual(summarize([]), {
+    finished: 0, running: 0, answered: 0, handedOver: 0, rolledBack: 0, proved: 0, reviewed: 0, confirmed: 0, duel: null,
+  });
+});
+
+test('a row says what was run, the verdict, the proof and what the team said', () => {
+  assert.deepEqual(toRow(RUNS[0]), { issueKey: 'INC-1', what: 'Drill: payments · latency', verdict: 'payments · 85%',
+    answered: true, proof: 'Outage stopped', proved: true, team: 'n/a: the lab knows the truth', review: 'https://x/p', when: 3 });
+  assert.equal(toRow(RUNS[2]).verdict, 'Handed to a person · first suspect catalog');
+  assert.equal(toRow(RUNS[2]).proof, 'Outage kept going');
+  assert.equal(toRow(RUNS[3]).verdict, 'Working…');
+  assert.equal(toRow(RUNS[4]).team, 'Corrected: db');
+  assert.equal(toRow(RUNS[1]).team, 'Confirmed');
+});
+
+test('only what the page shows leaves storage: no drafts, no reasons', () => {
+  const kept = slim('run:INC-2', { ...RUNS[1], verdict: { ...RUNS[1].verdict, ticket_note: 'draft', customer_update: 'draft' } });
+  assert.equal(kept.issueKey, 'INC-2');
+  assert.equal(kept.verdict.ticket_note, undefined);
+  assert.equal(kept.verdict.customer_update, undefined);
+});
