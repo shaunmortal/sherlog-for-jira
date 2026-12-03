@@ -13,6 +13,8 @@ const SAYS = {
   rolling_back: 'Rolling the answer back on the running system to see whether the outage stops…',
 };
 const option = (value) => ({ label: value, value });
+// the bridge can hand back {} for "no run yet": only an object with a phase is a run
+const isRun = (r) => !!r && typeof r.phase === 'string';
 
 function Running({ run }) {
   return (
@@ -75,7 +77,7 @@ function App() {
   const [meta, setMeta] = useState(null);
   const [files, setFiles] = useState([]);
   const [notice, setNotice] = useState(null);
-  const refresh = () => invoke('get').then(setRun).catch((e) => setNotice(e.message));
+  const refresh = () => invoke('get').then((r) => setRun(isRun(r) ? r : null)).catch((e) => setNotice(e.message));
 
   useEffect(() => {
     refresh();
@@ -83,7 +85,7 @@ function App() {
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
   }, []);
 
-  const working = run && !['done', 'failed'].includes(run.phase);
+  const working = isRun(run) && !['done', 'failed'].includes(run.phase);
   useEffect(() => {
     if (!working) return undefined;
     const timer = setInterval(refresh, POLL_MS);
@@ -94,13 +96,13 @@ function App() {
     setNotice(null);
     const state = await invoke('start', request);
     if (state?.refused) setNotice(state.refused);
-    if (state?.phase) setRun(state);
+    if (isRun(state)) setRun(state);
   };
 
   return (
     <Stack space="space.200">
       {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
-      {run && (working ? <Running run={run} /> : <Result run={run} />)}
+      {isRun(run) && (working ? <Running run={run} /> : <Result run={run} />)}
       {!working && <Controls meta={meta} files={files} onStart={onStart} />}
     </Stack>
   );
