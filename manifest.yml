@@ -7,6 +7,14 @@ modules:
       render: native
       title: Sherlog
       icon: https://sherlog-jade.vercel.app/static/favicon.svg
+  trigger:
+    - key: sherlog-auto
+      function: on-issue-event
+      events:
+        - avi:jira:created:issue
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
   consumer:
     - key: sherlog-runs-consumer
       queue: sherlog-runs
@@ -97,6 +105,8 @@ modules:
     - key: run-job
       handler: index.runJob
       timeoutSeconds: 900
+    - key: on-issue-event
+      handler: index.onIssueEvent
     - key: act-verdict
       handler: index.getVerdict
     - key: act-why-not

@@ -8,6 +8,7 @@ import { Queue } from '@forge/events';
 import { makeClient, SherlogError } from './sherlog.js';
 import { runDrill, runUpload } from './run.js';
 import { toAdf, toText, whyNot } from './report.js';
+import { FORMAT, addedJsonAttachments, cloudIdOf } from './auto.js';
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
@@ -118,6 +119,31 @@ export async function runJob(event) {
   } catch (err) {
     console.error('sherlog comment failed', err);
     await save({ ...final, commentError: 'The verdict is here, but Jira refused the comment.' });
+  }
+}
+
+/** Automatic: a sherlog-incident/1 file attached to an issue, when it is created or later, starts an investigation
+    as if someone had pressed Investigate. Other files, and issues already being worked on, are left alone. */
+export async function onIssueEvent(event, context) {
+  const issueKey = event?.issue?.key;
+  if (!issueKey) return;
+  const ids = event.eventType === 'avi:jira:updated:issue'
+    ? addedJsonAttachments(event)
+    : (await jsonAttachments(issueKey)).map((a) => a.id);
+  for (const id of [...ids].reverse()) {
+    let doc;
+    try {
+      doc = await readAttachment(id);
+    } catch {
+      continue;
+    }
+    if (doc?.format !== FORMAT) continue;
+    try {
+      await start(issueKey, cloudIdOf(context), { kind: 'upload', attachmentId: id }, 'automation');
+    } catch (err) {
+      console.error('sherlog automatic run not started', err);
+    }
+    return;
   }
 }
 
