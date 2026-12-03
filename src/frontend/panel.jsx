@@ -118,7 +118,12 @@ function Controls({ meta, files, onStart }) {
         ? files.map((f) => (
           <Button key={f.id} onClick={() => onStart({ kind: 'upload', attachmentId: f.id })}>Investigate {f.filename}</Button>
         ))
-        : <Text>Attach a sherlog-incident/1 JSON export of the outage (from Prometheus) to this issue, and it appears here.</Text>}
+        : (
+          <Stack space="space.050">
+            <Text>Attach a sherlog-incident/1 JSON export of the outage (from Prometheus) to this issue: Sherlog investigates it by itself, and it appears here.</Text>
+            <Link href="https://sherlog-jade.vercel.app/static/samples/checkout-outage.json" openNewTab>Download a sample outage to try</Link>
+          </Stack>
+        )}
     </Stack>
   );
 }

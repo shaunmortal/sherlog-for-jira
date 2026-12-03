@@ -32,8 +32,9 @@ the panel and Rovo read its progress from the app's storage. Delivery is at leas
 | `consumer` + queue | Runs a Sherlog investigation to the end and writes the comment |
 | `rovo:agent` + 3 `action`s | Read the verdict, explain why not a service, start a drill |
 
-Permissions: `read:jira-work` (the issue and its attachments), `write:jira-work` (the comment), `storage:app` (runs),
-and egress to `https://sherlog-jade.vercel.app` only. Sherlog never changes anything in your systems.
+Permissions: `read:jira-work` (the issue and its attachments), `write:jira-work` (the comment and the review's link),
+`storage:app` (runs), `read:space:confluence` and `write:page:confluence` (the review, when you ask), and egress to
+`https://sherlog-jade.vercel.app` only. [What is sent, kept and written](https://sherlog-jade.vercel.app/guide/privacy). Sherlog never changes anything in your systems.
 
 ## Develop
 
@@ -53,9 +54,10 @@ forge deploy && forge install --site YOUR-SITE.atlassian.net --product jira
 1. Open any issue, find the **Sherlog** panel, pick a service and a fault, press **Break it for real**. About two
    minutes later the verdict and the rollback's result appear in the panel and as an internal comment.
 2. Press **Summon Moriarty** to let the villain agent choose.
-3. Attach [a sample incident](https://sherlog-jade.vercel.app/api/sample-incident) (save it as a `.json` file) and
-   press **Investigate**.
-4. Ask Rovo's **Sherlog** agent: "What caused this incident?" or "Why not cart?".
+3. Attach [the sample outage](https://sherlog-jade.vercel.app/static/samples/checkout-outage.json) to the issue: Sherlog
+   investigates it by itself, and posts the verdict as an internal comment.
+4. With a verdict on the issue, press **Write it in Confluence** for a post-incident review, linked from the issue.
+5. Ask Rovo's **Sherlog** agent (a new chat, with Sherlog picked): "What caused this incident?" or "Why not cart?".
 
 ## License
 
