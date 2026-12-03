@@ -157,18 +157,21 @@ const actionIssue = (payload) => payload?.issueKey || payload?.context?.jira?.is
 
 export async function getVerdict(payload) {
   const issueKey = actionIssue(payload);
+  console.log('sherlog action getVerdict', issueKey || 'no issue key');
   if (!issueKey) return 'Open the incident in Jira, or give its issue key.';
   return toText(await readRun(issueKey));
 }
 
 export async function whyNotService(payload) {
   const issueKey = actionIssue(payload);
+  console.log('sherlog action whyNotService', issueKey || 'no issue key');
   if (!issueKey) return 'Open the incident in Jira, or give its issue key.';
   return whyNot(await readRun(issueKey), payload?.service);
 }
 
 export async function startDrillAction(payload, context) {
   const issueKey = actionIssue(payload);
+  console.log('sherlog action startDrillAction', issueKey || 'no issue key');
   if (!issueKey) return 'Open an issue in Jira first: the drill reports there.';
   const cloudId = context?.cloudId || payload?.context?.cloudId || 'rovo';
   let request = { kind: 'moriarty' };
