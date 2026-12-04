@@ -1,0 +1,450 @@
+// The Forge glue in src/index.js on its less-travelled paths, with Forge's storage, queue, resolver and Jira API
+// replaced by small fakes (as in index.test.js): attached telemetry read from Jira, a drill through Sherlog's lab, a
+// store that cannot be read, settings and feedback refusals, the rollback request and the fix check when Jira or
+// the store says no, and the triggers when Jira cannot be asked.
+import { test, mock, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import SAMPLE from '../src/samples/checkout-outage.js';
+
+const store = new Map();
+const secrets = new Map();
+const pushed = [];
+const defs = {};
+let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
+let sherlogFetch = async () => { throw new Error('no network in tests'); };
+let llm = async () => { throw new Error('no model in tests'); };
+let queueDown = false;
+
+mock.module('@forge/kvs', {
+  namedExports: {
+    kvs: {
+      get: async (k) => store.get(k),
+      set: async (k, v) => { store.set(k, structuredClone(v)); },
+      getSecret: async (k) => secrets.get(k),
+      setSecret: async (k, v) => { secrets.set(k, v); },
+      deleteSecret: async (k) => { secrets.delete(k); },
+      query: () => ({
+        prefix: '',
+        where(_, cond) { this.prefix = cond.prefix; return this; },
+        limit() { return this; },
+        cursor() { return this; },
+        async getMany() {
+          return { results: [...store].filter(([k]) => k.startsWith(this.prefix)).map(([key, value]) => ({ key, value })) };
+        },
+      }),
+    },
+    WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
+  },
+});
+mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
+mock.module('@forge/events', { namedExports: {
+  Queue: class { async push(e) { if (queueDown) throw new Error('The queue is unavailable.'); pushed.push(e); } },
+  InvocationError: class { constructor(retryOptions) { this.retryOptions = retryOptions; } },
+  InvocationErrorCode: { FUNCTION_UPSTREAM_RATE_LIMITED: 'FUNCTION_UPSTREAM_RATE_LIMITED' },
+} });
+mock.module('@forge/resolver', {
+  defaultExport: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return defs; } },
+});
+mock.module('@forge/api', {
+  defaultExport: {
+    asUser: () => ({ requestJira: (p, o) => jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
+    asApp: () => ({ requestJira: (p, o) => jira(p, o, 'app') }),
+  },
+  namedExports: {
+    fetch: (...a) => sherlogFetch(...a),
+    route: (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? encodeURIComponent(values[i]) : ''), ''),
+  },
+});
+
+const index = await import('../src/index.js');
+const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, context: { cloudId: 'c1', extension: { issue: { key: issue } } } });
+const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
+const quiet = (t) => { t.mock.method(console, 'error', () => {}); t.mock.method(console, 'log', () => {}); };
+const job = (issueKey, requestId, request) => ({ body: { issueKey, cloudId: 'c1', requestId, request } });
+const queued = (issueKey, requestId, kind) => store.set(`run:${issueKey}`, { phase: 'queued', kind, requestId, updatedAt: Date.now() });
+const DONE = { phase: 'done', kind: 'monitoring', requestId: 'R', updatedAt: 1,
+  verdict: { answer: 'cache', causes: [{ service: 'cache', confidence: 0.9, verified: true, reason: 'its latency rose first' }],
+    why_not: { checkout: 'it calls cache, so its latency_ms can come from cache' } } };
+const ADMIN = ['mypermissions', () => ok({ permissions: { ADMINISTER: { havePermission: true } } })];
+
+/** Jira and Confluence answering by the first route whose piece of the path matches, else as an issue anyone can see.
+    Everything asked is returned, in order. */
+function answering(...routes) {
+  const asked = [];
+  jira = async (path, opts = {}, as) => {
+    asked.push({ path: String(path), as, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+    const hit = routes.find(([piece]) => String(path).includes(piece));
+    return hit ? hit[1](opts) : ok({ fields: { summary: ' Checkout slow ' } });
+  };
+  return asked;
+}
+
+const uses = (...tools) => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '',
+  tool_calls: tools.map(([name, args], i) => ({ id: `u${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } }] });
+/** A model that reads one metric of `service`, then names it the cause, citing that call. */
+function modelNaming(service, metric = 'latency_ms') {
+  const script = [uses(['get_metric', { service, metric }]), uses(['submit_ranking', { ticket_note: 'n', customer_update: 'u',
+    causes: [{ service, fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }] }])];
+  return async () => script.shift();
+}
+
+beforeEach(() => {
+  store.clear(); secrets.clear(); pushed.length = 0; queueDown = false;
+  jira = async () => ok({});
+  sherlogFetch = async () => { throw new Error('no network in tests'); };
+  llm = async () => { throw new Error('no model in tests'); };
+});
+
+// --- attached telemetry ---------------------------------------------------------------------------------------------
+
+test('the panel lists only the JSON attachments small enough to investigate, read as the app', async () => {
+  const asked = answering(['fields=attachment', () => ok({ fields: { attachment: [{ id: 7, filename: 'Outage.JSON', size: 1000 },
+    { id: 8, filename: 'graph.png', size: 10 }, { id: 9, filename: 'huge.json', size: 2_000_001 }] } })]);
+  assert.deepEqual(await call('attachments'), [{ id: '7', filename: 'Outage.JSON', size: 1000 }]);
+  assert.deepEqual([asked[0].path, asked[0].as], ['/rest/api/3/issue/INC-1?fields=attachment', 'app']);
+  answering(['fields=attachment', () => ok({}, 404)]);
+  await assert.rejects(call('attachments'), /Jira answered 404 for INC-1/);
+});
+
+test('an attached file is investigated inside Atlassian; one Jira will not give, or that is not JSON, fails the run in plain words', async (t) => {
+  quiet(t);
+  const runOn = async (attachment) => {
+    queued('INC-5', 'U', 'upload');
+    answering(['/attachment/content/42', () => attachment], ['/comment', () => ok({}, 201)]);
+    llm = modelNaming('cache');
+    await index.runJob(job('INC-5', 'U', { kind: 'upload', attachmentId: '42' }));
+    return store.get('run:INC-5');
+  };
+  const done = await runOn(ok(SAMPLE));
+  assert.deepEqual([done.phase, done.kind, done.verdict.answer, done.commented], ['done', 'upload', 'cache', true]);
+  const refused = await runOn(ok({}, 404));
+  assert.deepEqual([refused.phase, refused.error], ['failed', 'Could not read the attachment (Jira answered 404).']);
+  const garbled = await runOn({ ok: true, status: 200, text: async () => '<html>not json</html>' });
+  assert.match(garbled.error, /not valid JSON: it should be a sherlog-incident\/1 document/);
+  assert.match((await runOn(ok({ format: 'sherlog-incident/1' }))).error, /^The telemetry was refused: /);
+});
+
+test('a sherlog-incident/1 file attached to an issue starts its own run; other files and unreadable ones are left alone', async (t) => {
+  quiet(t);
+  const attached = (over = {}) => ({ attachment: { id: 42, issueId: 10007, fileName: 'outage.json', size: 5000, ...over } });
+  const context = { installContext: 'ari:cloud:jira::site/c9' };
+  const asked = answering(['/attachment/content/', () => ok({ format: 'sherlog-incident/1' })], ['/issue/10007', () => ok({ key: 'INC-7' })]);
+  await index.onAttachmentEvent(attached({ fileName: 'photo.png' }), context);
+  await index.onAttachmentEvent(attached({ size: 2_000_001 }), context);
+  assert.equal(asked.length, 0); // not worth reading
+  await index.onAttachmentEvent(attached(), context);
+  assert.deepEqual(pushed.map((p) => p.body), [{ issueKey: 'INC-7', cloudId: 'c9', requestId: store.get('run:INC-7').requestId,
+    request: { kind: 'upload', attachmentId: '42' } }]);
+  assert.equal(store.get('run:INC-7').by, 'automation');
+  for (const content of [ok({ format: 'something-else/1' }), ok({}, 403), { ok: true, status: 200, text: async () => 'not json' }]) {
+    answering(['/attachment/content/', () => content]);
+    await index.onAttachmentEvent(attached({ issueId: 10008 }), context);
+  }
+  answering(['/attachment/content/', () => ok({ format: 'sherlog-incident/1' })], ['/issue/10009', () => ok({}, 404)]);
+  await index.onAttachmentEvent(attached({ issueId: 10009 }), context); // the issue cannot be read: logged, not thrown
+  assert.equal(pushed.length, 1);
+  assert.match(String(console.error.mock.calls.at(-1).arguments[1]), /Jira answered 404/);
+});
+
+// --- what a start refuses, and the lab ------------------------------------------------------------------------------
+
+test('a start is refused in plain words for an unknown kind, a drill with nothing picked, or a file not picked', async () => {
+  assert.equal((await call('start', { kind: 'reboot-everything' })).refused, 'Unknown kind of run.');
+  assert.equal((await call('start', null)).refused, 'Unknown kind of run.');
+  assert.equal((await call('start', { kind: 'drill', service: 'payments' })).refused, 'Pick a service and a fault for the drill.');
+  assert.equal((await call('start', { kind: 'upload', attachmentId: '../7' })).refused, 'Pick an attachment.');
+  assert.equal(pushed.length, 0);
+  assert.equal(store.get('run:INC-1'), undefined);
+});
+
+test("the panel's lab choices come from Sherlog, asked in this site's name with the partner key", async (t) => {
+  process.env.SHERLOG_PARTNER_KEY = 'partner-key';
+  t.after(() => { delete process.env.SHERLOG_PARTNER_KEY; });
+  let asked;
+  sherlogFetch = async (url, init) => {
+    asked = { url, headers: init.headers };
+    return ok({ real: { enabled: true, services: ['payments', 'cart'] }, faults: { latency: {}, errors: {} } });
+  };
+  assert.deepEqual(await call('meta'), { labOn: true, services: ['payments', 'cart'], faults: ['latency', 'errors'] });
+  assert.equal(asked.url, 'https://sherlog-jade.vercel.app/api/meta');
+  assert.deepEqual([asked.headers['x-sherlog-key'], asked.headers['x-sherlog-site']], ['partner-key', 'c1']);
+  sherlogFetch = async () => ok({});
+  assert.deepEqual(await call('meta'), { labOn: false, services: [], faults: [] });
+});
+
+test("a drill runs in Sherlog's lab: started, investigated, rolled back and judged there, then kept and commented here", async (t) => {
+  quiet(t);
+  const lab = {
+    'POST /api/chaos': { lab: 'L1' },
+    'POST /api/moriarty': { lab: 'L1', taunt: 'You will not find this one.' },
+    'GET /api/chaos/events?lab=L1&start=0': { events: [{ type: 'lab', phase: 'window' }], next: 1 },
+    'POST /api/chaos/investigate': { polling: true },
+    'GET /api/chaos/agent?lab=L1&start=0': { next: 4, events: [
+      { type: 'tool', id: 'c0', name: 'top_anomalies', args: {}, text: '[c0] top_anomalies()\npayments latency_ms z= +9.0   normal 50 -> now 500' },
+      { type: 'verdict', answer: 'payments', causes: [{ service: 'payments', fault_type: 'latency', confidence: 0.9, reason: 'slow', evidence: ['c0'], verified: true }] },
+      { type: 'lab', phase: 'rolling_back', service: 'payments' }, { type: 'agent_end' }] },
+    'GET /api/chaos/events?lab=L1&start=1': { events: [{ type: 'lab', phase: 'after_done' }], next: 2 },
+    'POST /api/chaos/judge': { events: [{ type: 'real_rollback', service: 'payments', proves: true, still_alarming: [] },
+      { type: 'truth', root: 'payments', fault: 'latency', ai_top1: true }] },
+  };
+  const asked = [];
+  sherlogFetch = async (url, init) => {
+    const what = `${init.method} ${url.replace('https://sherlog-jade.vercel.app', '')}`;
+    asked.push([what, init.body ? JSON.parse(init.body) : null]);
+    return ok(lab[what]);
+  };
+  const comments = answering(['/comment', () => ok({}, 201)]);
+  queued('INC-3', 'D', 'drill');
+  await index.runJob(job('INC-3', 'D', { kind: 'drill', service: 'payments', fault: 'latency' }));
+  const run = store.get('run:INC-3');
+  assert.deepEqual(asked[0], ['POST /api/chaos', { service: 'payments', fault: 'latency', model: 'auto' }]);
+  assert.deepEqual(asked.map(([what]) => what), Object.keys(lab).filter((k) => k !== 'POST /api/moriarty'));
+  assert.deepEqual([run.phase, run.kind, run.verdict.answer, run.rolledBack, run.commented], ['done', 'drill', 'payments', 'payments', true]);
+  assert.deepEqual(run.rollback, { service: 'payments', proves: true, stillAlarming: [] });
+  assert.deepEqual(run.truth, { root: 'payments', fault: 'latency', decoy: null, aiRight: true });
+  assert.deepEqual(run.trail, [{ id: 'c0', call: 'top_anomalies()', saw: 'payments latency_ms z= +9.0   normal 50 -> now 500' }]);
+  assert.match(JSON.stringify(comments.find((c) => c.path.endsWith('/comment')).body), /Rolled back payments on the running system: the outage stopped/);
+
+  queued('INC-3', 'M', 'moriarty');
+  await index.runJob(job('INC-3', 'M', { kind: 'moriarty' }));
+  assert.deepEqual([store.get('run:INC-3').kind, store.get('run:INC-3').taunt, store.get('run:INC-3').service],
+    ['moriarty', 'You will not find this one.', null]);
+});
+
+test("Sherlog's own refusal of a drill reaches the person as its words; any other failure says only that the run failed", async (t) => {
+  quiet(t);
+  const failedWith = async (fetchAnswer) => {
+    sherlogFetch = fetchAnswer;
+    queued('INC-3', 'D', 'drill');
+    await index.runJob(job('INC-3', 'D', { kind: 'drill', service: 'payments', fault: 'latency' }));
+    return store.get('run:INC-3');
+  };
+  const refused = await failedWith(async () => ok({ detail: "Today's live runs are used up." }, 429));
+  assert.deepEqual([refused.phase, refused.error], ['failed', "Today's live runs are used up."]);
+  const broke = await failedWith(async () => { throw new Error('connect ECONNREFUSED 10.0.0.7:443'); });
+  assert.deepEqual([broke.phase, broke.error], ['failed', 'The run failed.']); // nothing internal is shown
+});
+
+// --- how a run ends -------------------------------------------------------------------------------------------------
+
+test('a verdict is kept when Jira refuses the comment, or the searchable property, and the panel says the comment is missing', async (t) => {
+  quiet(t);
+  const sampleRun = async (...routes) => {
+    queued('INC-2', 'R', 'sample');
+    llm = modelNaming('cache');
+    answering(...routes);
+    await index.runJob(job('INC-2', 'R', { kind: 'sample' }));
+    return store.get('run:INC-2');
+  };
+  const uncommented = await sampleRun(['/comment', () => ok({}, 403)]);
+  assert.deepEqual([uncommented.phase, uncommented.verdict.answer, uncommented.commented], ['done', 'cache', undefined]);
+  assert.equal(uncommented.commentError, 'The verdict is here, but Jira refused the comment.');
+  for (const property of [() => ok({}, 403), () => { throw new Error('network'); }]) {
+    const run = await sampleRun(['/properties/sherlog.verdict', property]);
+    assert.deepEqual([run.phase, run.verdict.answer, run.commented, run.commentError], ['done', 'cache', true, undefined]);
+  }
+});
+
+test('a run from monitoring with no store connected fails by saying how to connect one', async (t) => {
+  quiet(t);
+  queued('INC-2', 'R', 'monitoring');
+  await index.runJob(job('INC-2', 'R', { kind: 'monitoring', end: Date.now() / 1000 }));
+  assert.deepEqual([store.get('run:INC-2').phase, store.get('run:INC-2').error],
+    ['failed', 'Connect your monitoring first: a Jira admin can add it in Jira settings, Apps, Sherlog settings.']);
+});
+
+test("a run replaced by a newer one while Atlassian's Claude was busy neither retries nor writes over the newer one", async (t) => {
+  quiet(t);
+  t.mock.method(Math, 'random', () => 0); // no waiting between the quick retries
+  queued('INC-9', 'A', 'sample');
+  llm = async () => {
+    queued('INC-9', 'B', 'sample'); // clicked again meanwhile
+    throw Object.assign(new Error('slow down'), { status: 429 });
+  };
+  assert.equal(await index.runJob(job('INC-9', 'A', { kind: 'sample' })), undefined); // no retry asked of the queue
+  assert.deepEqual([store.get('run:INC-9').requestId, store.get('run:INC-9').phase, store.get('run:INC-9').retry], ['B', 'queued', undefined]);
+});
+
+// --- the team's word, the dashboard, the settings -------------------------------------------------------------------
+
+test("the team's word on a finished verdict is kept with it; without a verdict or a yes-or-no it is refused", async () => {
+  assert.match((await call('feedback', { right: true })).refused, /no finished verdict/);
+  store.set('run:INC-1', DONE);
+  assert.equal((await call('feedback', { right: 'yes' })).refused, 'Say whether Sherlog was right.');
+  assert.equal(store.get('run:INC-1').feedback, undefined);
+  const said = await call('feedback', { right: false, cause: '  the database  ' });
+  assert.deepEqual([said.feedback.right, said.feedback.cause], [false, 'the database']);
+  assert.deepEqual(store.get('run:INC-1').feedback, said.feedback);
+  assert.equal(store.get('run:INC-1').verdict.answer, 'cache'); // the verdict itself is untouched
+});
+
+test("the dashboard sends Jira's search only real issue keys, and says so plainly when the search fails", async (t) => {
+  quiet(t);
+  store.set('run:INC-1', DONE);
+  store.set('run:X-1) OR project = SEC', DONE); // never a key Sherlog wrote; never part of a query
+  const asked = answering(['search/jql', () => ok({ issues: [{ key: 'INC-1', fields: {} }] })]);
+  assert.deepEqual((await call('dashboard')).runs.map((r) => [r.issueKey, r.summary]), [['INC-1', '']]);
+  assert.match(decodeURIComponent(asked[0].path), /jql=key in \(INC-1\)&/);
+  answering(['search/jql', () => ok({}, 500)]);
+  assert.deepEqual(await call('dashboard'), { error: 'Sherlog could not read its investigations right now. Try again in a minute.' });
+});
+
+test('settings are shown to and tested by a Jira admin only; a bad URL is refused, and the token goes when asked or with the demo store', async () => {
+  for (const name of ['settings:get', 'settings:test']) assert.match((await call(name, { url: 'https://prom.example.com' })).error, /^Only a Jira admin can/);
+  assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true });
+  answering(ADMIN);
+  assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, hasToken: false });
+  assert.match((await call('settings:save', { url: 'http://prom.example.com' })).error, /must start with https:\/\//);
+  assert.equal(store.get('source'), undefined);
+  const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };
+  await call('settings:save', { url: 'https://prom.example.com', token: 's3cret', auto: false, config });
+  assert.deepEqual(await call('source:status'), { connected: true, demo: false, auto: false });
+  await call('settings:save', { url: 'https://prom.example.com', config }); // saved again with the token field left empty
+  assert.equal(secrets.get('source-token'), 's3cret');
+  await call('settings:save', { url: 'https://prom.example.com', config, clearToken: true });
+  assert.equal(secrets.has('source-token'), false);
+  secrets.set('source-token', 's3cret');
+  assert.deepEqual(await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus' }), { saved: true, demo: true });
+  assert.equal(secrets.has('source-token'), false); // the demo store needs none, so none is kept
+  assert.deepEqual(await call('source:status'), { connected: true, demo: true, auto: true });
+});
+
+test("testing a store says what went wrong in words an admin can act on, and uses the kept token when none is typed", async (t) => {
+  quiet(t);
+  answering(ADMIN);
+  secrets.set('source-token', 'kept');
+  const payload = { url: 'https://prom.example.com', config: { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } } };
+  const answers = [
+    [async () => { throw new Error('getaddrinfo ENOTFOUND'); }, /could not reach your monitoring store.*reachable from the internet/],
+    [async () => ({ ok: false, status: 401, text: async () => 'Unauthorized' }), /^Your monitoring store answered 401: check its token in Sherlog settings\.$/],
+    [async () => ({ ok: false, status: 500, text: async () => 'oops' }), /^Your monitoring store answered 500\.$/],
+    [async () => ({ ok: true, status: 200, text: async () => 'x'.repeat(5_000_001) }), /too large for one 10-minute window/],
+    [async () => ({ ok: true, status: 200, text: async () => '<html>Grafana</html>' }), /did not answer with JSON: give the base URL of its Prometheus API/],
+  ];
+  for (const [answer, words] of answers) {
+    let auth;
+    sherlogFetch = async (url, init) => { auth = init.headers.Authorization; return answer(); };
+    assert.match((await call('settings:test', payload)).error, words);
+    assert.equal(auth, 'Bearer kept');
+  }
+});
+
+// --- the rollback request and the fix check ---------------------------------------------------------------------------
+
+test('a rollback request is filed once, only for a finished answer, and says why when Jira will not take it', async (t) => {
+  quiet(t);
+  const types = (list) => ['createmeta', () => ok({ issueTypes: list })];
+  const issue = ['fields=summary,project', () => ok({ fields: { summary: 'Errors', project: { key: 'INC' } } })];
+  const filing = (status) => ['/rest/api/3/issue', (opts) => (opts.method === 'POST' ? ok({ key: 'INC-9' }, status) : ok({}))];
+  const ask = async (run, ...routes) => {
+    store.set('run:INC-4', run);
+    const asked = answering(...routes);
+    return { said: await call('rollback', {}, 'INC-4'), asked, rollbackKey: store.get('run:INC-4').rollbackKey };
+  };
+  const already = await ask({ ...DONE, rollbackKey: 'INC-8' });
+  assert.deepEqual([already.said, already.asked.length], [{ key: 'INC-8' }, 0]);
+  assert.match((await ask({ ...DONE, verdict: { answer: null, escalation: 'confidence 60% is below 80%', causes: [] } })).said.error, /Only a finished, verified answer/);
+  assert.equal((await ask(DONE, ['fields=summary,project', () => ok({}, 404)])).said.error, 'Jira answered 404 for INC-4.');
+  assert.match((await ask(DONE, issue, ['createmeta', () => ok({}, 403)])).said.error, /cannot create work items in INC/);
+  const refused = await ask(DONE, issue, types([{ id: '2', name: 'Task' }]), filing(400));
+  assert.deepEqual([refused.said.error, refused.rollbackKey], ['Jira refused the request (400).', undefined]);
+  const unlinked = await ask(DONE, issue, types([{ id: '2', name: 'Task' }]), ['issueLink', () => ok({}, 404)], filing(201));
+  assert.deepEqual([unlinked.said, unlinked.rollbackKey], [{ key: 'INC-9', type: 'Task' }, 'INC-9']); // filed, though the link failed
+  assert.match(unlinked.asked.find((a) => a.method === 'POST').body.fields.summary, /^Roll back cache: root cause of INC-4 \(Sherlog\)$/);
+  jira = async () => { throw new Error('network'); };
+  store.set('run:INC-4', DONE);
+  assert.equal((await call('rollback', {}, 'INC-4')).error, 'The request could not be filed. Try again in a minute.');
+});
+
+test('the fix check needs a rollback request and a connected store, and a failure never marks the fix checked', async (t) => {
+  quiet(t);
+  store.set('run:INC-4', DONE);
+  assert.match((await call('verifyFix', {}, 'INC-4')).error, /^Request the rollback first/);
+  store.set('run:INC-4', { ...DONE, rollbackKey: 'INC-5', end: 1700 });
+  assert.match((await call('verifyFix', {}, 'INC-4')).error, /^Connect your monitoring first/);
+  store.set('run:INC-4', { ...DONE, rollbackKey: 'INC-5', end: 1700, demo: true });
+  sherlogFetch = async () => ok({ detail: 'This site has used its fix checks for today.' }, 429);
+  assert.equal((await call('verifyFix', {}, 'INC-4')).error, 'This site has used its fix checks for today.');
+  sherlogFetch = async () => { throw new Error('socket hang up'); };
+  assert.equal((await call('verifyFix', {}, 'INC-4')).error, 'The fix could not be checked. Try again in a minute.');
+  assert.equal(store.get('run:INC-4').fixCheck, undefined);
+});
+
+test("a team's fix is checked on their own store: the incident's minutes and the last ten, read with their token", async (t) => {
+  quiet(t);
+  const demo = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8')).stores['demo-store'];
+  store.set('source', { url: 'https://prom.example.com', config: { queries: demo.queries }, demo: false });
+  secrets.set('source-token', 'grafana-user:pass');
+  let healthyNow = true;
+  const auths = new Set();
+  sherlogFetch = async (url, init) => {
+    auths.add(init.headers.Authorization);
+    const params = new URL(url).searchParams;
+    const answer = demo.answers[params.get('query')];
+    if (Number(params.get('end')) < demo.end + 60) return ok(answer); // the incident's own 10 minutes
+    // the last 10 minutes: every reading steady at the mean of its healthy first minutes, or at the outage's last value
+    const start = Number(params.get('start'));
+    const healthy = (values) => values.slice(0, 60).reduce((sum, [, v]) => sum + Number(v), 0) / 60;
+    const level = (values) => (healthyNow ? healthy(values) : values.at(-1)[1]);
+    return ok({ ...answer, data: { ...answer.data, result: answer.data.result.map((r) => ({ ...r,
+      values: Array.from({ length: 123 }, (_, i) => [start + 5 * i, level(r.values)]) })) } });
+  };
+  const comments = answering(['/comment', () => ok({}, 403)]); // the comments are refused: the check still stands
+  const run = { ...DONE, verdict: { answer: 'email', causes: [] }, rollbackKey: 'INC-5', end: demo.end };
+  store.set('run:INC-4', run);
+  const { fixCheck } = await call('verifyFix', {}, 'INC-4');
+  assert.deepEqual([fixCheck.cleared, fixCheck.service, fixCheck.method, fixCheck.stillAbnormal], [true, 'email', 'monitoring', []]);
+  assert.deepEqual(store.get('run:INC-4').fixCheck, fixCheck);
+  assert.deepEqual([...auths], [`Basic ${Buffer.from('grafana-user:pass').toString('base64')}`]);
+  assert.deepEqual(comments.filter((c) => c.path.endsWith('/comment')).map((c) => c.path.split('/')[5]), ['INC-4', 'INC-5']);
+  assert.match(JSON.stringify(comments.find((c) => c.path.endsWith('/comment')).body), /After the team rolled back email, every reading is back/);
+
+  healthyNow = false;
+  store.set('run:INC-4', run);
+  const again = (await call('verifyFix', {}, 'INC-4')).fixCheck;
+  assert.equal(again.cleared, false);
+  assert.ok(again.stillAbnormal.length > 0 && again.stillAbnormal.length <= 8, `${again.stillAbnormal}`);
+  assert.ok(again.stillAbnormal.every((reading) => /^[a-z-]+ (latency_ms|error_rate|cpu|memory)$/.test(reading)), `${again.stillAbnormal}`);
+});
+
+// --- the triggers and the demo incident when Jira or the queue says no -------------------------------------------------
+
+test("a new incident still starts its run when Jira cannot be asked for its labels, and a start that fails is logged, not thrown", async (t) => {
+  quiet(t);
+  store.set('source', { url: 'https://prom.example.com', auto: true, demo: false });
+  answering(['fields=issuetype,labels', () => ok({}, 500)]);
+  const created = (key) => ({ issue: { key, fields: { issuetype: { name: 'Incident' } } } }); // the event left the labels out
+  await index.onIssueCreated(created('INC-7'), { cloudId: 'c1' });
+  assert.deepEqual(pushed.map((p) => [p.body.issueKey, p.body.request.kind]), [['INC-7', 'monitoring']]);
+  queueDown = true;
+  await index.onIssueCreated(created('INC-8'), { cloudId: 'c1' });
+  assert.equal(pushed.length, 1);
+  assert.equal(console.error.mock.calls.at(-1).arguments[0], 'sherlog automatic monitoring run not started');
+});
+
+test('Create a demo incident says why when the site is over its share, the person cannot create there, or Jira fails', async (t) => {
+  quiet(t);
+  const hour = new Date().toISOString().slice(0, 13);
+  store.set('usage', { hour, hourRuns: 20, day: hour.slice(0, 10), dayRuns: 20 });
+  const asked = answering();
+  assert.match((await call('demo:create', { project: 'OPS' })).error, /used its 20 Sherlog investigations for this hour/);
+  assert.equal(asked.length, 0); // refused before any work item is filed
+  store.clear();
+  answering(['createmeta', () => ok({}, 403)]);
+  assert.equal((await call('demo:create', { project: 'OPS' })).error, "You can't create work items in OPS. Pick a project where you can.");
+  // filed, but its type and labels cannot be read back: the work item is named, with why its run did not start
+  answering(['createmeta', () => ok({ issueTypes: [{ id: '10', name: 'Task' }] })], ['fields=issuetype,labels', () => ok({}, 500)],
+    ['/rest/api/3/issue', () => ok({ key: 'OPS-1' }, 201)]);
+  assert.deepEqual(await call('demo:create', { project: 'OPS' }),
+    { key: 'OPS-1', summary: '[Demo] Shoppers see slow pages and failed orders', refused: 'Jira answered 500 for OPS-1.' });
+  queueDown = true;
+  answering(['createmeta', () => ok({ issueTypes: [{ id: '10', name: 'Task' }] })], ['/rest/api/3/issue', () => ok({ key: 'OPS-2' }, 201)]);
+  assert.equal((await call('demo:create', { project: 'OPS' })).refused, 'Sherlog could not start on it. Try again in a minute.');
+  assert.equal(pushed.length, 0);
+  jira = async () => { throw new Error('network'); };
+  assert.equal((await call('demo:create', { project: 'OPS' })).error, 'The demo incident could not be created. Try again in a minute.');
+  assert.equal((await call('demo:projects')).error, 'Your projects could not be read. Try again in a minute.');
+  answering(['project/search', () => ok({}, 403)]);
+  assert.equal((await call('demo:projects')).error, 'Jira answered 403 for your projects.');
+});
