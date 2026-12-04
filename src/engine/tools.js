@@ -1,6 +1,6 @@
 // The agent's read-only tools, its prompt, and the verifier that accepts a suspect only when a call the agent cites
 // really showed that service abnormal. Ported from the engine of record (investigate.py); every text matches it.
-import { ALARM_SUSTAIN_TICKS, ALARM_Z, BASELINE_TICKS, FAULTS, METRICS, TICK_SECONDS } from './incident.js';
+import { ALARM_SUSTAIN_TICKS, ALARM_Z, FAULTS, METRICS, TICK_SECONDS } from './incident.js';
 import { fixed, general, percent, pyRepr, pyStr, signedInt, strip } from './pynum.js';
 
 export const MAX_TOOL_ROUNDS = 8;
@@ -106,7 +106,7 @@ function getMetric(inc, { service: s, metric: m }) {
   let state = 'not abnormal now';
   if (inc.z(s, m, inc.now) >= EVIDENCE_Z) {
     let since = inc.now;
-    while (since > BASELINE_TICKS && inc.z(s, m, since - 1) >= EVIDENCE_Z) since -= 1;
+    while (since > inc.baselineEnd && inc.z(s, m, since - 1) >= EVIDENCE_Z) since -= 1;
     state = `abnormal since ${at(inc, since)}`;
   }
   const recent = inc.series[s][m].slice(inc.now - SERIES_POINTS_SHOWN + 1, inc.now + 1);

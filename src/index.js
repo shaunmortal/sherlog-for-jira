@@ -460,7 +460,7 @@ async function verifyFix(issueKey, cloudId) {
   const { store, token } = connected;
   // the demo store has no "now" of its own: Sherlog replays its outage with the service rolled back
   const found = store.demo ? await sherlog(cloudId).verifyFix({ url: store.url }, end, run.verdict.answer)
-    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token));
+    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard);
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
@@ -531,7 +531,9 @@ export async function runJob(event) {
     if (request.kind === 'monitoring') {
       const connected = request.demoStore ? DEMO_STORE : await connectedStore();
       if (!connected) throw new SherlogError(NOT_CONNECTED);
-      final = await runStore(connected.store, request.end, chat, storeGet(connected.token), (at) => client.demoTruth(at), save, clock);
+      // started by automation from monitoring: a new incident, so its start is found from the store's alerts
+      final = await runStore(connected.store, request.end, chat, storeGet(connected.token), (at) => client.demoTruth(at), save, clock,
+        current.by === 'automation');
     } else if (LOCAL_KINDS.has(request.kind)) {
       const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
       final = await runLocal(doc, chat, save, clock, request.kind);

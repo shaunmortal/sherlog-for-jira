@@ -8,6 +8,8 @@ import { hasBaseline, stillAbnormal } from './engine/checks.js';
 import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
 import { fetchDocument } from './engine/prometheus.js';
 import { EVIDENCE_Z } from './engine/tools.js';
+import { onsetOf } from './onset.js';
+import { windowEnd } from './settings.js';
 
 export const POLL_MS = 2000;
 export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
@@ -122,9 +124,9 @@ export async function runDrill(client, { service, fault, moriarty = false, model
 export const DEMO_QUERIES = Object.fromEntries(METRICS.map((m) => [m, `sherlog_demo_${m}`]));
 const ABNORMAL_SHOWN = 3;
 
-function incidentOf(doc) {
+function incidentOf(doc, onsetGuard = 0) {
   try {
-    return readDoc(doc);
+    return readDoc(doc, onsetGuard);
   } catch (err) {
     throw new SherlogError(`The telemetry was refused: ${err.message}`);
   }
@@ -159,7 +161,7 @@ export async function checkStore(store, now, get) {
     trail so far is saved, at most every PROGRESS_MS and at once when a stronger model takes over, so a long run never
     looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine. */
 export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
-  const inc = incidentOf(doc);
+  const inc = incidentOf(doc, extra.onset?.guard);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
   let state = { kind, phase: 'investigating', ...extra };
   await save(state);
@@ -190,10 +192,15 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   return state;
 }
 
-/** From the team's monitoring (or Sherlog's demo store, whose truth is then known): read, then investigate. */
-export async function runStore(store, end, chat, get, truthOf, save, clock) {
-  const doc = await readStore(store, end, get);
-  let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end });
+/** From the team's monitoring (or Sherlog's demo store, whose truth is then known): read, then investigate. With
+    `findOnset` (a new incident nobody gave a time to), `end` is when it was created, and the 10 minutes read start 5
+    before the store's own earliest firing alert (ending at the creation time at the latest), else end at the creation
+    time with the onset guard (src/onset.js). */
+export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false) {
+  const onset = findOnset && !store.demo ? await onsetOf(store.url, end, get) : null; // the demo store has no alerts
+  const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
+  const doc = await readStore(store, readEnd, get);
+  let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}) });
   if (store.demo) {
     const truth = await truthOf(end);
     state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: state.verdict?.causes?.[0]?.service === truth.root } };
@@ -204,8 +211,8 @@ export async function runStore(store, end, chat, get, truthOf, save, clock) {
 
 /** After the team's rollback: the incident's 10 minutes and the last 10, read again; every reading's last minute
     against the incident's healthy baseline. No AI. */
-export async function verifyStoreFix(store, end, now, get) {
-  const before = incidentOf(await readStore(store, end, get));
+export async function verifyStoreFix(store, end, now, get, onsetGuard = 0) {
+  const before = incidentOf(await readStore(store, end, get), onsetGuard);
   if (!hasBaseline(before)) {
     throw new SherlogError("The incident's 10 minutes show nothing abnormal at their end against their first 5, so there is "
       + 'no healthy baseline to judge the fix by. Investigate again with the time the incident started, then check the fix.');

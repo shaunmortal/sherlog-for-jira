@@ -189,6 +189,31 @@ test("an incident from the demo store is read, investigated and scored against t
   assert.equal(checked.alarm, true);
 });
 
+test("a new incident's run starts 5 minutes before the store's own earliest firing alert, and says so", async () => {
+  const store = { url: 'https://prom.example.com', config: { queries: Object.fromEntries(['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'].map((m) => [m, `sherlog_demo_${m}`])) } };
+  const activeAt = DEMO.end - 300; // the incident was filed 6 minutes after the alert went active
+  const asked = [];
+  const get = async (url) => {
+    asked.push(url);
+    if (url.endsWith('/api/v1/alerts')) return { status: 'success', data: { alerts: [{ labels: { alertname: 'HighErrorRate' }, state: 'firing', activeAt: new Date(activeAt * 1000).toISOString() }] } };
+    return recorded(DEMO)(url);
+  };
+  const final = await runStore(store, DEMO.end + 60, answering('email', 'error_rate'), get, null, async () => {}, clock(), true);
+  assert.equal(final.end, DEMO.end); // the window ends 5 minutes after the alert's start
+  assert.deepEqual(final.onset, { source: 'alert', alert: 'HighErrorRate', at: activeAt, guard: 0 });
+  assert.equal(final.verdict.answer, 'email');
+  assert.equal(asked.filter((u) => u.includes('/query_range?')).every((u) => Number(new URL(u).searchParams.get('end')) === DEMO.end + 5), true);
+
+  // no alerts API: the 10 minutes up to the creation time, with the onset guard
+  const noAlerts = async (url) => { if (url.endsWith('/api/v1/alerts')) throw new Error('404'); return recorded(DEMO)(url); };
+  const fallback = await runStore(store, DEMO.end, answering('email', 'error_rate'), noAlerts, null, async () => {}, clock(), true);
+  assert.equal(fallback.end, DEMO.end);
+  assert.deepEqual(fallback.onset, { source: 'created', at: DEMO.end, guard: 24, why: 'unreadable' });
+  // a run given its time, and the demo store (which has no alerts), never ask for them
+  const given = await runStore(store, DEMO.end, answering('email', 'error_rate'), noAlerts, null, async () => {}, clock());
+  assert.equal(given.onset, undefined);
+});
+
 test("a fix is verified on the team's own store: cleared when the readings are back to normal, not while broken", async () => {
   const store = { url: 'https://prom.example.com', config: { queries: Object.fromEntries(['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'].map((m) => [m, `sherlog_demo_${m}`])) } };
   const now = DEMO.end + 1800;

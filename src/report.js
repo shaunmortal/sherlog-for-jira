@@ -3,6 +3,7 @@
 
 import { feedbackLine } from './feedback.js';
 import { sureRecord, sureWords } from './calibration.js';
+import { onsetLine } from './onset.js';
 
 const pct = (x) => `${Math.round(100 * (x || 0))}%`;
 const text = (t, marks) => ({ type: 'text', text: String(t), ...(marks ? { marks } : {}) });
@@ -113,6 +114,7 @@ export function toAdf(state) {
     const flags = v.update_flags?.length ? ` Check before sending: ${v.update_flags.join('; ')}.` : '';
     content.push(para(strong('Customer update (draft for a person to send): '), text(v.customer_update + flags)));
   }
+  if (state.onset) content.push(para(text(onsetLine(state.onset))));
   content.push(para(text(`${whereLine(state)} Review the drafts before sending.`)));
   return { type: 'doc', version: 1, content };
 }
@@ -124,7 +126,7 @@ export function toText(state) {
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
   const lines = [title(state), headline(state), rollbackLine(state.rollback), truthLine(state.truth), duelLine(state.duel),
-    feedbackLine(state.feedback), fixLine(state.fixCheck)];
+    feedbackLine(state.feedback), fixLine(state.fixCheck), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${r}`);
   if (v.ticket_note) lines.push(`Ticket note (draft): ${v.ticket_note}`);

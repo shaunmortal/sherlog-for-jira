@@ -38,8 +38,10 @@ function stdFloor(metric, mean) {
 }
 
 export class Incident {
-  /** `calls` null is the shop's graph; `metrics` the document's own metric names, else the shop's four. */
-  constructor({ series, logs = [], calls = null, metrics = METRICS }) {
+  /** `calls` null is the shop's graph; `metrics` the document's own metric names, else the shop's four.
+      `onsetGuard` (sim.py's ONSET_GUARD): the last ticks before the stated start kept out of the healthy baseline,
+      for a start known to be late; the alarm is still sought from the stated start. */
+  constructor({ series, logs = [], calls = null, metrics = METRICS, onsetGuard = 0 }) {
     this.root = null; // the truth of an upload is unknown
     this.series = series;
     this.logs = logs;
@@ -50,10 +52,11 @@ export class Incident {
     this.callees = calls ?? CALLS;
     this.callers = calls ? callersOf(calls) : SHOP_CALLERS;
     this.measured = Object.fromEntries(this.services.map((s) => [s, metrics.filter((m) => m in series[s])]));
+    this.baselineEnd = BASELINE_TICKS - onsetGuard;
     this.stats = new Map();
     for (const s of this.services) {
       for (const m of this.measured[s]) {
-        const base = series[s][m].slice(0, BASELINE_TICKS);
+        const base = series[s][m].slice(0, this.baselineEnd);
         const mean = fmean(base);
         this.stats.set(`${s}|${m}`, [mean, Math.max(pstdev(base), stdFloor(m, mean))]);
       }
@@ -171,7 +174,7 @@ export function about(writer, text, names) {
 }
 
 /** A checked sherlog-incident/1 document as an Incident. Throws with a reason a person can act on. */
-export function readDoc(doc) {
+export function readDoc(doc, onsetGuard = 0) {
   if (!isObject(doc)) fail('the telemetry must be a JSON object');
   const extra = Object.keys(doc).find((k) => !DOC_KEYS.includes(k));
   if (extra) fail(`unexpected field ${shown(extra)}`);
@@ -235,5 +238,6 @@ export function readDoc(doc) {
     logs: sorted.map((e) => ({ tick: e.tick, service: e.service, level: e.level, text: e.text, about: about(e.service, e.text, names) })),
     calls,
     metrics: metrics ?? METRICS,
+    onsetGuard,
   });
 }

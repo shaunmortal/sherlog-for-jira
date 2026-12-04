@@ -29,6 +29,15 @@ test('the comment is valid ADF with no empty text and every part of the verdict'
   }
 });
 
+test("an automatic run on a new incident says where its start came from, in the comment and to Rovo", () => {
+  const run = { ...DONE, kind: 'monitoring', rollback: null, truth: null,
+    onset: { source: 'alert', alert: 'HighLatency', at: Date.parse('2026-12-05T14:02:00Z') / 1000, guard: 0 } };
+  const said = 'Start taken from your alert HighLatency, active since 14:02 UTC.';
+  assert.ok(texts(toAdf(run)).includes(said));
+  assert.ok(toText(run).includes(said));
+  assert.ok(!texts(toAdf(DONE)).some((t) => t.startsWith('Start taken')));
+});
+
 test('a hand-over says so and names the first suspect', () => {
   const handed = { ...DONE, verdict: { ...DONE.verdict, answer: null, escalation: 'confidence 70% is below 80%' } };
   assert.match(headline(handed), /Handed to a person: confidence 70% is below 80%\. First suspect: payments \(very likely: suspects this sure were right 165 times in 167 on 252 real outages \(the model said 90%\)\)/);

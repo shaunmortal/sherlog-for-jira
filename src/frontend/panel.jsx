@@ -5,6 +5,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import { feedbackLine } from '../feedback.js';
 import { toRow } from '../dashboard.js';
+import { onsetLine } from '../onset.js';
 import { windowEnd } from '../settings.js';
 import { CreateDemo } from './create-demo.jsx';
 import { NextStep } from './next-step.jsx';
@@ -38,7 +39,7 @@ function stages(run) {
 }
 /** Why a run started with nobody pressing a button: a new incident read from monitoring, or an attached file. */
 const automatic = (run, verb) => (run.kind === 'monitoring'
-  ? `${verb} by itself when the incident was created, from ${run.demo ? "Sherlog's demo store" : 'your monitoring'}.`
+  ? `${verb} by itself when the incident was created, from ${run.demo ? "Sherlog's demo store" : 'your monitoring'}.${run.onset ? ` ${onsetLine(run.onset)}` : ''}`
   : `${verb} by itself when the telemetry file was attached.`);
 // the bridge can hand back {} for "no run yet": only an object with a phase is a run
 const isRun = (r) => !!r && typeof r.phase === 'string';

@@ -182,6 +182,49 @@ test('a new incident is investigated from monitoring only when a store is connec
   assert.equal(pushed[0].body.request.kind, 'monitoring');
 });
 
+test("a new incident's run starts from the store's own firing alert, and the panel and the comment say so", async () => {
+  const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
+  const demo = fixtures.stores['demo-store'];
+  const activeAt = demo.end - 300; // filed 6 minutes after the alert went active
+  store.set('source', { url: 'https://prom.example.com', config: { queries: demo.queries }, auto: true, demo: false });
+  secrets.set('source-token', 't0k');
+  const asked = [];
+  sherlogFetch = async (url, init) => {
+    asked.push({ url, auth: init?.headers?.Authorization });
+    const answer = url.endsWith('/api/v1/alerts')
+      ? { status: 'success', data: { alerts: [{ labels: { alertname: 'HighErrorRate', severity: 'page' }, state: 'firing', activeAt: new Date(activeAt * 1000).toISOString() }] } }
+      : demo.answers[new URL(url).searchParams.get('query')];
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  };
+  const script = [
+    [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"email","metric":"error_rate"}' } }],
+    [{ id: 'b', type: 'function', function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: 'email', fault_type: 'errors', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' }) } }],
+  ];
+  llm = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  const posted = [];
+  jira = async (path, opts = {}) => {
+    if (String(path).endsWith('/comment') && opts.method === 'POST') posted.push(JSON.parse(opts.body));
+    return ok({}, 201);
+  };
+  const realNow = Date.now;
+  Date.now = () => (demo.end + 60) * 1000;
+  try {
+    await index.onIssueCreated({ issue: { key: 'INC-7', fields: { issuetype: { name: 'Incident' }, labels: [] } } }, { cloudId: 'c1' });
+    await index.runJob(pushed[0]);
+  } finally {
+    Date.now = realNow;
+  }
+  const run = store.get('run:INC-7');
+  assert.equal(run.phase, 'done', run.error);
+  assert.equal(run.end, demo.end); // 5 minutes after the alert's start, not the moment the incident was filed
+  assert.deepEqual(run.onset, { source: 'alert', alert: 'HighErrorRate', at: activeAt, guard: 0 });
+  assert.equal(run.verdict.answer, 'email');
+  assert.equal(asked[0].url, 'https://prom.example.com/api/v1/alerts');
+  assert.ok(asked.every((a) => a.auth === 'Bearer t0k'));
+  const said = `Start taken from your alert HighErrorRate, active since ${new Date(activeAt * 1000).toISOString().slice(11, 16)} UTC.`;
+  assert.ok(JSON.stringify(posted[0].body).includes(said));
+});
+
 test('verifying the fix asks Sherlog, keeps the answer, and says so on the incident and the rollback request', async () => {
   store.set('run:INC-4', { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, rollbackKey: 'INC-5',
     verdict: { answer: 'checkout', causes: [] } });
