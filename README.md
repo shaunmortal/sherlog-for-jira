@@ -128,7 +128,7 @@ service through the call graph?) and, in drills and fix checks, the rollback.
   ([`test/readme-figures.test.js`](test/readme-figures.test.js)), or if the "how sure" wording on verdicts does.
 - [`test/eval-replay.test.js`](test/eval-replay.test.js) replays recorded runs through this app's own JavaScript
   engine: the same telemetry, tool calls and suspects must give the same alarm, answer or hand-over and blast radius.
-  CI replays 60 of the 252 (their telemetry is in [`eval/fixtures/`](eval/fixtures)); all 252 match locally.
+  CI replays all 252, one named test each (their telemetry is in [`eval/fixtures/`](eval/fixtures)).
 - Scoring follows each benchmark's own evaluator (RCAEval folds `user-db` into `user`, for example). The protocols,
   data sources and the published baselines' runs are in Sherlog's engine repository.
 
@@ -265,18 +265,26 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 135 tests with no login, in about a second. They cover:
-- the engine port, including parity with the Python engine on shared fixtures;
-- the 252 recorded real-outage runs replayed through this engine ([above](#how-accurate-is-it)), and every accuracy
-  figure in this README recomputed from [`eval/records/`](eval/records);
-- the run, the queue, retries while Atlassian's Claude is busy, the progress saves and the access check;
-- reading a team's store (partial metrics, alerts for the start), rollback, the fix check, the resolve gate,
-  feedback, limits, the dashboard, the comment and the verdict's wording;
-- the Forge glue, with Forge mocked, and a static accessibility check.
+`npm test` runs 3,903 tests with no login, in about 7 seconds. Here is what they are, so the number means something:
+
+| Kind | Tests | What each one checks |
+|---|---:|---|
+| Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
+| Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
+| Unit and integration | 685 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+
+How we know the tests would catch a mistake:
+- **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
+  at a time, and checks that some test fails: 560 of 565 changes caught (99.1%) in the gate, the verifier and verdict,
+  the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
+- **Coverage** of `src/`: 99.7% of lines, 96.3% of branches, 99.4% of functions.
+- The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
+  could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
+  verdict wrong.
 
 [CI](.github/workflows/test.yml) runs on every push, with actions pinned to commits:
-- the tests, failing under a coverage floor of 90% of lines, 80% of branches and 90% of functions in `src/`
-  (today 92.9%, 83.7% and 93.2%);
+- the tests, failing under a coverage floor of 99% of lines, 95% of branches and 99% of functions;
+- mutation testing, failing under a score of 98%;
 - `npm audit` on what ships, failing on any high or critical advisory;
 - gitleaks, for secrets in what was pushed;
 - every page bundles, and every function the manifest names is exported.
@@ -300,7 +308,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 135 tests, no login
+npm test                                            # 3,903 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
