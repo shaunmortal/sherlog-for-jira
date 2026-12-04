@@ -133,3 +133,72 @@ test('the proof, the truth and the duel read as sentences', () => {
   assert.equal(duelWords({}), 'Moriarty wins this one. Duels so far: Sherlog 0, Moriarty 0.');
   assert.equal(duelWords(null), null);
 });
+
+// --- the no-AI first look, and the chart of the root cause's worst reading ------------------------------------------
+import { chartRows, firstLookBy, firstLookLines, firstLookVersus, readingSentence, readingTitle } from '../src/frontend/verdict-words.js';
+
+const FIRST_LOOK = { by: 'graph', suspects: [
+  { service: 'checkout', metric: 'latency_ms', normal: 132, now: 521 },
+  { service: 'recommend', metric: 'memory_mb', normal: 379, now: 464 },
+  { service: 'email', metric: 'error_rate', normal: 0.00125, now: 0.15 }] };
+
+test('the first look reads one suspect a line, with units Sherlog knows and an error rate as a percentage', () => {
+  assert.deepEqual(firstLookLines(FIRST_LOOK), [
+    '1. checkout: latency about 521 ms, normally 132 ms',
+    '2. recommend: memory about 464 MB, normally 379 MB',
+    '3. email: error rate about 15%, normally 0.125%',
+  ]);
+  // a team's own cpu and memory are on its own scale: no unit is claimed
+  assert.deepEqual(firstLookLines({ by: 'zscore', suspects: [{ service: 'db', metric: 'memory', normal: 100, now: 180 }] }),
+    ['1. db: memory about 180, normally 100']);
+  assert.deepEqual(firstLookLines(undefined), []);
+  assert.match(firstLookBy(FIRST_LOOK), /through the call graph/);
+  assert.match(firstLookBy({ by: 'zscore' }), /how far each service moved/);
+});
+
+test("the Why tab says whether Claude agreed with the first look or overruled it, with why not where it is known", () => {
+  const run = { ...RUN, firstLook: FIRST_LOOK };
+  assert.equal(firstLookVersus({ ...run, verdict: { ...VERDICT, answer: 'checkout' } }),
+    'Plain rules, with no AI, put checkout first. Claude agreed, and plain code checked its citations.');
+  assert.equal(firstLookVersus(run), 'Plain rules, with no AI, put checkout first. Claude overruled them and named cart: the first '
+    + 'suspect by plain rules is sometimes only a victim of the real cause. Why not checkout? It calls cart, so its latency can come from cart.');
+  const unnamed = firstLookVersus({ ...run, verdict: { ...VERDICT, why_not: {} } });
+  assert.ok(unnamed.endsWith('only a victim of the real cause.'));
+  const handed = { ...VERDICT, answer: null };
+  assert.match(firstLookVersus({ ...run, verdict: handed }), /Claude suspected cart instead, and handed the decision to a person\.$/);
+  assert.match(firstLookVersus({ ...run, verdict: { ...handed, causes: [{ service: 'checkout' }] } }), /Claude suspected it too/);
+  assert.match(firstLookVersus({ ...run, verdict: { ...handed, causes: [] } }), /Claude named no suspect/);
+  assert.equal(firstLookVersus(RUN), null); // a run older than the first look, or a drill
+  assert.equal(firstLookVersus({ firstLook: FIRST_LOOK }), null);
+});
+
+const READING = { service: 'recommend', metric: 'memory_mb', normal: 380, before: [...Array(16).fill(380), 430, ...Array(7).fill(625)] };
+
+test('the chart draws the incident, and after a fix check the same reading then, on the same minute marks', () => {
+  const rows = chartRows(READING);
+  assert.equal(rows.length, 24);
+  assert.deepEqual(rows[0], { minute: '0:00', value: 380, when: 'During the incident' });
+  assert.deepEqual(rows[3], { minute: '1:15', value: 380, when: 'During the incident' });
+  assert.deepEqual(rows[23], { minute: '9:35', value: 625, when: 'During the incident' });
+  const both = chartRows({ ...READING, after: Array(24).fill(382) });
+  assert.equal(both.length, 48);
+  assert.deepEqual(both[24], { minute: '0:00', value: 382, when: 'After the rollback' });
+  assert.deepEqual(chartRows(undefined), []);
+  assert.equal(readingTitle(READING), 'Memory of recommend (MB)');
+  assert.equal(readingTitle({ service: 'db', metric: 'memory' }), 'Memory of db');
+  // an error rate is drawn as the percentage the sentence speaks of
+  assert.equal(chartRows({ service: 'email', metric: 'error_rate', before: [0.005, 0.31] })[1].value, 31);
+  assert.equal(readingTitle({ service: 'email', metric: 'error_rate' }), 'Error rate of email (%)');
+});
+
+test('the sentence beside the chart says what it shows, for anyone who cannot read the chart', () => {
+  assert.equal(readingSentence(READING), "Memory of recommend rose from about 380 MB to 625 MB during the incident's 10 minutes.");
+  assert.equal(readingSentence({ ...READING, after: [...Array(23).fill(400), 382] }, { cleared: true, method: 'monitoring' }),
+    "Memory of recommend rose from about 380 MB to 625 MB during the incident's 10 minutes. After the rollback it read about 382 MB.");
+  assert.match(readingSentence(READING, { cleared: true, method: 'replay' }), /The demo store proves a fix by replaying the outage, which gives no readings to draw after it\.$/);
+  assert.equal(readingSentence({ ...READING, before: Array(24).fill(380) }), "Memory of recommend stayed near 380 MB during the incident's 10 minutes.");
+  assert.equal(readingSentence({ service: 'email', metric: 'error_rate', normal: 0.00125, before: [0, 0.36] }),
+    "Error rate of email rose from about 0.125% to 36% during the incident's 10 minutes.");
+  assert.equal(readingSentence(undefined), null);
+  assert.equal(readingSentence({ ...READING, before: [] }), null);
+});

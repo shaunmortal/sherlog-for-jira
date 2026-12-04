@@ -282,3 +282,54 @@ test('services left out of the call graph in a row, calling each other, are brid
   const doc = await readStore(store, END, answersFrom({ series: { ...SMALL.series, web: SMALL.series.api } }, END));
   assert.deepEqual(doc.calls, { web: ['db', 'api'], api: ['db'], db: [] });
 });
+
+// --- what a run keeps of the telemetry itself: the no-AI first look, and one reading's outline (src/evidence.js) ----
+
+test('the no-AI first look is saved the moment a run starts investigating, and stays beside the verdict', async () => {
+  const saved = [];
+  const final = await runLocal(structuredClone(SAMPLE), answering('cache'), async (s) => { saved.push(s); }, clock(), 'sample');
+  assert.equal(saved[0].phase, 'investigating');
+  assert.equal(saved[0].verdict, undefined); // before Claude was asked anything
+  assert.equal(saved[0].firstLook.by, 'graph');
+  assert.deepEqual(saved[0].firstLook.suspects.map((s) => s.service), ['cache', 'cart', 'checkout']);
+  assert.deepEqual(saved[0].firstLook.suspects[0], { service: 'cache', metric: 'latency_ms', normal: 2.03, now: 402 });
+  assert.deepEqual(final.firstLook, saved[0].firstLook);
+  assert.equal(final.verdict.answer, 'cache');
+});
+
+test("a finished run keeps a 24-point outline of the root cause's worst reading, and nothing else of the telemetry", async () => {
+  const final = await runLocal(structuredClone(SAMPLE), answering('cache'), async () => {}, clock(), 'sample');
+  assert.deepEqual(Object.keys(final.reading), ['service', 'metric', 'normal', 'before']);
+  assert.deepEqual([final.reading.service, final.reading.metric, final.reading.normal], ['cache', 'latency_ms', 2.03]);
+  assert.equal(final.reading.before.length, 24);
+  assert.equal(final.reading.before.at(-1), 402);
+  // 120 readings of 4 metrics of 11 services went in; what is kept holds no array but that outline
+  const arrays = [];
+  JSON.stringify(final, (key, value) => { if (Array.isArray(value) && value.every((v) => typeof v === 'number') && value.length) arrays.push(key); return value; });
+  assert.deepEqual(arrays, ['before']);
+});
+
+test('a run handed to a person names no root cause, so it keeps no reading', async () => {
+  const unsure = (service) => [toolCall('submit_ranking', { causes: [{ service, fault_type: 'latency', reason: 'r', confidence: 0.5, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })];
+  const { chat } = slowModel(clock(), 0, { [CHEAP]: [looking('cache'), unsure('cache')], [STRONG]: [looking('cache'), unsure('cache')] });
+  const final = await runLocal(structuredClone(SAMPLE), chat, async () => {}, clock(), 'sample');
+  assert.equal(final.verdict.answer, undefined);
+  assert.match(final.verdict.escalation, /confidence 50% is below 80%/);
+  assert.equal(final.reading, undefined);
+  assert.equal(final.firstLook.suspects[0].service, 'cache'); // the first look is kept all the same
+});
+
+test("a fix check on the team's own store also outlines the charted reading as it is now", async () => {
+  const store = { url: 'https://prom.example.com', config: { queries: Object.fromEntries(['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'].map((m) => [m, `sherlog_demo_${m}`])) } };
+  const now = DEMO.end + 1800;
+  const healthy = answersFrom(parity.incidents.healthy.doc, now);
+  const get = (url) => (Number(new URL(url).searchParams.get('end')) > DEMO.end + 60 ? healthy(url) : recorded(DEMO)(url));
+  const reading = { service: 'email', metric: 'error_rate', normal: 0.00125, before: Array(24).fill(0.3) };
+  const found = await verifyStoreFix(store, DEMO.end, now, get, 0, reading);
+  assert.equal(found.cleared, true);
+  assert.equal(found.after.length, 24);
+  assert.ok(Math.max(...found.after) < 0.05, `back to normal: ${found.after}`);
+  // a reading the store no longer reports is not drawn; the check itself already says "no data now"
+  const gone = await verifyStoreFix(store, DEMO.end, now, get, 0, { service: 'email', metric: 'no_such_metric' });
+  assert.equal('after' in gone, false);
+});

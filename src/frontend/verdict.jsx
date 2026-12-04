@@ -6,8 +6,9 @@ import { sureRecord, sureWords } from '../calibration.js';
 import { graphLine } from '../callgraph.js';
 import { deployLine } from '../deploys.js';
 import { title, whereLine } from '../report.js';
+import { ReadingChart } from './evidence.jsx';
 import {
-  checksOf, citedBy, duelWords, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
+  checksOf, citedBy, duelWords, firstLookVersus, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -48,6 +49,7 @@ function Why({ run }) {
     ['Proof by rollback', rollbackWords(run.rollback)],
     ['What was really broken', truthWords(run.truth)],
     ['Sherlog vs Moriarty', duelWords(run.duel)],
+    ['The first look', firstLookVersus(run)],
     ['How it was checked', routeLine(run)],
     ['Call graph', graphLine(run.graph)],
   ].filter(([, line]) => line);
@@ -56,6 +58,7 @@ function Why({ run }) {
       {top?.reason
         ? <Text><Strong>{v.answer ? `Why ${v.answer}: ` : `Why ${top.service} was the first suspect: `}</Strong>{top.reason}</Text>
         : <Text>Sherlog gave no reason for this run.</Text>}
+      <ReadingChart run={run} />
       {lines.map(([label, line]) => <Text key={label}><Strong>{`${label}: `}</Strong>{line}</Text>)}
       <Text size="small">{whereLine(run)}</Text>
     </Stack>

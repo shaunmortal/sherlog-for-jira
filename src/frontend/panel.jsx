@@ -8,6 +8,7 @@ import { toRow } from '../dashboard.js';
 import { onsetLine } from '../onset.js';
 import { windowEnd } from '../settings.js';
 import { CreateDemo } from './create-demo.jsx';
+import { FirstLook } from './evidence.jsx';
 import { NextStep } from './next-step.jsx';
 import { SignOff } from './signoff.jsx';
 import { VerdictHeader, VerdictTabs } from './verdict.jsx';
@@ -57,6 +58,7 @@ function Running({ run }) {
           : SAYS[run.phase] || 'Working…'}</Text>
       </Inline>
       {progressLine(run) && <Text size="small">{progressLine(run)}</Text>}
+      <FirstLook firstLook={run.firstLook} />
     </Stack>
   );
 }

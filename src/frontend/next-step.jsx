@@ -44,7 +44,8 @@ function RequestRollback({ run, onChange }) {
 /** After the team's rollback: read the monitoring again and see whether the outage stopped. */
 function VerifyFix({ run, onChange }) {
   const { busy, note, call } = useCall(run, onChange, 'The fix could not be checked. Try again in a minute.');
-  const verify = () => call('verifyFix', undefined, (r) => (r.fixCheck ? { fixCheck: r.fixCheck } : null));
+  // the reply also carries the charted reading with its outline after the rollback, when the store gave one
+  const verify = () => call('verifyFix', undefined, (r) => (r.fixCheck ? { fixCheck: r.fixCheck, reading: r.reading ?? run.reading } : null));
   return (
     <Stack space="space.100">
       <Text>{run.demo ? 'Sherlog replays the demo outage with the service rolled back and checks whether the outage stops.' : 'When the rollback is done, Sherlog reads your monitoring again and checks whether the outage stopped.'}</Text>

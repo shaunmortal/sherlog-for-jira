@@ -8,6 +8,7 @@ import { hasBaseline, stillAbnormal } from './engine/checks.js';
 import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
 import { fetchDocument } from './engine/prometheus.js';
 import { EVIDENCE_Z } from './engine/tools.js';
+import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
 import { onsetOf } from './onset.js';
@@ -191,7 +192,9 @@ function deployFor(store, verdict, inc, end, get) {
 export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   const inc = incidentOf(doc, extra.onset?.guard);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
-  let state = { kind, phase: 'investigating', ...extra };
+  // the no-AI first look is saved with the first progress, so the panel shows it while Claude works, and it stays
+  // on the finished run beside the verdict that agreed with it or overruled it (what is kept: src/evidence.js)
+  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc) };
   await save(state);
   const until = clock.now() + RUN_DEADLINE_MS;
   const ask = patient(chat, clock.sleep);
@@ -215,7 +218,8 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   };
   const events = await investigateAuto(inc, timed, (e) => { seen = [...seen, e]; }).catch((err) => { throw stopped ?? err; });
   const verdict = summarizeVerdict(events.find((e) => e.type === 'verdict'));
-  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events) };
+  const reading = readingOf(inc, verdict?.answer); // the root cause's worst reading, outlined for the chart
+  state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events), ...(reading ? { reading } : {}) };
   await save(state);
   return state;
 }
@@ -245,13 +249,16 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
 }
 
 /** After the team's rollback: the incident's 10 minutes and the last 10, read again; every reading's last minute
-    against the incident's healthy baseline. No AI. */
-export async function verifyStoreFix(store, end, now, get, onsetGuard = 0) {
+    against the incident's healthy baseline. No AI. With the run's charted `reading`, the same reading's outline now
+    comes back as `after`, for the chart's second line. */
+export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null) {
   const before = incidentOf(await readStore(store, end, get), onsetGuard);
   if (!hasBaseline(before)) {
     throw new SherlogError("The incident's 10 minutes show nothing abnormal at their end against their first 5, so there is "
       + 'no healthy baseline to judge the fix by. Investigate again with the time the incident started, then check the fix.');
   }
-  const still = stillAbnormal(before, incidentOf(await readStore(store, now, get)));
-  return { cleared: !still.length, still_abnormal: still, method: 'monitoring' };
+  const after = incidentOf(await readStore(store, now, get));
+  const still = stillAbnormal(before, after);
+  const outline = outlineAfter(after, reading);
+  return { cleared: !still.length, still_abnormal: still, method: 'monitoring', ...(outline ? { after: outline } : {}) };
 }

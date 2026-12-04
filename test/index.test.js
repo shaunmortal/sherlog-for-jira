@@ -845,3 +845,61 @@ test('the automatic fix check never throws, whatever fails: Jira, its own commen
   assert.equal(await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10157' }), SITE), undefined);
   assert.equal(logged.mock.callCount(), 3);
 });
+
+// --- what a run keeps of the telemetry itself: the first look while Claude works, and the charted reading -----------
+
+test('while Claude works the stored run already holds the no-AI first look; the finished run keeps it and the charted reading', async () => {
+  store.set('run:INC-2', { phase: 'queued', kind: 'sample', requestId: 'R', updatedAt: Date.now() });
+  const script = [
+    [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"cache","metric":"latency_ms"}' } }],
+    [{ id: 'b', type: 'function', function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: 'cache', fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' }) } }],
+  ];
+  let whileWorking;
+  llm = async () => {
+    whileWorking ??= await call('get', {}, 'INC-2'); // what the panel reads before Claude has answered anything
+    return { choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] };
+  };
+  jira = async () => ok({}, 201);
+  await index.runJob({ body: { issueKey: 'INC-2', cloudId: 'c1', requestId: 'R', request: { kind: 'sample' } } });
+  assert.equal(whileWorking.phase, 'investigating');
+  assert.equal(whileWorking.verdict, undefined);
+  assert.deepEqual(whileWorking.firstLook.suspects.map((s) => s.service), ['cache', 'cart', 'checkout']);
+  const run = store.get('run:INC-2');
+  assert.deepEqual(run.firstLook, whileWorking.firstLook);
+  assert.deepEqual([run.reading.service, run.reading.metric, run.reading.before.length], ['cache', 'latency_ms', 24]);
+  // neither goes to the dashboard or the history, which keep the verdict only
+  await call('start', { kind: 'sample' }, 'INC-2');
+  const [earlier] = await call('history', {}, 'INC-2');
+  assert.equal(earlier.firstLook, undefined);
+  assert.equal(earlier.reading, undefined);
+});
+
+test("a fix check on the team's own store keeps the charted reading's outline after the rollback, and hands it to the panel", async (t) => {
+  const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
+  const team = fixtures.stores['demo-store'];
+  store.set('source', { url: 'https://prom.example.com', config: { queries: team.queries }, auto: true, demo: false });
+  const reading = { service: 'email', metric: 'error_rate', normal: 0.00125, before: Array(24).fill(0.3) };
+  store.set('run:INC-4', { ...AWAITING, demo: false, end: team.end, verdict: { answer: 'email', causes: [] }, reading });
+  sherlogFetch = async (url) => ({ ok: true, status: 200, text: async () => JSON.stringify(team.answers[new URL(url).searchParams.get('query')]) });
+  jira = async () => ok({}, 201);
+  t.mock.method(Date, 'now', () => team.end * 1000); // checked at once: the last 10 minutes are still the incident's own
+  const reply = await call('verifyFix', {}, 'INC-4');
+  assert.equal(reply.fixCheck.cleared, false);
+  assert.equal(reply.fixCheck.method, 'monitoring');
+  assert.equal(reply.reading.after.length, 24);
+  assert.ok(reply.reading.after.at(-1) > 0.2, 'the error rate has not come down');
+  assert.deepEqual(reply.reading.before, reading.before);
+  assert.deepEqual(store.get('run:INC-4').reading, reply.reading);
+  // checked again when the store no longer reports that reading: the earlier outline does not stay beside the new check
+  store.set('run:INC-4', { ...store.get('run:INC-4'), reading: { ...reply.reading, metric: 'no_such_metric' } });
+  const later = await call('verifyFix', {}, 'INC-4');
+  assert.equal('after' in later.reading, false);
+  assert.equal('after' in store.get('run:INC-4').reading, false);
+  assert.deepEqual(later.reading.before, reading.before);
+  // the demo store's replay returns no readings, so a demo run's reading stays as it was
+  store.set('run:INC-4', { ...AWAITING, reading });
+  loopFakes();
+  const demo = await call('verifyFix', {}, 'INC-4');
+  assert.deepEqual(demo.reading, reading);
+  assert.deepEqual(store.get('run:INC-4').reading, reading);
+});

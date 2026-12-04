@@ -75,3 +75,20 @@ test('spinners, progress trackers and tabs have an accessible name', () => {
     for (const { tag } of tags(src, 'Tabs')) assert.match(tag, /\sid=/, `${file}: Tabs need an id`);
   }
 });
+
+// UI Kit's charts: a chart alone says nothing to a screen reader, or to anyone who cannot tell its lines apart
+const CHARTS = ['LineChart', 'BarChart', 'StackBarChart', 'HorizontalBarChart', 'HorizontalStackBarChart', 'PieChart', 'DonutChart'];
+
+test('every chart has a title, and is followed at once by a sentence saying what it shows', () => {
+  let charts = 0;
+  for (const [file, src] of PAGES) {
+    for (const name of CHARTS) {
+      for (const { tag, after } of tags(src, name)) {
+        charts += 1;
+        assert.match(tag, /\stitle=/, `${file}: a ${name} has no title`);
+        assert.match(after, /^\s*<Text>\{\w+\}<\/Text>/, `${file}: a ${name} is not followed by its text alternative`);
+      }
+    }
+  }
+  assert.ok(charts > 0, 'expected the chart in the Why tab');
+});

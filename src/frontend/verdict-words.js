@@ -152,3 +152,75 @@ export function duelWords(d) {
   }
   return `Moriarty wins this one. ${score}`;
 }
+
+// --- the no-AI first look and the root cause's worst reading, as src/evidence.js keeps them ------------------------
+
+// the shop's and the demo store's metrics have units Sherlog knows, and an error rate is a share of requests, shown
+// as a percentage; a team's own cpu and memory are on that team's scale, so they stay bare numbers
+const SHOWN = { latency_ms: { unit: 'ms' }, cpu_pct: { unit: '%' }, memory_mb: { unit: 'MB' }, error_rate: { unit: '%', times: 100 } };
+const SHOWN_DIGITS = 3;
+const shown = (metric, value) => Number((value * (SHOWN[metric]?.times || 1)).toPrecision(SHOWN_DIGITS));
+
+/** A level with its unit where Sherlog knows it: "625 MB", "31%", "250". */
+function level(metric, value) {
+  const unit = SHOWN[metric]?.unit;
+  return `${shown(metric, value)}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`;
+}
+
+/** The first look's suspects, one line each: "1. recommend: memory about 625 MB, normally 380 MB". */
+export function firstLookLines(firstLook) {
+  return (firstLook?.suspects || []).map((s, i) => (
+    `${i + 1}. ${s.service}: ${metricWord(s.metric)} about ${level(s.metric, s.now)}, normally ${level(s.metric, s.normal)}`));
+}
+
+/** How the first look ranked its suspects. */
+export const firstLookBy = (firstLook) => (firstLook?.by === 'graph'
+  ? 'Ranked by how many of the abnormal services each one could explain through the call graph.'
+  : 'Ranked by how far each service moved from its normal.');
+
+/** On a finished run: whether Claude's verdict agreed with the no-AI first look, or overruled it. */
+export function firstLookVersus(run) {
+  const first = run.firstLook?.suspects?.[0]?.service;
+  const v = run.verdict;
+  if (!first || !v) return null;
+  const rules = `Plain rules, with no AI, put ${first} first`;
+  if (v.answer === first) return `${rules}. Claude agreed, and plain code checked its citations.`;
+  if (v.answer) {
+    const why = v.why_not?.[first];
+    return `${rules}. Claude overruled them and named ${v.answer}: the first suspect by plain rules is sometimes only a `
+      + `victim of the real cause.${why ? ` Why not ${first}? ${reasonWords(why)}.` : ''}`;
+  }
+  const top = v.causes?.[0]?.service;
+  const suspected = !top ? 'named no suspect' : top === first ? 'suspected it too' : `suspected ${top} instead`;
+  return `${rules}. Claude ${suspected}, and handed the decision to a person.`;
+}
+
+const OUTLINE_SECONDS = 25; // each of an outline's 24 points is the mean of 25 s
+const minuteMark = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+/** "Memory of recommend (MB)": what the chart draws, with its unit where Sherlog knows it. */
+export function readingTitle(reading) {
+  const unit = SHOWN[reading.metric]?.unit;
+  return `${capital(metricWord(reading.metric))} of ${reading.service}${unit ? ` (${unit})` : ''}`;
+}
+
+/** The chart's rows, one per point: the incident's 10 minutes and, once the fix was checked on the team's own store,
+    the 10 minutes read then, on the same minute marks so the two lines lie over each other. */
+export function chartRows(reading) {
+  const line = (points, when) => (points || []).map((value, i) => (
+    { minute: minuteMark(i * OUTLINE_SECONDS), value: shown(reading.metric, value), when }));
+  return [...line(reading?.before, 'During the incident'), ...line(reading?.after, 'After the rollback')];
+}
+
+/** The chart in words, its text alternative: "Memory of recommend rose from about 380 MB to 625 MB during the
+    incident's 10 minutes. After the rollback it read about 382 MB." Null when there is nothing to draw. */
+export function readingSentence(reading, fixCheck) {
+  if (!reading?.before?.length) return null;
+  const { service, metric, normal, before, after } = reading;
+  const peak = Math.max(...before);
+  const during = peak > normal ? `rose from about ${level(metric, normal)} to ${level(metric, peak)}` : `stayed near ${level(metric, normal)}`;
+  let then = '';
+  if (after?.length) then = ` After the rollback it read about ${level(metric, after.at(-1))}.`;
+  else if (fixCheck?.method === 'replay') then = ' The demo store proves a fix by replaying the outage, which gives no readings to draw after it.';
+  return `${capital(metricWord(metric))} of ${service} ${during} during the incident's 10 minutes.${then}`;
+}

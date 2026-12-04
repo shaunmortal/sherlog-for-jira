@@ -19,6 +19,7 @@ import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
 import { propertyOf, slim } from './dashboard.js';
 import { canRequestRollback, incidentInSummary, isDoneStatus, moveId, movedToDone, pickWorkType, rollbackRecordKey } from './rollback.js';
+import { withAfter } from './evidence.js';
 import { DEMO_URL, authHeader, cleanSettings, windowEnd } from './settings.js';
 import { DEMO_SUMMARY, demoFields, demoWorkType, isDemoRun, isProjectKey, isRealIncident } from './demo.js';
 import { MIN_REASON, checkResolve, cleanReason, needsFixCheck, signedOff, signoffKey } from './gate.js';
@@ -480,19 +481,23 @@ async function verifyFix(issueKey, cloudId, auto = null) {
   const { store, token } = connected;
   // the demo store has no "now" of its own: Sherlog replays its outage with the service rolled back
   const found = store.demo ? await sherlog(cloudId).verifyFix({ url: store.url }, end, run.verdict.answer)
-    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard);
+    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard, run.reading);
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
-  await kvs.set(runKey(issueKey), { ...now, fixCheck });
-  await indexVerdict(issueKey, { ...now, fixCheck });
+  // the charted reading's outline after the rollback, from the team's own store only: the demo's replay answers
+  // whether the outage stopped and returns no readings (what is kept: src/evidence.js)
+  const reading = !store.demo && now.reading ? withAfter(now.reading, found.after) : now.reading;
+  const checked = { ...now, fixCheck, ...(reading ? { reading } : {}) };
+  await kvs.set(runKey(issueKey), checked);
+  await indexVerdict(issueKey, checked);
   const body = oneLine(`${fixLine(fixCheck)}${auto && !fixCheck.cleared ? SETTLING : ''}`);
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
   }
-  return { fixCheck };
+  return { fixCheck, reading: checked.reading };
 }
 
 /** One paragraph of plain text, as a comment's body. */
