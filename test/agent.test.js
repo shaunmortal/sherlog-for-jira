@@ -1,11 +1,13 @@
 // The agent loop on Atlassian-hosted Claude, with a scripted model in place of Forge LLMs: tool calls run and are
 // fed back, a confident verified answer stands, a victim named by the cheap model hands over to the strong one,
-// a failure still ends in a verdict, and a model that never answers is stopped by the tool budget.
+// Atlassian's Claude failing stops the run (busy: retried first) instead of posting a verdict, a bug in the tools'
+// data still ends in a hand-over, and a model that never answers is stopped by the tool budget.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readDoc } from '../src/engine/incident.js';
-import { investigateAuto, CHEAP, STRONG } from '../src/engine/agent.js';
+import { investigateAuto, patient, LlmUnavailable, CHEAP, STRONG } from '../src/engine/agent.js';
+import { SherlogError } from '../src/sherlog.js';
 
 const sample = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8')).incidents.sample.doc;
 const call = (name, args) => ({ id: `t-${name}-${JSON.stringify(args)}`, type: 'function', function: { name, arguments: JSON.stringify(args) } });
@@ -54,14 +56,35 @@ test("the cheap model blaming a victim hands over to the strong model, whose ver
   assert.equal(events.filter((e) => e.type === 'verdict').length, 1);
 });
 
-test('a failure of the model still ends in a verdict that says why', async () => {
-  const limited = Object.assign(new Error('slow down'), { status: 429 });
-  const { chat } = scripted({ [CHEAP]: [limited], [STRONG]: [limited] });
+test("Atlassian's Claude refusing or failing stops the run: no verdict is made up from it", async () => {
+  const refused = Object.assign(new Error('no'), { status: 403 });
+  const { chat } = scripted({ [CHEAP]: [refused] });
+  await assert.rejects(investigateAuto(readDoc(structuredClone(sample)), chat), (err) => err instanceof SherlogError
+    && !(err instanceof LlmUnavailable) && /may not use Atlassian's Claude/.test(err.message));
+});
+
+test('a busy model is retried with jitter, and one still busy after the retries is unavailable, not a verdict', async () => {
+  const limited = () => Object.assign(new Error('slow down'), { status: 429 });
+  const waits = [];
+  const sleep = async (ms) => { waits.push(ms); };
+  const { chat, asked } = scripted({ [CHEAP]: [limited(), limited(), reply(call('get_metric', { service: 'cache', metric: 'latency_ms' })), submit('cache', ['c1'])] });
+  const events = await investigateAuto(readDoc(structuredClone(sample)), patient(chat, sleep, () => 0.5));
+  assert.equal(events.find((e) => e.type === 'verdict').answer, 'cache');
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.equal(asked.length, 4);
+  const busy = scripted({ [CHEAP]: [limited(), limited(), limited()] });
+  await assert.rejects(investigateAuto(readDoc(structuredClone(sample)), patient(busy.chat, sleep)), LlmUnavailable);
+  const bad = scripted({ [CHEAP]: [Object.assign(new Error('bad request'), { status: 400 })] });
+  await assert.rejects(patient(bad.chat, sleep)({ model: CHEAP }), (err) => err.status === 400); // not retried
+  assert.equal(bad.asked.length, 1);
+});
+
+test("a bug in the tools' data still ends in a hand-over that says why, never a crash", async () => {
+  const { chat } = scripted({ [CHEAP]: [new TypeError('boom')], [STRONG]: [new TypeError('boom')] });
   const events = await investigateAuto(readDoc(structuredClone(sample)), chat);
   const verdict = events.find((e) => e.type === 'verdict');
   assert.equal(verdict.answer, null);
-  assert.match(verdict.escalation, /investigation failed: .*rate limit/);
-  assert.ok(events.some((e) => e.type === 'error'));
+  assert.match(verdict.escalation, /investigation failed: The investigation hit an unexpected error/);
 });
 
 test('a model that never answers is stopped by the tool budget, and bad arguments are an error result', async () => {

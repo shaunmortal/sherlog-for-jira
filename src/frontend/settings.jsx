@@ -105,9 +105,11 @@ function App() {
       {!demo && (
         <>
           <Stack space="space.050">
-            <Label labelFor="sherlog-token">Bearer token (optional)</Label>
+            <Label labelFor="sherlog-token">Token (optional)</Label>
             <Textfield key={`token-${formKey}`} id="sherlog-token" type="password" defaultValue="" onChange={(e) => setToken(e.target.value)}
               placeholder={loaded.hasToken ? 'A token is saved; type a new one to replace it' : 'Leave empty if the store needs none'} />
+            <Text>A bearer token, or user:password for Basic auth. Grafana Cloud: your instance ID, a colon, then an access
+              policy token with metrics:read.</Text>
           </Stack>
           <Stack space="space.050">
             <Label labelFor="sherlog-queries">Queries</Label>

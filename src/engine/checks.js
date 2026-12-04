@@ -157,14 +157,17 @@ export function updateFlags(update, services) {
 const RECENT_TICKS = 12; // the last minute of readings
 
 /** 'service metric' for every reading whose last minute in `after` is still far above its healthy baseline in
-    `before`, the incident investigated. Empty: everything is back to normal. */
+    `before`, the incident investigated, or that `after` no longer reports (a fix nobody can see is not cleared).
+    Empty: everything is back to normal. */
 export function stillAbnormal(before, after) {
   const out = [];
-  for (const service of after.services) {
-    for (const metric of after.measured[service] ?? []) {
-      const stats = before.stats.get(`${service}|${metric}`);
-      if (!stats) continue;
-      const [mean, std] = stats;
+  for (const service of before.services) {
+    for (const metric of before.measured[service]) {
+      if (!after.measured[service]?.includes(metric)) {
+        out.push(`${service} ${metric} (no data now)`);
+        continue;
+      }
+      const [mean, std] = before.stats.get(`${service}|${metric}`);
       if ((fmean(after.series[service][metric].slice(-RECENT_TICKS)) - mean) / std >= EVIDENCE_Z) out.push(`${service} ${metric}`);
     }
   }

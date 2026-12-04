@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_URL, TEMPLATE, cleanSettings, isIncident, windowEnd } from '../src/settings.js';
+import { DEMO_URL, TEMPLATE, authHeader, cleanSettings, isIncident, windowEnd } from '../src/settings.js';
 
 test("Sherlog's demo store needs no queries, and is said to be the demo", () => {
   assert.deepEqual(cleanSettings({ url: `${DEMO_URL}/`, auto: true }), { url: DEMO_URL, config: null, auto: true, demo: true });
@@ -38,4 +38,10 @@ test('the window read for an incident that started a while ago keeps 5 healthy m
 
 test("the starting template's error rate is 0, not missing, for a service that never answered a 5xx", () => {
   assert.match(TEMPLATE.queries.error_rate, /\bor\b.*\* 0/);
+});
+
+test('a store token is sent as a bearer token, and user:password (Grafana Cloud) as Basic auth', () => {
+  assert.deepEqual(authHeader(undefined), {});
+  assert.deepEqual(authHeader('abc.def'), { Authorization: 'Bearer abc.def' });
+  assert.deepEqual(authHeader('123456:glc_secret'), { Authorization: `Basic ${Buffer.from('123456:glc_secret').toString('base64')}` });
 });

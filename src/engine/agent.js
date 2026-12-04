@@ -5,10 +5,17 @@
 import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, MAX_TOOL_ROUNDS } from './tools.js';
 import { blastRadius, handoffReason, updateFlags, whyNot } from './checks.js';
 import { pyRepr } from './pynum.js';
+import { SherlogError } from '../sherlog.js';
 
 export const CHEAP = 'claude-haiku-5-5';
 export const STRONG = 'claude-opus-5-5';
 const MAX_TOKENS = 16000;
+const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504, 529]); // busy or briefly down: worth another try
+const RETRIES = 2;
+const BACKOFF_MS = 2000;
+
+/** Atlassian's Claude stayed busy or down through the retries: the run waits and tries again later. Never a verdict. */
+export class LlmUnavailable extends SherlogError {}
 
 const toolEvent = (c) => ({ type: 'tool', id: c.id, name: c.name, args: c.args, text: c.text, error: c.error });
 const textOf = (content) => (typeof content === 'string' ? content : (content || []).filter((p) => p?.type === 'text').map((p) => p.text).join(''));
@@ -84,7 +91,23 @@ function failureMessage(err) {
   return 'The investigation hit an unexpected error.';
 }
 
-/** One model's investigation; the last event emitted is always its verdict. */
+/** `chat`, retried with full jitter while Atlassian's Claude is busy or briefly down; still failing, LlmUnavailable. */
+export function patient(chat, sleep, random = Math.random) {
+  return async (request) => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await chat(request);
+      } catch (err) {
+        if (!TRANSIENT.has(err?.status)) throw err;
+        if (attempt >= RETRIES) throw new LlmUnavailable(failureMessage(err));
+        await sleep(Math.round(random() * BACKOFF_MS * 2 ** attempt));
+      }
+    }
+  };
+}
+
+/** One model's investigation; the last event emitted is its verdict. A run that cannot go on (Atlassian's Claude
+    unavailable or refusing, the run's deadline) throws instead: a failure is never posted as a verdict. */
 export async function investigate(inc, chat, model, emit) {
   if (inc.alarm === null) {
     emit({ type: 'error', message: 'No alarm fired, so there is nothing to investigate.' });
@@ -92,7 +115,10 @@ export async function investigate(inc, chat, model, emit) {
   }
   try {
     return await agentLoop(inc, chat, model, emit);
-  } catch (err) { // the last line of defence: the events always end with a verdict
+  } catch (err) {
+    if (err instanceof SherlogError) throw err;
+    if (typeof err?.status === 'number') throw new SherlogError(failureMessage(err));
+    // the last line of defence against a bug in the tools' data: the events end with a hand-over, not a crash
     console.error('sherlog investigation failed', model, err?.status ?? '', err?.message ?? err);
     const message = failureMessage(err);
     emit({ type: 'error', message });

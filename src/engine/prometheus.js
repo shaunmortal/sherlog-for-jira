@@ -2,7 +2,9 @@
 // (connect.fetch_document, promdoc.py): four query_range queries for the 10 minutes ending at the incident, each
 // series resampled onto the 120 ticks of 5 s (one missing reading is filled with a straight line, longer gaps are
 // refused rather than invented), into a sherlog-incident/1 document. `get` fetches one URL (Forge's fetch).
-import { FORMAT, METRICS, SERVICES, TICK_SECONDS, WINDOW_TICKS } from './incident.js';
+// A service is kept when the store has at least one of the four for it (a database has no HTTP latency); a metric
+// it lacks is left out, never invented.
+import { checkCalls, FORMAT, METRICS, SERVICES, TICK_SECONDS, WINDOW_TICKS } from './incident.js';
 import { fixed } from './pynum.js';
 
 const STEP_SECONDS = TICK_SECONDS;
@@ -10,6 +12,10 @@ const WINDOW_SECONDS = WINDOW_TICKS * TICK_SECONDS;
 const MAX_GAP_SECONDS = 2 * TICK_SECONDS; // between two samples
 const MAX_EDGE_SECONDS = TICK_SECONDS; // before the first sample or after the last
 const LIMITS = { latency_ms: [0.1, null], error_rate: [0.0, 1.0], cpu_pct: [0.0, 100.0], memory_mb: [1.0, null] };
+// A team's CPU is summed over its instances and cores, so it passes 100%, and its CPU and memory are not on the
+// simulator's scale. Under names of their own they get no cap and the noise floor of an upload's own metric (1% of
+// the level), not the simulator's fixed one. Sherlog's demo store serves the simulator, so it keeps its names.
+const STORE_NAMES = { latency_ms: 'latency_ms', error_rate: 'error_rate', cpu_pct: 'cpu', memory_mb: 'memory' };
 
 const when = (t) => `${new Date(t * 1000).toISOString().slice(11, 19)} UTC`;
 
@@ -35,8 +41,8 @@ function loadMatrix(answer, metric, label, rename, services) {
     if (out.has(`${service}|${metric}`)) throw new Error(`two series for ${service} ${metric}: aggregate them in the query, e.g. avg by (${label}) (...)`);
     const points = (result.values ?? []).map(([t, v]) => [Number(t), Number(v)]).filter(([, v]) => Number.isFinite(v))
       .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    if (!points.length) throw new Error(`${service} ${metric} has no finite samples`);
-    out.set(`${service}|${metric}`, points);
+    // only NaN (an idle service's latency is 0/0): the service does not report it, as if the series were absent
+    if (points.length) out.set(`${service}|${metric}`, points);
   }
   return out;
 }
@@ -71,6 +77,7 @@ function resample(points, ticks, where) {
 }
 
 function clamp(metric, value) {
+  if (!(metric in LIMITS)) return value;
   const [lo, hi] = LIMITS[metric];
   return hi === null ? Math.max(lo, value) : Math.min(hi, Math.max(lo, value));
 }
@@ -82,11 +89,25 @@ function graphFor(found) {
   return same ? null : Object.fromEntries([...found].sort().map((s) => [s, []]));
 }
 
+/** The call graph over the services found: one the store has nothing for is left out, and its callers call what it
+    called instead, so a chain through it still holds. */
+function keptGraph(calls, found) {
+  // each left-out service is walked once per caller: a second visit could only repeat callees already listed
+  const reach = (s, seen) => calls[s].flatMap((c) => {
+    if (found.has(c)) return [c];
+    if (seen.has(c)) return [];
+    seen.add(c);
+    return reach(c, seen);
+  });
+  return Object.fromEntries(Object.keys(calls).filter((s) => found.has(s)).map((s) => [s, [...new Set(reach(s, new Set([s])))].filter((c) => c !== s)]));
+}
+
 /** The sherlog-incident/1 document for the 10 minutes ending at `end` (unix seconds). `source`: {url, queries,
-    service_label, calls, rename}; `get(url)` resolves to the parsed answer. */
+    service_label, calls, rename, simulated}; `get(url)` resolves to the parsed answer. */
 export async function fetchDocument(source, end, get) {
   const label = source.service_label || 'service';
   const rename = source.rename ?? {};
+  if (source.calls) checkCalls(source.calls);
   const services = source.calls ? Object.keys(source.calls) : null;
   const start = end - WINDOW_SECONDS;
   const series = new Map();
@@ -95,16 +116,21 @@ export async function fetchDocument(source, end, get) {
     const answer = await get(queryUrl(source.url, source.queries[metric], start - STEP_SECONDS, end + STEP_SECONDS));
     for (const [key, points] of loadMatrix(answer, metric, label, rename, services)) series.set(key, points);
   }
-  const calls = source.calls ?? graphFor(new Set([...series.keys()].map((k) => k.split('|')[0])));
+  const found = new Set([...series.keys()].map((k) => k.split('|')[0]));
+  if (!found.size) throw new Error('no data: none of the queries returned a series for these 10 minutes');
+  const calls = source.calls ? keptGraph(source.calls, found) : graphFor(found);
   const names = calls ? Object.keys(calls) : SERVICES;
-  const missing = names.flatMap((s) => METRICS.filter((m) => !series.has(`${s}|${m}`)).map((m) => `${s} ${m}`));
-  if (missing.length) throw new Error(`no data for ${missing.length} series: ${missing.join(', ')}`);
+  const has = (s, m) => series.has(`${s}|${m}`);
+  const reported = METRICS.filter((m) => names.some((s) => has(s, m)));
+  const as = (m) => (source.simulated ? m : STORE_NAMES[m]);
+  const complete = source.simulated && names.every((s) => METRICS.every((m) => has(s, m)));
   const ticks = Array.from({ length: WINDOW_TICKS }, (_, k) => end - (WINDOW_TICKS - 1 - k) * TICK_SECONDS);
   return {
     format: FORMAT,
     tick_seconds: TICK_SECONDS,
     ...(calls === null ? {} : { calls }),
-    series: Object.fromEntries(names.map((s) => [s, Object.fromEntries(METRICS.map((m) => [m, resample(series.get(`${s}|${m}`), ticks, `${s} ${m}`).map((v) => clamp(m, v))]))])),
+    ...(complete ? {} : { metrics: reported.map(as) }),
+    series: Object.fromEntries(names.map((s) => [s, Object.fromEntries(reported.filter((m) => has(s, m)).map((m) => [as(m), resample(series.get(`${s}|${m}`), ticks, `${s} ${as(m)}`).map((v) => clamp(as(m), v))]))])),
     logs: [],
   };
 }

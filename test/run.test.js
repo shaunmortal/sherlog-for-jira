@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStore, runLocal, runStore, verifyStoreFix, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { checkStore, readStore, runLocal, runStore, verifyStoreFix, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -108,7 +109,7 @@ function answersFrom(doc, end) {
   const at = (k) => end - (119 - k) * 5;
   return async (url) => {
     const metric = new URL(url).searchParams.get('query').replace('sherlog_demo_', '');
-    return { status: 'success', data: { resultType: 'matrix', result: Object.entries(doc.series).map(([service, m]) => ({
+    return { status: 'success', data: { resultType: 'matrix', result: Object.entries(doc.series).filter(([, m]) => metric in m).map(([service, m]) => ({
       metric: { service }, values: [[at(-1), String(m[metric][0])], ...m[metric].map((v, k) => [at(k), String(v)]), [at(120), String(m[metric][119])]] })) } };
   };
 }
@@ -149,4 +150,61 @@ test("a fix is verified on the team's own store: cleared when the readings are b
   const broken = await verifyStoreFix(store, DEMO.end, now, (url) => (Number(new URL(url).searchParams.get('end')) > DEMO.end + 60 ? stillBroken(url) : recorded(DEMO)(url)));
   assert.equal(broken.cleared, false);
   assert.ok(broken.still_abnormal.length);
+});
+
+// --- a team's own store, as real ones are ---------------------------------------------------------------------
+
+const TEAM = parity.stores['team-store']; // catalog has nothing in the store; db and cache report no latency or errors
+const teamStore = { url: 'https://prom.example.com', config: { queries: TEAM.queries, calls: TEAM.calls } };
+const flat = (v) => Array(120).fill(v);
+// the database reports no HTTP latency or errors, the API's CPU is summed over its cores, and the database's 100 MB
+// of memory grows by 5 MB, under the simulator's fixed 6 MB floor (the engine of record's tests use the same store)
+const SMALL = { series: { api: { latency_ms: flat(20), error_rate: flat(0), cpu_pct: flat(250), memory_mb: flat(300) },
+  db: { cpu_pct: flat(40), memory_mb: [...Array(80).fill(100), ...Array(40).fill(105)] } } };
+const small = { url: 'https://prom.example.com', config: { queries: TEAM.queries, calls: { api: ['db'], db: [] } } };
+const END = DEMO.end;
+
+test("a team's store where some services lack some metrics is read and investigated", async () => {
+  const doc = await readStore(teamStore, TEAM.end, recorded(TEAM));
+  assert.deepEqual(doc, TEAM.doc);
+  assert.deepEqual(Object.keys(doc.series.db), ['cpu', 'memory']);
+  assert.deepEqual(doc.calls.frontend, ['db', 'recommend', 'cart', 'checkout']); // catalog had no data: its callers call db
+  const script = [[toolCall('get_metric', { service: 'db', metric: 'latency_ms' }), toolCall('get_metric', { service: 'email', metric: 'error_rate' })],
+    [toolCall('submit_ranking', { causes: [{ service: 'email', fault_type: 'errors', reason: 'r', confidence: 0.9, evidence: ['c2'] }], ticket_note: 'n', customer_update: 'u' })]];
+  const chat = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  const final = await runStore(teamStore, TEAM.end, chat, recorded(TEAM), null, async () => {}, clock());
+  assert.equal(final.verdict.answer, 'email');
+  assert.equal(final.trail[1].saw, 'db does not report latency_ms; it reports cpu, memory');
+  const checked = await checkStore(teamStore, TEAM.end, recorded(TEAM));
+  assert.equal(checked.alarm, true);
+  assert.ok(!checked.services.includes('catalog'));
+});
+
+test("a team's CPU past 100% is kept and its CPU and memory get no simulator floor; the demo store keeps both", async () => {
+  const team = readDoc(await readStore(small, END, answersFrom(SMALL, END)));
+  assert.deepEqual([...new Set(team.series.api.cpu)], [250]);
+  assert.deepEqual(team.stats.get('db|memory'), [100, 1]); // flat: 1% of its level, not the simulator's 6 MB
+  assert.notEqual(team.alarm, null);
+  assert.equal(zscoreRanking(team)[0], 'db');
+  const demoStore = { url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true };
+  const demo = readDoc(await readStore(demoStore, END, answersFrom(SMALL, END)));
+  assert.deepEqual([...new Set(demo.series.api.cpu_pct)], [100]);
+  assert.deepEqual(demo.stats.get('db|memory_mb'), [100, 6]);
+  assert.equal(demo.alarm, null);
+  assert.deepEqual(await readStore(demoStore, DEMO.end, recorded(DEMO)), DEMO.doc);
+});
+
+test('a store with no series at all is refused; a reading no longer reported keeps a fix from clearing', async () => {
+  await assert.rejects(readStore(small, END, answersFrom({ series: {} }, END)), /no data: none of the queries returned a series/);
+  const now = END + 1800;
+  const after = answersFrom({ series: { api: SMALL.series.api, db: { cpu_pct: flat(40) } } }, now);
+  const get = (url) => (Number(new URL(url).searchParams.get('end')) > END + 60 ? after(url) : answersFrom(SMALL, END)(url));
+  assert.deepEqual(await verifyStoreFix(small, END, now, get), { cleared: false, still_abnormal: ['db memory (no data now)'], method: 'monitoring' });
+});
+
+test('services left out of the call graph in a row, calling each other, are bridged with each callee once', async () => {
+  const loop = { web: ['edge'], edge: ['lb', 'api'], lb: ['edge', 'db', 'api'], api: ['db'], db: [] };
+  const store = { url: 'https://prom.example.com', config: { queries: TEAM.queries, calls: loop } };
+  const doc = await readStore(store, END, answersFrom({ series: { ...SMALL.series, web: SMALL.series.api } }, END));
+  assert.deepEqual(doc.calls, { web: ['db', 'api'], api: ['db'], db: [] });
 });

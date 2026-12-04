@@ -100,6 +100,7 @@ function topAnomalies(inc) {
 }
 
 function getMetric(inc, { service: s, metric: m }) {
+  if (!inc.measured[s].includes(m)) return [`${s} does not report ${m}; it reports ${inc.measured[s].join(', ')}`, []];
   const [mean, std] = inc.stats.get(`${s}|${m}`);
   const z = inc.windowZ(s, m);
   let state = 'not abnormal now';
@@ -148,7 +149,7 @@ function problemWith(inc, name, args) {
   if (name === 'top_anomalies') return null;
   if (!inc.services.includes(args.service)) return `unknown service ${pyRepr(args.service)}; known: ${inc.services.join(', ')}`;
   const known = inc.measured[args.service];
-  if (name === 'get_metric' && !known.includes(args.metric)) return `unknown metric ${pyRepr(args.metric)}; known: ${known.join(', ')}`;
+  if (name === 'get_metric' && !inc.metrics.includes(args.metric)) return `unknown metric ${pyRepr(args.metric)}; known: ${known.join(', ')}`;
   return null;
 }
 

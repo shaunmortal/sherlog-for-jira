@@ -3,7 +3,7 @@
 // An investigation of the team's own telemetry (a file, their monitoring, the sample) runs here, inside Atlassian, on
 // Atlassian-hosted Claude; a drill runs in Sherlog's own lab, which holds nothing of the team's.
 import { SherlogError } from './sherlog.js';
-import { investigateAuto } from './engine/agent.js';
+import { investigateAuto, patient } from './engine/agent.js';
 import { hasBaseline, stillAbnormal } from './engine/checks.js';
 import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
 import { fetchDocument } from './engine/prometheus.js';
@@ -129,9 +129,10 @@ function incidentOf(doc) {
   }
 }
 
-/** The store as the engine reads it: {url, demo, config: {queries, service_label, calls, rename}}. */
+/** The store as the engine reads it: {url, demo, config: {queries, service_label, calls, rename}}. The demo store
+    serves the simulator, so it is read as the simulator's telemetry. */
 function sourceOf(store) {
-  if (store.demo) return { url: store.url, queries: DEMO_QUERIES };
+  if (store.demo) return { url: store.url, queries: DEMO_QUERIES, simulated: true };
   const config = store.config || {};
   return { url: store.url, queries: config.queries || {}, service_label: config.service_label, calls: config.calls ?? null, rename: config.rename ?? {} };
 }
@@ -160,7 +161,8 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   let state = { kind, phase: 'investigating', ...extra };
   await save(state);
   const until = clock.now() + RUN_DEADLINE_MS;
-  const timed = (request) => (clock.now() > until ? Promise.reject(new SherlogError('The investigation took too long.')) : chat(request));
+  const ask = patient(chat, clock.sleep);
+  const timed = (request) => (clock.now() > until ? Promise.reject(new SherlogError('The investigation took too long.')) : ask(request));
   const events = await investigateAuto(inc, timed);
   const verdict = summarizeVerdict(events.find((e) => e.type === 'verdict'));
   state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events) };

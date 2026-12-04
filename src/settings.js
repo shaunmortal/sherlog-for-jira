@@ -53,3 +53,10 @@ export function isIncident(fields) {
   if (/incident/i.test(fields?.issuetype?.name || '')) return true;
   return (fields?.labels || []).some((label) => String(label).toLowerCase() === 'incident');
 }
+
+/** The store's Authorization header: `user:password` as Basic auth (Grafana Cloud: the instance ID and an access
+    policy token), anything else as a bearer token. */
+export function authHeader(token) {
+  if (!token) return {};
+  return token.includes(':') ? { Authorization: `Basic ${Buffer.from(token).toString('base64')}` } : { Authorization: `Bearer ${token}` };
+}

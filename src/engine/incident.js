@@ -134,7 +134,7 @@ function checkNames(names, pattern, what) {
   }
 }
 
-function checkCalls(calls) {
+export function checkCalls(calls) {
   if (!isObject(calls)) fail('calls must map each service to the list of services it calls');
   const services = Object.keys(calls);
   if (services.length < MIN_SERVICES || services.length > MAX_SERVICES) fail(`calls must name ${MIN_SERVICES} to ${MAX_SERVICES} services`);

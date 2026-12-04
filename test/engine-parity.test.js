@@ -22,6 +22,8 @@ function asks(inc) {
     ['get_metric', { service: 'nope', metric: inc.metrics[0] }],
     ['get_metric', { service: inc.services[0], metric: 'nope' }],
     ['get_logs', {}], ['read_secrets', { service: inc.services[0] }], ['get_logs', ['not', 'an', 'object']],
+    // one metric a service does not report
+    ...inc.services.flatMap((s) => inc.metrics.filter((m) => !inc.measured[s].includes(m)).map((m) => ['get_metric', { service: s, metric: m }])).slice(0, 1),
   ];
 }
 
@@ -67,7 +69,8 @@ for (const [name, f] of Object.entries(fixtures.incidents)) {
 for (const [name, store] of Object.entries(fixtures.stores)) {
   test(`${name}: a store read from Prometheus answers becomes the same document`, async () => {
     const get = async (url) => store.answers[new URL(url).searchParams.get('query')];
-    const doc = await fetchDocument({ url: 'https://demo.example/demo/prometheus', queries: store.queries }, store.end, get);
+    const source = { url: 'https://demo.example/demo/prometheus', queries: store.queries, calls: store.calls, simulated: store.simulated };
+    const doc = await fetchDocument(source, store.end, get);
     assert.deepEqual(doc, store.doc);
     readDoc(doc); // and it is accepted as an upload is
   });
