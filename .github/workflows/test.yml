@@ -6,12 +6,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+          cache: npm
       - run: npm ci  # the Forge packages, which the glue tests replace with fakes but Node must still find
-      - run: npm test
+      - name: tests, failing under the coverage floor of src/
+        run: npm run test:cov
+      - name: no high or critical advisories in what ships
+        run: npm audit --omit=dev --audit-level=high
       - name: every page bundles (the issue panel, the dashboard, the settings page)
         run: |
           for page in src/frontend/*.jsx; do
@@ -19,3 +23,12 @@ jobs:
           done
       - name: every function the manifest names is exported
         run: node test/manifest-handlers.mjs
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

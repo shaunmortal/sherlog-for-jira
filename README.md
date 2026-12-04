@@ -7,9 +7,9 @@ not the others.**
 
 An outage starts and an Incident is opened in Jira. Before anyone opens it, Sherlog reads the team's monitoring, and
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
-code checks each citation. Sherlog answers only when the answer passes those checks; otherwise it hands the incident
-to a person, with its first suspect. After the rollback, Sherlog reads the monitoring again and says whether the
-outage stopped.
+code checks each citation. Sherlog names a root cause only when the model is at least 80% sure of its first suspect
+and every tool call cited for it really showed it abnormal; otherwise it hands the incident to a person, with its
+first suspect. After the rollback, Sherlog reads the monitoring again and says whether the outage stopped.
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
@@ -22,21 +22,25 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 
 ## For judges: 5 minutes, no outage of your own needed
 
-1. Install from the link above on any Jira site. Add Confluence if you want step 6.
-2. Open any work item and find the **Sherlog** panel. Click **Try Sherlog on a demo (no outage of your own needed)**,
-   then **Investigate a sample outage (about a minute)**. It is a recorded outage of an online shop, investigated
-   inside Atlassian. The verdict appears in the panel and as an internal comment: the root cause and how sure, the
-   tool calls it cited, why not each other suspect, and drafts of a ticket note and a customer update.
-3. Pick a service and a fault and click **Break it for real**. Sherlog's lab breaks its own real eight-service system
+1. Install from the link above on any Jira site. Add Confluence if you want the review in step 2.
+2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as
+   you (labelled `sherlog-demo`) and investigates it by itself from its demo shop's monitoring: no admin setup, and
+   nothing of yours is touched. Open it: the verdict arrives in its **Sherlog** panel in about a minute. Then click
+   **Request a rollback of …**, **Verify the fix**, and **Write it in Confluence** for a post-incident review, linked
+   from the incident.
+3. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean), and
+   find the **Sherlog** panel. Click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a
+   sample outage (about a minute)**. It is a recorded outage of an online shop, investigated inside Atlassian. The
+   verdict appears in the panel and as an internal comment: the root cause and how sure, the tool calls it cited,
+   why not each other suspect, and drafts of a ticket note and a customer update.
+4. Pick a service and a fault and click **Break it for real**. Sherlog's lab breaks its own real eight-service system
    in a cloud sandbox. Sherlog investigates, then rolls its answer back on the running system to see whether the
    outage stops. This takes about two minutes. **Summon Moriarty** instead lets a second AI choose the fault and plant
    a decoy to fool Sherlog.
-4. Ask the **Sherlog** agent in Rovo (start a new chat and pick Sherlog): "What caused this incident?", "Why not
+5. Ask the **Sherlog** agent in Rovo (start a new chat and pick Sherlog): "What caused this incident?", "Why not
    cart?", "Investigate the sample outage".
-5. Open **Apps → Sherlog** for every run on the site, with totals that say what they are out of.
-6. On a finished verdict, pick a space and click **Write it in Confluence** for a post-incident review, linked from
-   the issue.
-7. The full loop (needs a Jira admin):
+6. Back in **Apps → Sherlog**, every run on the site is listed, with totals that say what they are out of.
+7. The same loop on any new incident (needs a Jira admin):
    1. Open **Apps → Sherlog settings** and click **Use the demo store**, then **Save**.
    2. Create a work item of type Incident, or label one `incident`. Sherlog investigates it by itself.
    3. Click **Request a rollback of …** to file a linked Change, then **Verify the fix**.
@@ -106,8 +110,21 @@ run.
   - Published numbers were computed on other inputs, so they are quoted and not paired.
   - On the bank's data, a random forest trained on its labelled faults does better (84% against 79.1%).
 
-The protocol, every per-case record and the scripts that recompute these numbers with no API key are in Sherlog's
-engine repository.
+**When Sherlog answers, and when it hands over.** Of the 38 hand-overs on the 252 outages, 37 came from the confidence
+rule and 1 from the citation check. The citation check is a guard against invented evidence, not what usually
+decides. What tells a cause from its victims is the blast-radius check (does the answer explain every abnormal
+service through the call graph?) and, in drills and fix checks, the rollback.
+
+**Check every number here, in this repository, with no API key:**
+- [`eval/records/`](eval/records) holds every case behind the table: the true cause, what each method named first,
+  and for Sherlog's runs on the 252 outages the verdict and every tool call (no telemetry).
+- `node eval/score.mjs` recomputes the table. CI fails if a figure in this README drifts from those records
+  ([`test/readme-figures.test.js`](test/readme-figures.test.js)), or if the "how sure" wording on verdicts does.
+- [`test/eval-replay.test.js`](test/eval-replay.test.js) replays recorded runs through this app's own JavaScript
+  engine: the same telemetry, tool calls and suspects must give the same alarm, answer or hand-over and blast radius.
+  CI replays 60 of the 252 (their telemetry is in [`eval/fixtures/`](eval/fixtures)); all 252 match locally.
+- Scoring follows each benchmark's own evaluator (RCAEval folds `user-db` into `user`, for example). The protocols,
+  data sources and the published baselines' runs are in Sherlog's engine repository.
 
 ## Where your data goes
 
@@ -164,6 +181,19 @@ Limits today:
 
 [CI](.github/workflows/test.yml) runs them on every push. It also bundles all three pages, and checks that every
 function the manifest names is exported.
+
+## Accessibility
+
+Sherlog is built from Atlassian UI Kit components. A static check in CI, [`test/a11y.test.js`](test/a11y.test.js),
+reads every page's source and fails if:
+- a `Select`, `Textfield`, `TextArea` or `Toggle` has no `Label` pointing at it;
+- an image has no alt text;
+- a lozenge has no words in it, so a status would be shown by colour alone (each check on a verdict reads, for
+  example, "✓ Citations checked by code");
+- a spinner, progress tracker or set of tabs has no accessible name.
+
+That is all we have checked. It reads the source as text, so it can miss a shape it does not know. We have not yet
+done a keyboard-only pass or a screen reader pass on a live site, and we claim no WCAG conformance.
 
 ## Develop
 
