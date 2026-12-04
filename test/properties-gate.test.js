@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
-import { MIN_REASON, checkResolve, cleanReason, gateDecision, needsFixCheck } from '../src/gate.js';
+import { MIN_REASON, checkResolve, cleanReason, gateDecision, needsFixCheck, signoffKey } from '../src/gate.js';
 import { RUNS_PER_DAY, RUNS_PER_HOUR, countRun } from '../src/limits.js';
 import { BANDS, SOURCE, bandOf, sureRecord, sureWords } from '../src/calibration.js';
 import { LOOK_BACK_SECONDS, ONSET_GUARD_TICKS, earliestAlert, onsetLine, onsetOf } from '../src/onset.js';
@@ -65,6 +65,13 @@ holds('with storage readable Jira gets the decision the panel shows, and the sig
   const decision = await checkResolve(async () => r, async () => { asked += 1; return s; });
   assert.deepEqual(decision, gateDecision(r, s));
   assert.equal(asked, waits(r) ? 1 : 0);
+});
+
+const issueKey = fc.tuple(fc.constantFrom('INC', 'OPS', 'A1'), fc.integer({ min: 1, max: 99999 })).map(([project, n]) => `${project}-${n}`);
+
+holds('each incident has its own sign-off record, kept apart from its run', [issueKey, issueKey], (a, b) => {
+  assert.equal(signoffKey(a), `signoff:${a}`);
+  assert.equal(signoffKey(a) === signoffKey(b), a === b);
 });
 
 const typed = fc.oneof(fc.string({ maxLength: 60 }), fc.integer({ min: 480, max: 530 }).map((n) => 'because '.repeat(80).slice(0, n)));
@@ -205,7 +212,7 @@ holds('an alert counts from exactly two hours before the creation to the creatio
   assert.equal(firing(seconds) === null, seconds > 0);
 });
 
-const storeSays = fc.oneof(fc.constant({ how: 'alerts' }), fc.jsonValue().map((answer) => ({ how: 'something else', answer })), fc.anything().map((thrown) => ({ how: 'throws', thrown })));
+const storeSays = fc.oneof(fc.constant({ how: 'alerts' }), fc.constant({ how: 'an error' }), fc.jsonValue().map((answer) => ({ how: 'something else', answer })), fc.anything().map((thrown) => ({ how: 'throws', thrown })));
 
 holds("a new incident's start is never after its creation nor over two hours before, whatever the store answers, and a store that cannot be read is said so", [created, alertSpecs, storeSays], async (at, specs, says) => {
   const alerts = specs.map(asAlert(at));
@@ -213,6 +220,7 @@ holds("a new incident's start is never after its creation nor over two hours bef
   const get = async (url) => {
     asked.push(url);
     if (says.how === 'throws') throw says.thrown;
+    if (says.how === 'an error') return { status: 'error', data: { alerts } }; // only a success is an answer
     return says.how === 'alerts' ? { status: 'success', data: { alerts } } : says.answer;
   };
   const onset = await onsetOf('https://prom.example.com', at, get);

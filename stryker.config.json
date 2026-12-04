@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none test/gate.test.js test/limits.test.js test/onset.test.js test/engine-parity.test.js test/agent.test.js test/readme-figures.test.js test/mutation-edges.test.js test/properties-gate.test.js && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none test/properties-verdict.test.js test/properties-checks.test.js test/properties-words.test.js"
+  },
+  "mutate": [
+    "src/gate.js",
+    "src/engine/checks.js",
+    "src/engine/tools.js:171-226",
+    "src/onset.js",
+    "src/limits.js",
+    "src/calibration.js"
+  ],
+  "coverageAnalysis": "off",
+  "ignorePatterns": [
+    "eval/fixtures",
+    "docs",
+    "skills",
+    ".github"
+  ],
+  "reporters": [
+    "clear-text",
+    "progress-append-only"
+  ],
+  "thresholds": {
+    "high": 99,
+    "low": 98,
+    "break": 98
+  },
+  "tempDirName": ".stryker-tmp"
+}

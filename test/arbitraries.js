@@ -5,9 +5,10 @@ import fc from 'fast-check';
 import { FORMAT, METRICS, TICK_SECONDS, WINDOW_TICKS, readDoc } from '../src/engine/incident.js';
 
 // Each run tries new cases, a hundred per property. The mutation run fixes the seed (FAST_CHECK_SEED), so its score
-// is the same every time; FAST_CHECK_RUNS asks for more cases per property, for a deeper look.
-const { FAST_CHECK_SEED: seed, FAST_CHECK_RUNS: runs } = process.env;
-fc.configureGlobal({ ...(seed ? { seed: Number(seed) } : {}), ...(runs ? { numRuns: Number(runs) } : {}) });
+// is the same every time; FAST_CHECK_RUNS asks for more cases per property, for a deeper look. Under a mutant
+// (Stryker sets __STRYKER_ACTIVE_MUTANT__) a failure is enough: nobody reads its smallest counterexample.
+const { FAST_CHECK_SEED: seed, FAST_CHECK_RUNS: runs, __STRYKER_ACTIVE_MUTANT__: mutant } = process.env;
+fc.configureGlobal({ ...(seed ? { seed: Number(seed) } : {}), ...(runs ? { numRuns: Number(runs) } : {}), ...(mutant ? { endOnFailure: true } : {}) });
 
 /** One property as one test: `check` holds for every case drawn from `arbs`. `quiet` names console methods the code
     under test is expected to use (a logged storage failure, say). */
