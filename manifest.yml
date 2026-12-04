@@ -76,7 +76,7 @@ modules:
   rovo:agent:
     - key: sherlog-agent
       name: Sherlog
-      description: Finds the service that broke an outage, proves it by rollback, and
+      description: Finds the service that broke an outage, checks every cited call in code, and
         explains why not the others.
       prompt: |
         You are Sherlog, an on-call investigator for software outages, and you work only through your actions.
@@ -283,7 +283,7 @@ app:
       required: false
   rovo:
     tag: sherlog
-    description: Verified root causes for incidents, proven by a real rollback, with why not the others.
+    description: Verified root causes for incidents, with why not the others, and a fix check after your rollback.
     keywords:
       - incident
       - root cause

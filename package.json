@@ -1,7 +1,7 @@
 {
   "name": "sherlog-for-jira",
   "version": "1.0.0",
-  "description": "Sherlog for Jira: verified root causes for incidents, proven by a real rollback (Atlassian Forge app)",
+  "description": "Sherlog for Jira: verified root causes for incidents, with every cited call checked in code and the fix checked after your rollback (Atlassian Forge app)",
   "license": "MIT",
   "private": true,
   "main": "index.js",
