@@ -1,17 +1,15 @@
-// The recorded runs behind the README's 92.5%, replayed through this app's own engine at no cost: 60 of the 252 real
-// outages every time (their telemetry is committed in eval/fixtures), all 252 when SHERLOG_RE2_DIR points at the
-// converted documents. Each must give the alarm, the answer or hand-over and the blast radius that were recorded.
+// The recorded runs behind the README's 92.5%, replayed through this app's own engine at no cost: every one of the
+// 252 real outages, one test each (their telemetry is committed in eval/fixtures). Each must give the alarm, the
+// answer or hand-over and the blast radius that were recorded.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import { replay } from '../eval/replay.mjs';
 import { load } from '../eval/score.mjs';
+import { re2Docs } from '../eval/re2-docs.mjs';
 
+const RECORDED_OUTAGES = 252;
 const records = load('re2-sherlog.jsonl');
-const fixture = JSON.parse(gunzipSync(readFileSync(new URL('../eval/fixtures/re2-docs-60.json.gz', import.meta.url))).toString());
-const full = process.env.SHERLOG_RE2_DIR;
-const docOf = (id) => fixture[id] ?? (full && existsSync(`${full}/${id}.json`) ? JSON.parse(readFileSync(`${full}/${id}.json`, 'utf8')) : null);
+const docs = re2Docs();
 
 /** The verifier became stricter after these runs: a get_dependencies call now vouches only for the service it was
     asked about. A suspect it alone supported was verified then and is not now; nothing else may differ. */
@@ -23,17 +21,20 @@ function stricterOnly(record, now, recorded) {
     })));
 }
 
-test('recorded real-outage runs replay through this engine to the same alarm, answer, hand-over and blast radius', async () => {
-  const cases = records.filter((r) => docOf(r.case_id));
-  assert.ok(cases.length >= 60, `only ${cases.length} documents found`);
-  for (const record of cases) {
-    const { now, recorded } = await replay(record, docOf(record.case_id));
-    const where = record.case_id;
-    assert.equal(now.alarm, recorded.alarm, `${where}: alarm`);
-    assert.equal(now.answer, recorded.answer, `${where}: answer`);
-    assert.equal(now.escalation, recorded.escalation, `${where}: hand-over`);
-    assert.deepEqual(now.blast, recorded.blast, `${where}: blast radius`);
-    assert.equal(now.calls, recorded.calls, `${where}: tool calls`);
-    assert.ok(stricterOnly(record, now, recorded), `${where}: verified ${now.verified} vs recorded ${recorded.verified}`);
-  }
+test('every recorded real outage has its telemetry committed, and nothing else is', () => {
+  assert.equal(records.length, RECORDED_OUTAGES);
+  assert.deepEqual(Object.keys(docs).sort(), records.map((r) => r.case_id).sort());
 });
+
+for (const record of records) {
+  const outcome = record.answer ? `answered ${record.answer}` : 'handed to a person';
+  test(`${record.case_id} (${outcome}): the recorded run replays to the same alarm, answer, hand-over and blast radius`, async () => {
+    const { now, recorded } = await replay(record, docs[record.case_id]);
+    assert.equal(now.alarm, recorded.alarm, 'alarm');
+    assert.equal(now.answer, recorded.answer, 'answer');
+    assert.equal(now.escalation, recorded.escalation, 'hand-over');
+    assert.deepEqual(now.blast, recorded.blast, 'blast radius');
+    assert.equal(now.calls, recorded.calls, 'tool calls');
+    assert.ok(stricterOnly(record, now, recorded), `verified ${now.verified} vs recorded ${recorded.verified}`);
+  });
+}
