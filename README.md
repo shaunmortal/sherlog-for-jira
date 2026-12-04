@@ -17,7 +17,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
 [The incident loop](#the-incident-loop) · [How accurate is it](#how-accurate-is-it) ·
-[Where your data goes](#where-your-data-goes) · [Modules](#modules) · [Connect your monitoring](#connect-your-monitoring) ·
+[Where your data goes](#where-your-data-goes) · [How it is built](#how-it-is-built) · [Modules](#modules) · [Connect your monitoring](#connect-your-monitoring) ·
 [Tests and CI](#tests-and-ci) · [Develop](#develop)
 
 ## For judges: 5 minutes, no outage of your own needed
@@ -141,6 +141,48 @@ service through the call graph?) and, in drills and fix checks, the rollback.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
+
+## How it is built
+
+```mermaid
+flowchart LR
+    subgraph Jira["Jira and Confluence"]
+        P[Issue panel<br/>and side-column glance]
+        R[Rovo agent<br/>6 actions, MCP]
+        T[Triggers<br/>new incident, attached file]
+        W[Workflow validator<br/>optional resolve gate]
+    end
+    subgraph Forge["Forge, inside Atlassian"]
+        Q[Queue + consumer<br/>up to 15 min, retried]
+        E[Engine<br/>read-only tools,<br/>plain-code checks]
+        L[Forge LLMs<br/>Claude Haiku, then Opus]
+        S[(App storage<br/>run summaries)]
+    end
+    M[(Your Prometheus-compatible store<br/>the one address your admin approved)]
+    X[Sherlog's lab<br/>demos only: drills, Moriarty, demo store]
+
+    P --> Q
+    R --> Q
+    T --> Q
+    Q --> E
+    E <--> L
+    E -- reads 10 minutes --> M
+    E --> S
+    S --> P
+    S --> R
+    S --> W
+    Q -- internal comment, Change, review --> Jira
+    Q -. demos only .-> X
+```
+
+| | Real | Simulated or recorded |
+|---|---|---|
+| **Your incidents** | Your store's metrics, read from Atlassian; Claude on Forge LLMs; the checks; the comment, the Change, the review; the fix check on your store after your rollback | Nothing |
+| **Create a demo incident** | The whole loop in your Jira: the investigation on Forge LLMs, the comment, the Change, the review | The shop behind the demo store is simulated (a different outage every hour), and its fix check replays that outage with the service rolled back |
+| **Sample outage** | The investigation on Forge LLMs | The telemetry is one recorded outage of the simulated shop |
+| **Break it for real, Moriarty** | Eight real processes in a cloud sandbox, a real fault, and a real rollback on the running system | They are Sherlog's own services, not yours |
+
+Sherlog never rolls anything back in your systems: it files the request, and checks the fix after your team's rollback.
 
 ## Modules
 
