@@ -77,7 +77,7 @@ function resample(points, ticks, where) {
 }
 
 function clamp(metric, value) {
-  if (!(metric in LIMITS)) return value;
+  if (!Object.hasOwn(LIMITS, metric)) return value;
   const [lo, hi] = LIMITS[metric];
   return hi === null ? Math.max(lo, value) : Math.min(hi, Math.max(lo, value));
 }

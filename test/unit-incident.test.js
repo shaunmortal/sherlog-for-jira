@@ -471,8 +471,7 @@ test('a callee listed twice is refused', () => {
   refuses(twoServices({ calls: { api: ['db', 'db'], db: [] } }), 'api lists db twice');
 });
 
-test('a callee named constructor that is not a service is refused like any unknown callee',
-  { todo: "checkCalls looks callees up with `in`, which also finds what every object inherits, so 'constructor' passes as a known service" }, () => {
+test('a callee named constructor that is not a service is refused like any unknown callee', () => {
     assert.throws(() => checkCalls({ api: ['constructor'], db: [] }),
       { message: 'api calls constructor, which is not one of the services in calls; add it, with the services it calls (or [])' });
   });
@@ -523,13 +522,11 @@ test('two services with the same RPC name are refused', () => {
   refuses(twoServices({ rpc: { api: 'Query', db: 'Query' } }), 'Query names both api and db; give each its own name');
 });
 
-test('an RPC named toString is accepted like any other name',
-  { todo: "readDoc checks an RPC name with `in`, which also finds what every object inherits, so toString is refused as already naming a service" }, () => {
+test('an RPC named toString is accepted like any other name', () => {
     assert.doesNotThrow(() => readDoc(twoServices({ rpc: { db: 'toString' } })));
   });
 
-test('an RPC for a service named constructor, which is not in calls, is refused',
-  { todo: "readDoc looks the service up with `in`, which also finds what every object inherits, so 'constructor' passes as a service in calls" }, () => {
+test('an RPC for a service named constructor, which is not in calls, is refused', () => {
     refuses(twoServices({ rpc: { constructor: 'Build' } }), 'constructor is not one of the services in calls');
   });
 
@@ -579,15 +576,13 @@ test('a metric listed twice is refused', () => {
   refuses(twoServices({ metrics: ['qps', 'lag', 'qps'] }), 'qps is listed twice');
 });
 
-test('a metric named constructor is read like any other metric',
-  { todo: "checkTicks looks a metric's limits up with `in`, which also finds what every object inherits, so a metric named constructor crashes with a TypeError instead of being read" }, () => {
+test('a metric named constructor is read like any other metric', () => {
     const inc = readDoc(twoServices({ metrics: ['constructor'], series: { api: { constructor: steady(100) }, db: { constructor: steady(100) } } }));
 
     assert.deepEqual(inc.stats.get('db|constructor'), [100, 1]);
   });
 
-test('a listed metric named constructor that no service reports is simply not measured',
-  { todo: "the Incident finds what a service reports with `in`, which also finds what every object inherits, so every service seems to report 'constructor' and the baseline crashes with a TypeError" }, () => {
+test('a listed metric named constructor that no service reports is simply not measured', () => {
     const inc = readDoc(twoServices({ metrics: ['qps', 'constructor'] }));
 
     assert.deepEqual(inc.measured, { api: ['qps'], db: ['qps'] });
@@ -719,8 +714,7 @@ test('logs given as an object are refused', () => {
   refuses(twoServices({ logs: { 0: line() } }), 'logs must be a list of at most 2000 lines');
 });
 
-test('logs given as null are refused, as the server refuses them',
-  { todo: 'readDoc reads a null logs as no logs (doc.logs ?? []); the engine of record refuses it: logs may be left out, but not null' }, () => {
+test('logs given as null are refused, as the server refuses them', () => {
     refuses(twoServices({ logs: null }), 'logs must be a list of at most 2000 lines');
   });
 

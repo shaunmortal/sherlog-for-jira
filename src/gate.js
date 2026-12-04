@@ -28,6 +28,10 @@ export function cleanReason(text) {
 export function gateDecision(run, signoff) {
   if (!needsFixCheck(run) || signedOff(run, signoff)) return PASS;
   const service = run.verdict.answer;
+  if (run.feedback?.right === false && !run.rollbackKey) { // the panel offers no rollback of an answer the team says is wrong
+    return { result: false, errorMessage: `Your team marked Sherlog's answer, ${service}, as wrong, so there is no fix of it to `
+      + 'check. In the Sherlog panel on this incident, choose Resolve without the fix check and say what fixed it.' };
+  }
   const found = run.fixCheck ? `Sherlog's fix check found the outage still going after the rollback of ${service}`
     : `Sherlog named ${service} as the root cause and has not seen a fix work yet`;
   const next = run.fixCheck ? 'click Check again' : run.rollbackKey ? 'click Verify the fix' : 'request the rollback, then Verify the fix';

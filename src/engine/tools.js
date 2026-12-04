@@ -144,7 +144,7 @@ const HANDLERS = { top_anomalies: topAnomalies, get_metric: getMetric, get_logs:
 const isDict = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function problemWith(inc, name, args) {
-  if (!(name in HANDLERS)) return `unknown tool ${pyRepr(name)}`;
+  if (!Object.hasOwn(HANDLERS, name)) return `unknown tool ${pyRepr(name)}`;
   if (!isDict(args)) return 'arguments must be an object';
   if (name === 'top_anomalies') return null;
   if (!inc.services.includes(args.service)) return `unknown service ${pyRepr(args.service)}; known: ${inc.services.join(', ')}`;
@@ -177,9 +177,9 @@ export function verifyCause(cause, calls) {
   const service = cause.service;
   const cited = asList(cause.evidence).map((c) => strip(pyStr(c), '[] '));
   if (!cited.length) return [false, 'no evidence cited'];
-  const supporting = cited.filter((c) => c in calls && calls[c].shows.includes(service));
+  const supporting = cited.filter((c) => Object.hasOwn(calls, c) && calls[c].shows.includes(service));
   if (supporting.length) return [true, `${supporting.join(', ')} show ${service} abnormal`];
-  const missing = cited.filter((c) => !(c in calls));
+  const missing = cited.filter((c) => !Object.hasOwn(calls, c));
   if (missing.length === cited.length) return [false, `cited call(s) ${missing.join(', ')} were never made`];
   return [false, `none of ${cited.join(', ')} shows ${service} abnormal`];
 }

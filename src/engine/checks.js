@@ -31,7 +31,7 @@ function windowTicks(inc) {
 /** Abnormal for most of the window the agent saw, not one spike, on the metrics the service reports. */
 function sustained(inc, service, metrics = null) {
   const ticks = windowTicks(inc);
-  const ms = metrics === null ? inc.measured[service] : metrics.filter((m) => m in inc.series[service]);
+  const ms = metrics === null ? inc.measured[service] : metrics.filter((m) => Object.hasOwn(inc.series[service], m));
   return ms.some((m) => ticks.filter((t) => inc.z(service, m, t) >= EVIDENCE_Z).length >= ALARM_SUSTAIN_TICKS);
 }
 
@@ -106,7 +106,7 @@ export function whyNot(inc, answer, causes) {
   let everyone = null;
   for (const cause of causes) {
     const s = cause.service;
-    if (s === answer || !inc.services.includes(s) || s in reasons) continue;
+    if (s === answer || !inc.services.includes(s) || Object.hasOwn(reasons, s)) continue;
     const moved = abnormalMetrics(inc, s);
     const path = pathTo(inc, s, answer);
     if (!cause.verified) {

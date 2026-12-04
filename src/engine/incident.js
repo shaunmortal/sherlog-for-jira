@@ -34,7 +34,7 @@ const callersOf = (calls) => Object.fromEntries(Object.keys(calls).map((s) => [s
 const SHOP_CALLERS = callersOf(CALLS);
 
 function stdFloor(metric, mean) {
-  return metric in STD_FLOOR ? STD_FLOOR[metric] : Math.max(GENERIC_FLOOR_SHARE * Math.abs(mean), GENERIC_FLOOR_MIN);
+  return Object.hasOwn(STD_FLOOR, metric) ? STD_FLOOR[metric] : Math.max(GENERIC_FLOOR_SHARE * Math.abs(mean), GENERIC_FLOOR_MIN);
 }
 
 export class Incident {
@@ -51,7 +51,7 @@ export class Incident {
     this.services = calls ? Object.keys(calls) : SERVICES;
     this.callees = calls ?? CALLS;
     this.callers = calls ? callersOf(calls) : SHOP_CALLERS;
-    this.measured = Object.fromEntries(this.services.map((s) => [s, metrics.filter((m) => m in series[s])]));
+    this.measured = Object.fromEntries(this.services.map((s) => [s, metrics.filter((m) => Object.hasOwn(series[s], m))]));
     this.baselineEnd = BASELINE_TICKS - onsetGuard;
     this.stats = new Map();
     for (const s of this.services) {
@@ -73,7 +73,7 @@ export class Incident {
 
   /** The first tick where any watched metric stayed ALARM_Z above normal for ALARM_SUSTAIN_TICKS ticks. */
   alarmOn(metrics) {
-    const watched = this.services.flatMap((s) => metrics.filter((m) => m in this.series[s]).map((m) => [s, m]));
+    const watched = this.services.flatMap((s) => metrics.filter((m) => Object.hasOwn(this.series[s], m)).map((m) => [s, m]));
     for (let t = BASELINE_TICKS; t < WINDOW_TICKS; t += 1) {
       const fired = watched.some(([s, m]) => {
         for (let k = t - ALARM_SUSTAIN_TICKS + 1; k <= t; k += 1) if (!(this.z(s, m, k) >= ALARM_Z)) return false;
@@ -146,7 +146,7 @@ export function checkCalls(calls) {
     if (!Array.isArray(callees)) fail(`calls.${s} must be a list of services`);
     checkNames(callees, SERVICE_NAME, 'service');
     if (callees.includes(s)) fail(`${s} calls itself`);
-    const unknown = callees.find((c) => !(c in calls));
+    const unknown = callees.find((c) => !Object.hasOwn(calls, c));
     if (unknown) fail(`${s} calls ${unknown}, which is not one of the services in calls; add it, with the services it calls (or [])`);
     const twice = callees.find((c, i) => callees.indexOf(c) !== i);
     if (twice) fail(`${s} lists ${twice} twice`);
@@ -157,7 +157,7 @@ function checkTicks(values, metric, where) {
   if (!Array.isArray(values) || values.length !== WINDOW_TICKS) fail(`${where} must hold exactly ${WINDOW_TICKS} readings`);
   const bad = values.findIndex((v) => typeof v !== 'number' || !Number.isFinite(v));
   if (bad >= 0) fail(`${where} tick ${bad} is not a finite number`);
-  if (!(metric in LIMITS)) return;
+  if (!Object.hasOwn(LIMITS, metric)) return;
   const [lo, hi] = LIMITS[metric];
   const out = values.findIndex((v) => v < lo || (hi !== null && v > hi));
   if (out >= 0) fail(`${where} tick ${out} is ${fmt(values[out])}, but ${metric} must be ${hi === null ? `at least ${lo}` : `between ${lo} and ${hi}`}`);
@@ -189,9 +189,9 @@ export function readDoc(doc, onsetGuard = 0) {
     if (!isObject(rpc)) fail('rpc must map services to their RPC names');
     const owners = {};
     for (const [s, name] of Object.entries(rpc)) {
-      if (!(s in calls)) fail(`${s} is not one of the services in calls`);
+      if (!Object.hasOwn(calls, s)) fail(`${s} is not one of the services in calls`);
       checkNames([name], RPC_NAME, 'RPC');
-      if (name in calls || name in owners) fail(`${name} names both ${owners[name] ?? name} and ${s}; give each its own name`);
+      if (Object.hasOwn(calls, name) || Object.hasOwn(owners, name)) fail(`${name} names both ${owners[name] ?? name} and ${s}; give each its own name`);
       owners[name] = s;
     }
   }
@@ -203,7 +203,7 @@ export function readDoc(doc, onsetGuard = 0) {
     if (twice) fail(`${twice} is listed twice`);
   }
   if (!isObject(doc.series)) fail('series must map each service to its readings');
-  const missing = services.find((s) => !(s in doc.series));
+  const missing = services.find((s) => !Object.hasOwn(doc.series, s));
   if (missing) fail(`series has no readings for ${missing}`);
   const stranger = Object.keys(doc.series).find((s) => !services.includes(s));
   if (stranger) fail(calls ? `${shown(stranger)} is not one of the services in calls` : `${shown(stranger)} is not one of the shop's services; send your own call graph in calls`);
@@ -214,14 +214,14 @@ export function readDoc(doc, onsetGuard = 0) {
     const unknown = Object.keys(own).find((m) => !allowed.includes(m));
     if (unknown) fail(`series.${s} has ${shown(unknown)}, which is not one of ${allowed.join(', ')}`);
     if (metrics === null) {
-      const lacking = METRICS.find((m) => !(m in own));
+      const lacking = METRICS.find((m) => !Object.hasOwn(own, m));
       if (lacking) fail(`series.${s} has no ${lacking}`);
     } else if (!Object.keys(own).length) {
       fail(`series.${s} reports none of the metrics in metrics; give it at least one`);
     }
     for (const [m, values] of Object.entries(own)) checkTicks(values, m, `series.${s}.${m}`);
   }
-  const logs = doc.logs ?? [];
+  const logs = doc.logs === undefined ? [] : doc.logs; // may be left out, but not null
   if (!Array.isArray(logs) || logs.length > MAX_LOG_LINES) fail(`logs must be a list of at most ${MAX_LOG_LINES} lines`);
   logs.forEach((e, i) => {
     if (!isObject(e) || Object.keys(e).some((k) => !['tick', 'service', 'level', 'text'].includes(k))) fail(`logs.${i} must have tick, service, level and text only`);

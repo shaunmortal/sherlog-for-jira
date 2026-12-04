@@ -264,8 +264,7 @@ test('a submission whose arguments are bare text counts as no suspects', async (
   assert.equal(verdict.escalation, 'no suspects submitted');
 });
 
-test('a suspect citing a call that was never made, even one named constructor, fails the check, not the investigation',
-  { todo: "the verifier (tools.js verifyCause) looks a cited id up with `in`, which also finds what every object inherits, so citing 'constructor' crashes it and the run ends as 'investigation failed'" }, async (t) => {
+test('a suspect citing a call that was never made, even one named constructor, fails the check, not the investigation', async (t) => {
     t.mock.method(console, 'error', () => {});
     const citesNothingReal = { ...ranking(), causes: [{ ...ranking().causes[0], evidence: ['constructor'] }] };
 
