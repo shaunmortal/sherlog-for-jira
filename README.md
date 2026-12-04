@@ -9,7 +9,8 @@ An outage starts and an Incident is opened in Jira. Before anyone opens it, Sher
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
 code checks each citation. Sherlog names a root cause only when the model is at least 80% sure of its first suspect
 and every tool call cited for it really showed it abnormal; otherwise it hands the incident to a person, with its
-first suspect. After the rollback, Sherlog reads the monitoring again and says whether the outage stopped.
+first suspect. It names the deploy to roll back when your store shows one. When the rollback request is marked done,
+Sherlog reads the monitoring again by itself and says whether the outage stopped.
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
@@ -43,7 +44,8 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 7. The same loop on any new incident (needs a Jira admin):
    1. Open **Apps → Sherlog settings** and click **Use the demo store**, then **Save**.
    2. Create a work item of type Incident, or label one `incident`. Sherlog investigates it by itself.
-   3. Click **Request a rollback of …** to file a linked Change, then **Verify the fix**.
+   3. Click **Request a rollback of …** to file a linked Change, then **Verify the fix** (or move the Change to Done:
+      Sherlog checks by itself within a few minutes).
 
 <table>
 <tr>
@@ -61,11 +63,11 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 | Step | What Sherlog does | Where you see it |
 |---|---|---|
 | 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`, from your store's earliest firing alert (or the creation time when none fires, and it says which). Or click **Investigate from monitoring** and say when it started | Issue panel |
-| 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
-| 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect. Drafts of a ticket note and a customer update | Panel, an internal comment (never shown to JSM customers), Rovo |
+| 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. A first look by plain rules, with no AI, shows at once: the top 3 suspects and each one's worst reading. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
+| 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which deploy to roll back, when your store has kube-state-metrics: the named service's new ReplicaSet from the 30 minutes before the outage began, or that there was none. Drafts of a ticket note and a customer update | Panel, an internal comment (never shown to JSM customers), Rovo |
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
-| 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. Sherlog changes nothing in your systems | A new linked work item |
-| 6. Fix check | **Verify the fix** reads the monitoring again. It compares the last minute with the incident's healthy baseline and says whether the outage stopped | Panel, incident and Change comments, dashboard |
+| 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It names the deploy: when it went out, how long before the outage, its ReplicaSet and namespace. Sherlog changes nothing in your systems | A new linked work item |
+| 6. Fix check | Runs by itself when the rollback request is moved to a done status (not declined or cancelled), or when someone clicks **Verify the fix**. It reads the monitoring again, compares the last minute with the incident's healthy baseline and says whether the outage stopped. On your own store the chart gains a second line: the same reading after the rollback | Panel, incident and Change comments, dashboard |
 | 7. Review | A post-incident review in the Confluence space you pick | A Confluence page linked from the issue |
 
 <table>
@@ -138,6 +140,10 @@ service through the call graph?) and, in drills and fix checks, the rollback.
 | Drills, Moriarty, the demo store | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
+  Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
+  each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
+  abnormal metric, its healthy level and a 24-point outline of the 10 minutes, plus the same after a fix check on
+  your own store.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
@@ -149,7 +155,7 @@ flowchart LR
     subgraph Jira["Jira and Confluence"]
         P[Issue panel<br/>and side-column glance]
         R[Rovo agent<br/>6 actions, MCP]
-        T[Triggers<br/>new incident, attached file]
+        T[Triggers<br/>new incident, attached file,<br/>rollback request done]
         W[Workflow validator<br/>optional resolve gate]
     end
     subgraph Forge["Forge, inside Atlassian"]
@@ -182,7 +188,8 @@ flowchart LR
 | **Sample outage** | The investigation on Forge LLMs | The telemetry is one recorded outage of the simulated shop |
 | **Break it for real, Moriarty** | Eight real processes in a cloud sandbox, a real fault, and a real rollback on the running system | They are Sherlog's own services, not yours |
 
-Sherlog never rolls anything back in your systems: it files the request, and checks the fix after your team's rollback.
+Sherlog never rolls anything back in your systems: it files the request, and checks the fix after your team's rollback,
+by itself when the request is marked done.
 
 ## Modules
 
@@ -193,7 +200,7 @@ Sherlog never rolls anything back in your systems: it files the request, and che
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered`, `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
 | `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off |
-| `trigger` × 2 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself |
+| `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
 | `rovo:agent` + 6 `action`s | The verdict, why not a service, a drill, the sample, the post-incident review, an investigation from monitoring |
@@ -211,14 +218,22 @@ Egress: Sherlog's lab, and the one monitoring address your admin approves.
 - **The store's address and token**, then **Test connection**.
 - **Queries.** The page starts from a template in common Prometheus names. Each query must return one series per
   service.
-- **Optionally, `calls`: which service calls which.** Without it, Sherlog still finds the service that went wrong, but
-  cannot tell a cause from a service it slowed down.
+- **Optionally, `calls`: which service calls which.** **Find who calls whom** fills it from your store's own
+  service-graph metrics (`traces_service_graph_request_total` from an OpenTelemetry or Tempo service graph, or Istio's
+  `istio_requests_total`) for you to read before saving. With none saved, Sherlog looks for them at every run and says
+  the graph was found, not given. Without a graph it still finds the service that went wrong, but cannot tell a cause
+  from a service it slowed down.
+- **Optionally, `deploy_label`.** Sherlog matches a service to a Kubernetes Deployment of the same name. If yours are
+  named otherwise, give the `kube_replicaset_labels` label that holds the service name, for example
+  `label_app_kubernetes_io_name`.
 
 Limits today:
 - Prometheus-compatible stores only.
 - The store must be reachable from the internet.
 - 2 to 80 services.
 - A gap longer than one reading is refused rather than invented.
+- The deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
+  config-only change and anything outside Kubernetes are not seen.
 
 ## Optional: keep incidents open until the fix is verified
 
