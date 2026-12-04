@@ -32,7 +32,7 @@ function explains(blast) {
 }
 
 /** How sure, in words, then what that has meant on real outages, and the model's own number. */
-const howSure = (top) => `${sureWords(top?.confidence)}: ${sureRecord(top?.confidence)} (the model said ${pct(top?.confidence)})`;
+const howSure = (top, kind) => `${sureWords(top?.confidence)}: ${sureRecord(top?.confidence, kind)} (the model said ${pct(top?.confidence)})`;
 
 /** One line on what Sherlog concluded. */
 export function headline(state) {
@@ -40,7 +40,7 @@ export function headline(state) {
   const top = v?.causes?.[0];
   if (!v) return 'No verdict.';
   if (v.answer) return `Root cause: ${v.answer} · ${sureWords(top?.confidence)} · citations checked by code${explains(v.blast)}`;
-  const first = top ? ` First suspect: ${top.service} (${howSure(top)}).` : '';
+  const first = top ? ` First suspect: ${top.service} (${howSure(top, state.kind)}).` : '';
   return `Handed to a person: ${v.escalation || 'no verified answer'}.${first}`;
 }
 
@@ -100,10 +100,10 @@ export function toAdf(state) {
   if (v.answer) {
     content.push(panel('success', para(strong('Root cause: '), code(v.answer),
       text(` · ${sureWords(top?.confidence)} · citations checked by code${explains(v.blast)}`))));
-    content.push(para(strong('How sure: '), text(`${howSure(top)}.`)));
+    content.push(para(strong('How sure: '), text(`${howSure(top, state.kind)}.`)));
   } else {
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${v.escalation || 'no verified answer'}.`)),
-      ...(top ? [para(text('First suspect: '), code(top.service), text(` (${howSure(top)}).`))] : [])));
+      ...(top ? [para(text('First suspect: '), code(top.service), text(` (${howSure(top, state.kind)}).`))] : [])));
   }
   const deployed = deployLine(state); // which deploy to roll back, when the store could say
   if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
@@ -204,7 +204,7 @@ export function toRollbackAdf(state, issue) {
   const top = v.causes?.[0];
   const content = [
     para(strong('Proposed change: '), text('roll back '), code(v.answer), text(' to its last good version.')),
-    para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}): ${howSure(top)}; `
+    para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}): ${howSure(top, state.kind)}; `
       + 'every cited tool call checked by plain code.')),
   ];
   const deployed = deployLine(state); // the deploy this request is about, or that the store saw none

@@ -18,7 +18,7 @@ const LOZENGE_MAX = 320; // UI Kit's default of 200 px cuts "✓ Explains all 3 
 const tabBody = xcss({ paddingBlockStart: 'space.150' });
 
 /** "Very likely: suspects this sure were right 165 times in 167 on 252 real outages." */
-const howSure = (confidence) => `${sentence(sureWords(confidence))}: ${sureRecord(confidence)}.`;
+const howSure = (confidence, kind) => `${sentence(sureWords(confidence))}: ${sureRecord(confidence, kind)}.`;
 
 /** The verdict at a glance: the answer or the hand-over, how sure in words, and the checks it passed. */
 export function VerdictHeader({ run, automatic }) {
@@ -28,9 +28,9 @@ export function VerdictHeader({ run, automatic }) {
     <Stack space="space.100">
       <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>
       <Heading as="h3">{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Heading>
-      {v.answer && <Text>{howSure(top?.confidence)}</Text>}
+      {v.answer && <Text>{howSure(top?.confidence, run.kind)}</Text>}
       {!v.answer && <Text>{sentence(`${v.escalation || 'no verified answer'}.`)}</Text>}
-      {!v.answer && top && <Text>{`First suspect: ${top.service}. ${howSure(top.confidence)}`}</Text>}
+      {!v.answer && top && <Text>{`First suspect: ${top.service}. ${howSure(top.confidence, run.kind)}`}</Text>}
       {deployLine(run) && <Text>{deployLine(run)}</Text>}
       <Inline space="space.075" shouldWrap>
         {checksOf(run).map((c) => (

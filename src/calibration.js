@@ -17,8 +17,10 @@ export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.m
 /** "very likely", "likely" or "unsure". */
 export const sureWords = (confidence) => bandOf(confidence).words;
 
-/** What that band has meant: "suspects this sure were right 165 times in 167 on 252 real outages". */
-export function sureRecord(confidence) {
+/** What that band has meant: "suspects this sure were right 165 times in 167 on 252 real outages". Those runs read
+    the services' logs too; a run from a team's monitoring reads metrics only, so its sentence says so. */
+export function sureRecord(confidence, kind) {
   const b = bandOf(confidence);
-  return `suspects this sure were right ${b.right} times in ${b.of} on ${SOURCE}`;
+  const said = `suspects this sure were right ${b.right} times in ${b.of} on ${SOURCE}`;
+  return kind === 'monitoring' ? `${said}, read with their logs (from your monitoring Sherlog reads metrics only)` : said;
 }
