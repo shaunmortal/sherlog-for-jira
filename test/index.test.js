@@ -463,3 +463,62 @@ test('the new-incident trigger leaves a demo incident alone, which starts its ow
   assert.equal(pushed.length, 1);
   assert.equal(pushed[0].body.issueKey, 'OPS-3');
 });
+
+// --- the optional resolve gate: Jira's workflow validator and the sign-off from the panel -------------------------
+
+const UNVERIFIED = { phase: 'done', kind: 'monitoring', requestId: 'R', updatedAt: 1, verdict: { answer: 'checkout', causes: [] } };
+const transition = (key) => ({ issue: { id: '10003', key }, transition: { from: { id: '1' }, to: { id: '3' } }, context: { cloudId: 'c1' }, user: { accountId: 'u1' } });
+
+test('the resolve gate reads app storage, never the issue property, and lets the transition through when it cannot', async (t) => {
+  store.set('run:INC-3', UNVERIFIED);
+  let askedJira = 0;
+  jira = async () => { askedJira += 1; return ok({ state: 'answered', proof: 'fix_verified' }); }; // an edited property
+  const refused = await index.fixGate(transition('INC-3'));
+  assert.equal(refused.result, false);
+  assert.match(refused.errorMessage, /named checkout/);
+  assert.equal(askedJira, 0);
+  store.set('run:INC-3', { ...UNVERIFIED, rollbackKey: 'INC-4', fixCheck: { cleared: true } });
+  assert.deepEqual(await index.fixGate(transition('INC-3')), { result: true });
+  assert.deepEqual(await index.fixGate(transition('INC-404')), { result: true }); // Sherlog has nothing to say
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(store, 'get', () => { throw new Error('storage unavailable'); });
+  assert.deepEqual(await index.fixGate(transition('INC-3')), { result: true });
+});
+
+test("a sign-off posts its reason as an internal comment in the person's name, and opens the gate for this run only", async () => {
+  store.set('run:INC-3', UNVERIFIED);
+  const comments = [];
+  jira = async (path, opts = {}, as) => {
+    if (String(path).endsWith('/comment') && opts.method === 'POST') {
+      comments.push({ as, body: JSON.parse(opts.body) });
+      return ok({ id: '7', author: { accountId: 'acc-123', displayName: 'Ada Lovelace' } }, 201);
+    }
+    return ok({});
+  };
+  assert.match((await call('signoff', { reason: 'too short' }, 'INC-3')).error, /at least 10 characters/);
+  assert.equal(comments.length, 0);
+  const { signoff } = await call('signoff', { reason: '  Rolled back by hand; the graphs are flat  ' }, 'INC-3');
+  assert.equal(signoff.by, 'Ada Lovelace');
+  assert.equal(signoff.reason, 'Rolled back by hand; the graphs are flat');
+  assert.equal(comments[0].as, 'user');
+  assert.equal(comments[0].body.properties[0].value.internal, true);
+  assert.match(JSON.stringify(comments[0].body.body), /Resolved without Sherlog's fix check \(Sherlog named checkout\): Rolled back by hand/);
+  assert.equal(JSON.stringify(store.get('signoff:INC-3')).includes('acc-123'), false); // no account ID kept
+  assert.deepEqual(await index.fixGate(transition('INC-3')), { result: true });
+  assert.equal((await call('signoff:get', {}, 'INC-3')).signoff.reason, 'Rolled back by hand; the graphs are flat');
+  store.set('run:INC-3', { ...UNVERIFIED, requestId: 'R2' }); // a new verdict needs its own sign-off
+  assert.equal((await index.fixGate(transition('INC-3'))).result, false);
+  assert.equal((await call('signoff:get', {}, 'INC-3')).signoff, null);
+});
+
+test('a sign-off is refused when nothing waits on the fix check, and not saved when Jira refuses the comment', async (t) => {
+  store.set('run:INC-6', { ...UNVERIFIED, kind: 'sample' });
+  assert.match((await call('signoff', { reason: 'Rolled back by hand' }, 'INC-6')).error, /nothing to sign off/);
+  store.set('run:INC-3', UNVERIFIED);
+  jira = async () => ok({}, 403);
+  assert.match((await call('signoff', { reason: 'Rolled back by hand' }, 'INC-3')).error, /refused the comment \(403\)/);
+  t.mock.method(console, 'error', () => {});
+  jira = async () => { throw new Error('network'); };
+  assert.match((await call('signoff', { reason: 'Rolled back by hand' }, 'INC-3')).error, /could not be saved/);
+  assert.equal(store.get('signoff:INC-3'), undefined);
+});

@@ -150,6 +150,7 @@ service through the call graph?) and, in drills and fix checks, the rollback.
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
 | `rovo:agent` + 6 `action`s | The verdict, why not a service, a drill, the sample, the post-incident review, an investigation from monitoring |
 | `rovo:mcp` | The same 6 tools for MCP clients through Atlassian's MCP server |
+| `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 
 Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`.
 Egress: Sherlog's lab, and the one monitoring address your admin approves.
@@ -170,6 +171,34 @@ Limits today:
 - The store must be reachable from the internet.
 - 2 to 80 services.
 - A gap longer than one reading is refused rather than invented.
+
+## Optional: keep incidents open until the fix is verified
+
+The **Sherlog fix check** validator stops an incident from being resolved while Sherlog's answer from monitoring
+waits on its fix check. It is off until a Jira admin adds it to a workflow:
+1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
+   project), then edit it.
+2. Select the transition that resolves an incident, for example the one to **Resolved** or **Done**.
+3. Add a rule, a validator, and pick **Sherlog fix check**.
+4. Save or publish the workflow.
+
+What a person then sees:
+- **Blocked.** Resolving an incident whose fix Sherlog has not verified shows Jira's error with the next step, for
+  example: "Sherlog named checkout as the root cause and has not seen a fix work yet. In the Sherlog panel on this
+  incident, request the rollback, then Verify the fix, or choose Resolve without the fix check and give a reason."
+- **Through.** Once **Verify the fix** finds the outage stopped, the transition goes through.
+- **Signed off.** **Resolve without the fix check** in the panel takes a reason. The reason is posted as an
+  internal comment in the person's name. The panel shows who signed off, when and why; Sherlog keeps the name shown
+  on that comment, never an account ID. It counts for this verdict only; a new investigation needs a new sign-off.
+
+It fails open. The transition always goes through for:
+- an issue Sherlog has not answered from monitoring;
+- a handover to a person;
+- a run still working, or one that failed;
+- a moment when Sherlog's storage cannot be read.
+
+It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
+change. It needs no new permission: Sherlog never edits your workflows, so an admin adds the rule by hand.
 
 ## Tests and CI
 

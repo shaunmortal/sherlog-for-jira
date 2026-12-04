@@ -1,0 +1,46 @@
+import React, { useEffect, useState } from 'react';
+import { Button, Heading, Label, SectionMessage, Stack, Text, TextArea } from '@forge/react';
+import { invoke } from '@forge/bridge';
+import { MIN_REASON, needsFixCheck } from '../gate.js';
+
+/** "Resolve without the fix check": where an admin keeps incidents open until Sherlog's fix check clears, a person
+    signs off with a reason instead. Shown only while Sherlog waits on that check. */
+export function SignOff({ run }) {
+  const waiting = needsFixCheck(run);
+  const [signoff, setSignoff] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState(''); // the field is uncontrolled, so fast typing is never dropped
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  useEffect(() => {
+    if (waiting) invoke('signoff:get').then((r) => setSignoff(r?.signoff ?? null)).catch(() => setSignoff(null));
+  }, [waiting, run.requestId]);
+  if (!waiting) return null;
+  if (signoff) {
+    return (
+      <SectionMessage appearance="information" title="Signed off without the fix check">
+        <Text>{`${signoff.by || 'Someone'}, ${new Date(signoff.at).toLocaleString()}: “${signoff.reason}”`}</Text>
+      </SectionMessage>
+    );
+  }
+  if (!open) return <Button appearance="subtle" onClick={() => setOpen(true)}>Resolve without the fix check</Button>;
+  const send = async () => {
+    setBusy(true);
+    setNote(null);
+    const r = await invoke('signoff', { reason }).catch(() => null);
+    setBusy(false);
+    if (r?.signoff) setSignoff(r.signoff);
+    else setNote(r?.error || 'The sign-off could not be saved. Try again in a minute.');
+  };
+  return (
+    <Stack space="space.100">
+      <Heading as="h4">Resolve without the fix check</Heading>
+      <Text>If your workflow keeps incidents open until Sherlog's fix check clears, your sign-off lets this one be resolved. Your reason is posted here as an internal comment, in your name.</Text>
+      <Label labelFor="sherlog-signoff-reason">Why resolve without it?</Label>
+      <TextArea id="sherlog-signoff-reason" defaultValue="" onChange={(e) => setReason(e.target.value)} />
+      <Text size="small">{`A sentence is enough: at least ${MIN_REASON} characters.`}</Text>
+      {note && <Text>{note}</Text>}
+      <Button appearance="warning" isDisabled={busy || reason.trim().length < MIN_REASON} onClick={send}>{busy ? 'Signing off…' : 'Sign off'}</Button>
+    </Stack>
+  );
+}

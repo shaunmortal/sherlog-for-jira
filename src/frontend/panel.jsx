@@ -8,6 +8,7 @@ import { toRow } from '../dashboard.js';
 import { windowEnd } from '../settings.js';
 import { CreateDemo } from './create-demo.jsx';
 import { NextStep } from './next-step.jsx';
+import { SignOff } from './signoff.jsx';
 import { VerdictHeader, VerdictTabs } from './verdict.jsx';
 
 const STARTED = [['Just now', 0], ['About 15 minutes ago', 15], ['About 30 minutes ago', 30], ['About an hour ago', 60],
@@ -101,6 +102,7 @@ function Result({ run, onChange }) {
     <Stack space="space.200">
       <VerdictHeader run={run} automatic={run.by === 'automation' ? automatic(run, 'Investigated') : null} />
       <NextStep run={run} onChange={onChange} />
+      <SignOff run={run} />
       <VerdictTabs run={run} />
       <Feedback run={run} onChange={onChange} />
       {(run.commented || run.commentError) && (
