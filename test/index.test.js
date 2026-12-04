@@ -649,3 +649,199 @@ test('a demo incident says its call graph was found and which deploy to roll bac
   assert.equal((await call('rollback', {}, 'OPS-2')).key, 'OPS-3');
   assert.ok(filed[0].includes(deployed));
 });
+
+// --- the loop closes itself: the rollback request Sherlog filed, moved to a done status ----------------------------
+
+const DONE_STATUS = { id: '10002', name: 'Done', statusCategory: { id: 3, key: 'done' } };
+const DOING_STATUS = { id: '10001', name: 'In Progress', statusCategory: { id: 4, key: 'indeterminate' } };
+const ROLLBACK_SUMMARY = 'Roll back checkout: root cause of INC-4 (Sherlog)';
+/** Jira's avi:jira:updated:issue for a work item moved to a status, as Atlassian's events reference gives it. */
+const movedTo = (key, to, { summary = ROLLBACK_SUMMARY, id = '10154' } = {}) => ({
+  eventType: 'avi:jira:updated:issue',
+  issue: { id: '10073', key, fields: { summary, status: to } },
+  changelog: { id, items: [{ field: 'status', fieldId: 'status', from: DOING_STATUS.id, fromString: DOING_STATUS.name, to: to.id, toString: to.name }] },
+  associatedStatuses: [DOING_STATUS, to],
+});
+const SITE = { installContext: 'ari:cloud:jira::site/c1' };
+const AWAITING = { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, requestId: 'R', rollbackKey: 'INC-5',
+  verdict: { answer: 'checkout', causes: [{ service: 'checkout', confidence: 0.9, verified: true }] } };
+
+/** Sherlog's replay answering `cleared`, and a Jira that records every comment and every verdict property written. */
+function loopFakes(cleared = true) {
+  const seen = { checks: 0, comments: [], properties: [], asked: [] };
+  sherlogFetch = async () => {
+    seen.checks += 1;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared, still_abnormal: cleared ? [] : ['checkout error_rate'], method: 'replay' }) };
+  };
+  jira = async (path, opts = {}, as) => {
+    const p = String(path);
+    seen.asked.push(p);
+    if (p.endsWith('/comment') && opts.method === 'POST') {
+      const body = JSON.parse(opts.body);
+      seen.comments.push({ on: p.split('/')[5], as, text: body.body.content[0].content[0].text, internal: body.properties[0].value.internal });
+    }
+    if (p.includes('/properties/sherlog.verdict')) seen.properties.push(JSON.parse(opts.body));
+    return ok({}, 201);
+  };
+  return seen;
+}
+
+test('when the rollback request is moved to a done status the fix is checked by itself: kept, said on both, indexed; once', async () => {
+  store.set('run:INC-4', AWAITING);
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  const seen = loopFakes();
+  assert.equal(await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE), undefined);
+  const { fixCheck } = store.get('run:INC-4');
+  assert.equal(fixCheck.cleared, true);
+  assert.equal(fixCheck.auto, 'INC-5');
+  assert.deepEqual(seen.comments.map((c) => [c.on, c.as, c.internal]), [['INC-4', 'app', true], ['INC-5', 'app', true]]);
+  assert.equal(seen.comments[0].text, 'Checked by itself when INC-5 was resolved. Demo store: the outage Sherlog investigated, '
+    + 'replayed with checkout rolled back, stopped. The fix is proven.');
+  assert.equal(seen.properties.at(-1).proof, 'fix_verified');
+  assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
+  assert.deepEqual(await index.fixGate(transition('INC-4')), { result: true }); // the incident can now be resolved
+  // the event is delivered again, and the request is touched again: nothing more is checked or said
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE);
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10199' }), SITE); // the fix is already verified
+  assert.equal(seen.checks, 1);
+  assert.equal(seen.comments.length, 2);
+});
+
+test('any other update, and any work item Sherlog did not file, is left alone', async (t) => {
+  store.set('run:INC-4', AWAITING);
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  const seen = loopFakes();
+  const reads = t.mock.method(store, 'get');
+  // not a status change, a move that is not to done, and no issue at all: not even storage is read
+  await index.onIssueUpdated({ ...movedTo('INC-5', DONE_STATUS), changelog: { id: '1', items: [{ field: 'summary', fieldId: 'summary' }] } }, SITE);
+  await index.onIssueUpdated(movedTo('INC-5', DOING_STATUS), SITE);
+  await index.onIssueUpdated({ changelog: movedTo('INC-5', DONE_STATUS).changelog }, SITE);
+  await index.onIssueUpdated(undefined, SITE);
+  assert.equal(reads.mock.callCount(), 0);
+  // some other work item is finished: one storage read, and nothing else
+  await index.onIssueUpdated(movedTo('WEB-12', DONE_STATUS, { summary: 'Upgrade the database' }), SITE);
+  assert.equal(reads.mock.callCount(), 1);
+  // a work item whose summary only looks like Sherlog's: the incident's run names INC-5, not this one
+  await index.onIssueUpdated(movedTo('WEB-13', DONE_STATUS), SITE);
+  // a new run has replaced the one the request was filed from
+  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', demo: true, end: 1800, requestId: 'R2', verdict: { answer: 'cart', causes: [] } });
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE);
+  assert.equal(seen.checks, 0);
+  assert.deepEqual(seen.asked, []);
+  assert.equal(store.get('run:INC-4').fixCheck, undefined);
+  assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4' });
+});
+
+test('a request filed before its record was kept is found through its summary; a check that does not clear says what to do', async () => {
+  store.set('run:INC-4', AWAITING); // an older run: no rollback:INC-5 record
+  const seen = loopFakes(false);
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE);
+  assert.equal(store.get('run:INC-4').fixCheck.cleared, false);
+  assert.equal(store.get('run:INC-4').fixCheck.auto, 'INC-5');
+  assert.match(seen.comments[1].text, /^Checked by itself when INC-5 was resolved\. .*The fix did not work\. Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident\.$/);
+  assert.equal(seen.properties.at(-1).proof, 'fix_failed');
+  assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
+  // reopened, rolled back properly and done again: a new move, so it is checked again
+  loopFakes(true);
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10160' }), SITE);
+  assert.equal(store.get('run:INC-4').fixCheck.cleared, true);
+  // the button's own check carries no such hint, and does not say it ran by itself
+  store.set('run:INC-4', AWAITING);
+  const again = loopFakes(false);
+  await call('verifyFix', {}, 'INC-4');
+  assert.ok(again.comments[0].text.endsWith('The fix did not work.'));
+  assert.ok(!again.comments[0].text.includes('by itself'));
+});
+
+test('filing a rollback request keeps the way back to its incident, and files it with a summary the fallback reads', async (t) => {
+  store.set('run:INC-4', { ...AWAITING, rollbackKey: undefined });
+  let summary;
+  const filing = async (path, opts = {}) => {
+    const p = String(path);
+    if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Errors', project: { key: 'INC' } } });
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      summary = JSON.parse(opts.body).fields.summary;
+      return ok({ key: 'INC-5' }, 201);
+    }
+    return ok({}, 201);
+  };
+  jira = filing;
+  assert.equal((await call('rollback', {}, 'INC-4')).key, 'INC-5');
+  assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4' });
+  // without the record, the summary it was filed with still leads back
+  store.delete('rollback:INC-5');
+  loopFakes();
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { summary }), SITE);
+  assert.equal(store.get('run:INC-4').fixCheck.auto, 'INC-5');
+  // storage refusing the record does not fail a request that was filed
+  store.set('run:INC-4', { ...AWAITING, rollbackKey: undefined });
+  jira = filing;
+  t.mock.method(console, 'error', () => {});
+  const keep = store.set.bind(store);
+  t.mock.method(store, 'set', (k, v) => { if (String(k).startsWith('rollback:')) throw new Error('storage unavailable'); return keep(k, v); });
+  assert.equal((await call('rollback', {}, 'INC-4')).key, 'INC-5');
+  assert.equal(store.get('run:INC-4').rollbackKey, 'INC-5');
+});
+
+test("an event that leaves the new status's category out has Jira asked once, as the app", async () => {
+  store.set('run:INC-4', AWAITING);
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  const bare = { ...movedTo('INC-5', DONE_STATUS), associatedStatuses: undefined, issue: { id: '1', key: 'INC-5', fields: { summary: ROLLBACK_SUMMARY } } };
+  const seen = loopFakes();
+  const record = jira;
+  let status = DOING_STATUS;
+  const asked = [];
+  jira = async (path, opts, as) => {
+    if (String(path).endsWith('/issue/INC-5?fields=status')) {
+      asked.push(as);
+      return ok({ fields: { status } });
+    }
+    return record(path, opts, as);
+  };
+  await index.onIssueUpdated(bare, SITE); // Jira says it is not done
+  assert.equal(seen.checks, 0);
+  status = DONE_STATUS;
+  await index.onIssueUpdated(bare, SITE);
+  assert.deepEqual(asked, ['app', 'app']);
+  assert.equal(seen.checks, 1);
+  assert.equal(store.get('run:INC-4').fixCheck.auto, 'INC-5');
+});
+
+test('a check that could not run by itself is said on the incident, once, with the way to check it; nothing is thrown', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  store.set('run:INC-4', AWAITING);
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  const seen = loopFakes();
+  sherlogFetch = async () => { throw new Error('network'); }; // Sherlog's server cannot be reached
+  assert.equal(await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE), undefined);
+  assert.equal(store.get('run:INC-4').fixCheck, undefined);
+  assert.deepEqual(seen.comments.map((c) => [c.on, c.as, c.internal]), [['INC-4', 'app', true]]);
+  assert.equal(seen.comments[0].text, 'Sherlog tried to check the fix by itself when INC-5 was resolved, and could not: '
+    + 'The fix could not be checked. Click Verify the fix in the Sherlog panel on this incident to check it.');
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE); // the same event again: not said twice
+  assert.equal(seen.comments.length, 1);
+  // a run that cannot be checked says why, in the words the button would use
+  store.set('run:INC-4', { ...AWAITING, end: undefined });
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10155' }), SITE);
+  assert.match(seen.comments[1].text, /could not: This run is older than the fix check\. Investigate from monitoring again, then check the fix\. Click Verify the fix/);
+  assert.equal(logged.mock.callCount(), 1); // the unreachable server; a check refused with a reason is no error
+});
+
+test('the automatic fix check never throws, whatever fails: Jira, its own comment, or storage', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'log', () => {});
+  store.set('run:INC-4', { ...AWAITING, end: undefined });
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  jira = async () => ok({}, 403);
+  // the event's status category missing, and Jira refusing to say
+  const bare = { ...movedTo('INC-5', DONE_STATUS), associatedStatuses: undefined, issue: { key: 'INC-5', fields: { summary: ROLLBACK_SUMMARY } } };
+  assert.equal(await index.onIssueUpdated(bare, SITE), undefined);
+  assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4' }); // not marked as checked: it never got that far
+  // the check cannot run, and Jira refuses the comment that would say so
+  assert.equal(await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10156' }), SITE), undefined);
+  t.mock.method(store, 'get', () => { throw new Error('storage unavailable'); });
+  assert.equal(await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10157' }), SITE), undefined);
+  assert.equal(logged.mock.callCount(), 3);
+});

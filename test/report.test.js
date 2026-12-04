@@ -106,3 +106,13 @@ test('how sure is said in words, with what that level has meant on real outages,
   assert.match(headline(all), /explains all 2 abnormal services$/);
   assert.ok(texts(toAdf(DONE)).join('').includes('How sure: '));
 });
+
+test('a fix check that ran by itself says so first, naming the request whose resolution started it', () => {
+  const found = { cleared: true, service: 'checkout', method: 'monitoring' };
+  assert.equal(fixLine({ ...found, auto: 'INC-7' }),
+    'Checked by itself when INC-7 was resolved. After the team rolled back checkout, every reading is back to its healthy baseline: the fix worked.');
+  assert.ok(!fixLine(found).includes('by itself')); // the button's own check reads as before
+  assert.match(fixLine({ cleared: false, service: 'db', method: 'replay', auto: 'OPS-2' }), /^Checked by itself when OPS-2 was resolved\. Demo store:/);
+  const run = { kind: 'monitoring', phase: 'done', verdict: { answer: 'checkout', causes: [] }, fixCheck: { ...found, auto: 'INC-7' } };
+  assert.ok(toText(run).includes('Checked by itself when INC-7 was resolved.')); // Rovo hears it too
+});

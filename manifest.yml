@@ -69,6 +69,13 @@ modules:
         - avi:jira:created:issue
       filter:
         ignoreSelf: true
+    # the rollback request Sherlog filed, moved to a done status: the fix is checked by itself (read:jira-work, as above)
+    - key: sherlog-rollback-done
+      function: on-issue-updated
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
   consumer:
     - key: sherlog-runs-consumer
       queue: sherlog-runs
@@ -264,6 +271,8 @@ modules:
       handler: index.monitoringAction
     - key: on-issue
       handler: index.onIssueCreated
+    - key: on-issue-updated
+      handler: index.onIssueUpdated
     - key: fix-gate
       handler: index.fixGate
 resources:

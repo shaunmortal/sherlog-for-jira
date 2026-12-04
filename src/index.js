@@ -18,7 +18,7 @@ import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
 import { propertyOf, slim } from './dashboard.js';
-import { canRequestRollback, pickWorkType } from './rollback.js';
+import { canRequestRollback, incidentInSummary, isDoneStatus, moveId, movedToDone, pickWorkType, rollbackRecordKey } from './rollback.js';
 import { DEMO_URL, authHeader, cleanSettings, windowEnd } from './settings.js';
 import { DEMO_SUMMARY, demoFields, demoWorkType, isDemoRun, isProjectKey, isRealIncident } from './demo.js';
 import { MIN_REASON, checkResolve, cleanReason, needsFixCheck, signedOff, signoffKey } from './gate.js';
@@ -458,12 +458,16 @@ async function requestRollback(issueKey) {
   });
   if (!linked.ok) console.error('sherlog rollback link failed', linked.status);
   await kvs.set(runKey(issueKey), { ...run, rollbackKey: key });
+  // the way back from the request to its incident, for the fix check that runs by itself when the request is done;
+  // a request without it is still found through its summary (onIssueUpdated), so failing to keep it fails nothing
+  await kvs.set(rollbackRecordKey(key), { issueKey }).catch((err) => console.error('sherlog rollback record not kept', key, err));
   return { key, type: type.name };
 }
 
 /** After the team's rollback: ask Sherlog whether the outage stopped, keep the answer, and say so on the incident and
-    on the rollback request. Only for an incident investigated from monitoring, the store being what is read again. */
-async function verifyFix(issueKey, cloudId) {
+    on the rollback request. Only for an incident investigated from monitoring, the store being what is read again.
+    `auto` is the rollback request whose move to a done status ran the check by itself (onIssueUpdated). */
+async function verifyFix(issueKey, cloudId, auto = null) {
   const run = await readRun(issueKey);
   if (!run?.rollbackKey) return { error: 'Request the rollback first, then check the fix once it is done.' };
   if (run.kind !== 'monitoring') return { error: 'The fix can be checked for an incident investigated from monitoring.' };
@@ -478,17 +482,68 @@ async function verifyFix(issueKey, cloudId) {
   const found = store.demo ? await sherlog(cloudId).verifyFix({ url: store.url }, end, run.verdict.answer)
     : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard);
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
-    stillAbnormal: (found.still_abnormal || []).slice(0, 8) };
+    stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
   await kvs.set(runKey(issueKey), { ...now, fixCheck });
   await indexVerdict(issueKey, { ...now, fixCheck });
-  const body = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: fixLine(fixCheck) }] }] };
+  const body = oneLine(`${fixLine(fixCheck)}${auto && !fixCheck.cleared ? SETTLING : ''}`);
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
   }
   return { fixCheck };
+}
+
+/** One paragraph of plain text, as a comment's body. */
+const oneLine = (text) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+// a check that ran by itself may have run before the readings settled: say what to do, rather than alarm
+const SETTLING = ' Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident.';
+
+/** Whether a work item is in a done status now, asked as the app. */
+async function inDoneStatus(issueKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=status`, { headers: json });
+  if (!res.ok) throw new Error(`Jira answered ${res.status} for ${issueKey}.`);
+  return isDoneStatus((await res.json()).fields?.status);
+}
+
+/** Automatic: when the rollback request Sherlog filed is moved to a done status, the fix is checked as "Verify the
+    fix" does, with nobody asking: the result is kept on the incident's run, said on the incident and on the request,
+    and indexed for JQL. Any other update is left alone without reading anything, and a work item Sherlog did not
+    file after one storage read (two when its summary looks like a request's); the same move delivered again is
+    skipped; nothing is thrown. A check that could not run is said on the incident, so nobody waits on it. */
+export async function onIssueUpdated(event, context) {
+  const changeKey = event?.issue?.key;
+  try {
+    const done = changeKey ? movedToDone(event) : false;
+    if (done === false) return; // not a status change, or not to a done status: the usual update
+    const record = await kvs.get(rollbackRecordKey(changeKey));
+    const move = moveId(event);
+    if (record?.checked === move) return; // the same move, delivered again
+    // a request filed before the record was kept is found through the summary Sherlog gave it
+    const issueKey = record?.issueKey ?? incidentInSummary(event.issue.fields?.summary);
+    if (!issueKey) return;
+    const run = await readRun(issueKey);
+    // the incident's own run must name this request, and a fix already seen to work needs no second check
+    if (run?.rollbackKey !== changeKey || run.fixCheck?.cleared) return;
+    // the event left the new status's category out: ask Jira once
+    if (done === null && !(await inDoneStatus(changeKey))) return;
+    // ponytail: read-then-write, so two deliveries in the same instant can both check; a transaction if that shows
+    await kvs.set(rollbackRecordKey(changeKey), { issueKey, checked: move });
+    const found = await verifyFix(issueKey, cloudIdOf(context), changeKey).catch((err) => {
+      console.error('sherlog automatic fix check failed', issueKey, changeKey, err instanceof SherlogError ? err.message : err);
+      return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked.' };
+    });
+    console.log('sherlog automatic fix check', issueKey, changeKey, found.error || (found.fixCheck.cleared ? 'cleared' : 'not cleared'));
+    // the move is marked as checked above, so this is said once, however often the event comes
+    if (found.error) {
+      await postInternal(issueKey, oneLine(`Sherlog tried to check the fix by itself when ${changeKey} was resolved, and could not: `
+        + `${found.error} Click Verify the fix in the Sherlog panel on this incident to check it.`));
+    }
+  } catch (err) {
+    console.error('sherlog automatic fix check failed', changeKey, err instanceof SherlogError ? err.message : err);
+  }
 }
 
 resolver.define('verifyFix', async ({ context }) => {

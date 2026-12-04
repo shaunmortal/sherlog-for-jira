@@ -48,6 +48,7 @@ function VerifyFix({ run, onChange }) {
   return (
     <Stack space="space.100">
       <Text>{run.demo ? 'Sherlog replays the demo outage with the service rolled back and checks whether the outage stops.' : 'When the rollback is done, Sherlog reads your monitoring again and checks whether the outage stopped.'}</Text>
+      <Text size="small">{`Sherlog also checks by itself when ${run.rollbackKey} is moved to a done status. That can take a few minutes; open this incident again to see it.`}</Text>
       {note && <Text>{note}</Text>}
       <Button appearance="primary" isDisabled={busy} onClick={verify}>{busy ? 'Checking…' : run.fixCheck ? 'Check again' : 'Verify the fix'}</Button>
     </Stack>

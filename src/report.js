@@ -51,9 +51,12 @@ function rollbackLine(rb) {
     : `Rolled back ${rb.service} on the running system: the outage kept going${rb.stillAlarming.length ? ` (${rb.stillAlarming.join(', ')})` : ''}.`;
 }
 
-/** What checking the fix found: after the team's rollback, did the outage stop? */
-export function fixLine(fix) {
-  if (!fix) return null;
+/** What checking the fix found, and first whether the check ran by itself: `fix.auto` is the rollback request whose
+    move to a done status started it, with nobody pressing "Verify the fix". */
+export const fixLine = (fix) => (fix ? `${fix.auto ? `Checked by itself when ${fix.auto} was resolved. ` : ''}${fixFound(fix)}` : null);
+
+/** After the team's rollback, did the outage stop? */
+function fixFound(fix) {
   if (fix.method === 'replay') {
     return fix.cleared
       ? `Demo store: the outage Sherlog investigated, replayed with ${fix.service} rolled back, stopped. The fix is proven.`
@@ -216,5 +219,9 @@ export function toRollbackAdf(state, issue) {
   }
   content.push(panel('warning', para(text('Sherlog changed nothing. Confirm with the team that owns '), code(v.answer),
     text(', then approve or decline this request through your change process.'))));
+  // only a run from monitoring has a store to read again (src/index.js, onIssueUpdated)
+  if (state.kind === 'monitoring') {
+    content.push(para(text(`When this request is moved to a done status, Sherlog checks by itself whether the outage stopped, and says so here and on ${issue.key}.`)));
+  }
   return { type: 'doc', version: 1, content };
 }
