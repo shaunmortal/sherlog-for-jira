@@ -71,6 +71,24 @@ function App() {
       text: r.alarm ? `An alarm is firing now. Most abnormal: ${r.abnormal.join(', ')}.` : 'No alarm in the last 10 minutes: all quiet.',
     });
   };
+  /** Fill "calls" from the store's own service-graph metrics, for the admin to read before saving. */
+  const findCalls = async () => {
+    setBusy(true);
+    if (!(await allowed())) return setBusy(false);
+    const r = await invoke('settings:graph', payload());
+    setBusy(false);
+    if (!r?.config) {
+      setNote({ appearance: r?.why ? 'warning' : 'error', title: 'No call graph found', text: r?.why || r?.error || 'No answer from the store.' });
+      return;
+    }
+    setConfig(PRETTY(r.config));
+    setFormKey((k) => k + 1);
+    setNote({
+      appearance: 'success',
+      title: `Found ${r.edges} ${r.edges === 1 ? 'call' : 'calls'} between ${r.services} services`,
+      text: `From ${r.metric} in your store, over the last hour. They are in the Queries field now, under "calls": read them, then Save.`,
+    });
+  };
   const save = async () => {
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
@@ -118,6 +136,16 @@ function App() {
               PromQL for latency_ms, error_rate, cpu_pct and memory_mb, each returning one series per service labelled
               by service_label. "calls" is optional: without it Sherlog still finds the service that went wrong, but
               cannot tell a cause from a service it slowed down. Add it (each service and the services it calls) for that.
+            </Text>
+            <Inline>
+              <Button isDisabled={busy} onClick={findCalls}>Find who calls whom</Button>
+            </Inline>
+            <Text size="small">
+              Fills "calls" from your store's own service-graph metrics (an OpenTelemetry or Tempo service graph, or
+              Istio), for you to read before saving. With no "calls" saved, Sherlog looks for them at every run.
+              After a verdict it also asks your store whether that service was deployed just before the outage
+              (kube-state-metrics, a Deployment of the same name). If yours are named otherwise, set "deploy_label"
+              to the kube_replicaset_labels label that holds the service name.
             </Text>
           </Stack>
         </>

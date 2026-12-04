@@ -8,6 +8,8 @@ import { hasBaseline, stillAbnormal } from './engine/checks.js';
 import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
 import { fetchDocument } from './engine/prometheus.js';
 import { EVIDENCE_Z } from './engine/tools.js';
+import { findGraph, foundSummary, withGraph } from './callgraph.js';
+import { beganAt, deployOf } from './deploys.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
@@ -157,6 +159,32 @@ export async function checkStore(store, now, get) {
   return { services: inc.services, alarm: inc.alarm !== null, abnormal };
 }
 
+/** For the settings page's "Find who calls whom": the call graph the store's own service-graph metrics hold over
+    the services its queries return now (src/callgraph.js), whatever `calls` the page already has. */
+export async function storeGraph(store, now, get) {
+  const doc = await readStore({ ...store, config: { ...store.config, calls: null } }, now, get);
+  const services = Object.keys(doc.series);
+  return { services, found: await findGraph(store.url, services, now, get, store.config?.rename) };
+}
+
+/** At run time, with no `calls` in settings: that graph for the services just read, or null. Best effort. */
+async function foundGraph(store, doc, end, get) {
+  try {
+    const found = await findGraph(store.url, Object.keys(doc.series), end, get, store.config?.rename);
+    return found?.calls ? found : null;
+  } catch (err) {
+    console.log('sherlog call graph not found, so the run goes on without one', err?.message ?? err);
+    return null;
+  }
+}
+
+/** After the verdict: whether the service it names (the answer, else the first suspect) was deployed shortly before
+    the outage began, from the same store (src/deploys.js). Null when the store cannot say; never fails the run. */
+function deployFor(store, verdict, inc, end, get) {
+  const service = verdict?.answer ?? verdict?.causes?.[0]?.service;
+  return service ? deployOf(store.url, service, beganAt(inc.alarm, end), end, get, store.config?.deploy_label) : null;
+}
+
 /** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. Before each of Claude's rounds the
     trail so far is saved, at most every PROGRESS_MS and at once when a stronger model takes over, so a long run never
     looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine. */
@@ -195,12 +223,19 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
 /** From the team's monitoring (or Sherlog's demo store, whose truth is then known): read, then investigate. With
     `findOnset` (a new incident nobody gave a time to), `end` is when it was created, and the 10 minutes read start 5
     before the store's own earliest firing alert (ending at the creation time at the latest), else end at the creation
-    time with the onset guard (src/onset.js). */
+    time with the onset guard (src/onset.js). With no `calls` in settings, the store's own service-graph metrics are
+    asked for the call graph first, and the run says it was found, not given (src/callgraph.js). After the verdict the
+    store is asked whether the service it names was deployed shortly before the outage (src/deploys.js). */
 export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false) {
   const onset = findOnset && !store.demo ? await onsetOf(store.url, end, get) : null; // the demo store has no alerts
   const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
-  const doc = await readStore(store, readEnd, get);
-  let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}) });
+  const read = await readStore(store, readEnd, get);
+  const found = store.config?.calls ? null : await foundGraph(store, read, readEnd, get);
+  const doc = found ? withGraph(read, found.calls) : read;
+  let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
+    ...(found ? { graph: foundSummary(found) } : {}) });
+  const deploy = await deployFor(store, state.verdict, incidentOf(doc, onset?.guard), readEnd, get);
+  if (deploy) state = { ...state, deploy };
   if (store.demo) {
     const truth = await truthOf(end);
     state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: state.verdict?.causes?.[0]?.service === truth.root } };

@@ -565,3 +565,87 @@ test('a sign-off is refused when nothing waits on the fix check, and not saved w
   assert.match((await call('signoff', { reason: 'Rolled back by hand' }, 'INC-3')).error, /could not be saved/);
   assert.equal(store.get('signoff:INC-3'), undefined);
 });
+
+// --- the call graph found by itself, and which deploy to roll back (src/callgraph.js, src/deploys.js) ------------
+
+test('"Find who calls whom" is for an admin: the approved store is read with its token, and calls come back to read, unsaved', async () => {
+  const { DEMO, QUERIES, SHOP_EDGES, vector } = await import('./store-fakes.js');
+  const admin = (yes) => async (path) => (String(path).includes('mypermissions')
+    ? ok({ permissions: { ADMINISTER: { havePermission: yes } } }) : ok({}));
+  const asked = [];
+  let edges = SHOP_EDGES;
+  sherlogFetch = async (url, init) => {
+    asked.push({ url, auth: init?.headers?.Authorization });
+    const { pathname, searchParams } = new URL(url);
+    const answer = pathname.endsWith('/query_range') ? DEMO.answers[searchParams.get('query')]
+      : vector(searchParams.get('query').includes('traces_service_graph') ? edges : []);
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  };
+  const typed = { url: 'https://prom.example.com', token: 't0k', config: JSON.stringify({ queries: QUERIES, service_label: 'service' }) };
+  jira = admin(false);
+  assert.match((await call('settings:graph', typed)).error, /admin/);
+  assert.equal(asked.length, 0);
+  jira = admin(true);
+  const realNow = Date.now;
+  Date.now = () => DEMO.end * 1000;
+  try {
+    const found = await call('settings:graph', typed);
+    assert.deepEqual([found.edges, found.services, found.metric], [13, 11, 'traces_service_graph_request_total']);
+    assert.deepEqual(found.config.calls.checkout, ['cart', 'payment', 'shipping', 'currency', 'email']);
+    assert.equal(found.config.service_label, 'service'); // what was typed is kept around the calls
+    assert.equal(store.get('source'), undefined); // nothing is kept until the admin saves
+    assert.equal(asked.length, 5); // the four metric queries, then one instant query
+    assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/') && a.auth === 'Bearer t0k'));
+    edges = [];
+    assert.match((await call('settings:graph', typed)).why, /^No service-graph metrics in this store/);
+    assert.match((await call('settings:graph', { ...typed, config: '{' })).error, /not valid JSON/);
+    assert.match((await call('settings:graph', { url: 'https://sherlog-jade.vercel.app/demo/prometheus' })).why, /needs no call graph in settings/);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test('a demo incident says its call graph was found and which deploy to roll back: in the comment, to Rovo and in the rollback request', async () => {
+  const { DEMO, SHOP_EDGES, vector } = await import('./store-fakes.js');
+  store.set('run:OPS-2', { phase: 'queued', kind: 'monitoring', requestId: 'D', by: 'automation', demo: true, updatedAt: Date.now() });
+  const sets = [[{ namespace: 'shop', replicaset: 'email-5d4f8c7b9d' }, DEMO.end - 3 * 86400], [{ namespace: 'shop', replicaset: 'email-7c9d8f6b5d' }, DEMO.end - 420]];
+  sherlogFetch = async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    const query = searchParams.get('query') || '';
+    const answer = pathname.endsWith('/truth') ? { root: 'email', fault: 'errors' }
+      : pathname.endsWith('/query_range') ? DEMO.answers[query]
+        : vector(query.includes('traces_service_graph') ? SHOP_EDGES : query.includes('owner_name="email"') ? sets : []);
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  };
+  const script = [
+    [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"email","metric":"error_rate"}' } }],
+    [{ id: 'b', type: 'function', function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: 'email', fault_type: 'errors', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' }) } }],
+  ];
+  llm = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  const comments = [];
+  const filed = [];
+  jira = async (path, opts = {}) => {
+    const p = String(path);
+    if (p.endsWith('/comment') && opts.method === 'POST') comments.push(JSON.stringify(JSON.parse(opts.body).body));
+    if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Checkout is failing', project: { key: 'OPS' } } });
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      filed.push(JSON.stringify(JSON.parse(opts.body).fields.description));
+      return ok({ key: 'OPS-3' }, 201);
+    }
+    return ok({}, 201);
+  };
+  await index.runJob({ body: { issueKey: 'OPS-2', cloudId: 'c1', requestId: 'D', request: { kind: 'monitoring', demoStore: true, end: DEMO.end } } });
+  const run = store.get('run:OPS-2');
+  assert.equal(run.phase, 'done', run.error);
+  assert.equal(run.verdict.answer, 'email');
+  assert.deepEqual(run.graph, { source: 'found', metric: 'traces_service_graph_request_total', edges: 13, services: 11 });
+  assert.deepEqual(run.deploy, { service: 'email', began: DEMO.end - 170, at: DEMO.end - 420, replicaset: 'email-7c9d8f6b5d', namespace: 'shop' });
+  const deployed = 'email was deployed at 05:39 UTC, 4 minutes before the outage began (ReplicaSet email-7c9d8f6b5d, namespace shop): roll back that deploy.';
+  const graph = "Call graph found by itself from the store's service-graph metrics (traces_service_graph_request_total): 13 calls between 11 services.";
+  assert.ok(comments[0].includes(deployed) && comments[0].includes(graph));
+  const rovo = await index.getVerdict({ issueKey: 'OPS-2' });
+  assert.ok(rovo.includes(deployed) && rovo.includes(graph));
+  assert.equal((await call('rollback', {}, 'OPS-2')).key, 'OPS-3');
+  assert.ok(filed[0].includes(deployed));
+});

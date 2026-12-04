@@ -4,6 +4,8 @@
 import { feedbackLine } from './feedback.js';
 import { sureRecord, sureWords } from './calibration.js';
 import { onsetLine } from './onset.js';
+import { graphLine } from './callgraph.js';
+import { deployLine } from './deploys.js';
 
 const pct = (x) => `${Math.round(100 * (x || 0))}%`;
 const text = (t, marks) => ({ type: 'text', text: String(t), ...(marks ? { marks } : {}) });
@@ -100,6 +102,8 @@ export function toAdf(state) {
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${v.escalation || 'no verified answer'}.`)),
       ...(top ? [para(text('First suspect: '), code(top.service), text(` (${howSure(top)}).`))] : [])));
   }
+  const deployed = deployLine(state); // which deploy to roll back, when the store could say
+  if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(panel(state.rollback.proves ? 'success' : 'error', para(strong('Proof by rollback. '), text(rb))));
   if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
@@ -115,6 +119,7 @@ export function toAdf(state) {
     content.push(para(strong('Customer update (draft for a person to send): '), text(v.customer_update + flags)));
   }
   if (state.onset) content.push(para(text(onsetLine(state.onset))));
+  if (graphLine(state.graph)) content.push(para(text(graphLine(state.graph))));
   content.push(para(text(`${whereLine(state)} Review the drafts before sending.`)));
   return { type: 'doc', version: 1, content };
 }
@@ -125,7 +130,7 @@ export function toText(state) {
   if (state.phase === 'failed') return `Sherlog's last run on this issue failed: ${state.error}`;
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
-  const lines = [title(state), headline(state), rollbackLine(state.rollback), truthLine(state.truth), duelLine(state.duel),
+  const lines = [title(state), headline(state), deployLine(state), graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelLine(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${r}`);
@@ -161,6 +166,7 @@ export function toPirAdf(state, issue) {
     heading('Root cause and evidence'),
   ];
   if (top?.reason) content.push(para(text(top.reason)));
+  if (deployLine(state)) content.push(para(text(deployLine(state))));
   if (v.blast?.abnormal?.length) {
     content.push(para(text(`Abnormal services: ${v.blast.abnormal.join(', ')}; the answer explains ${v.blast.explained.length} of them.`)));
   }
@@ -198,6 +204,8 @@ export function toRollbackAdf(state, issue) {
     para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}): ${howSure(top)}; `
       + 'every cited tool call checked by plain code.')),
   ];
+  const deployed = deployLine(state); // the deploy this request is about, or that the store saw none
+  if (deployed) content.push(para(strong('Which deploy: '), text(deployed)));
   if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
   if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
   const whyNot = Object.entries(v.why_not || {});

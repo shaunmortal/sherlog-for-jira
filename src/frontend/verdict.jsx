@@ -3,6 +3,8 @@ import {
   Box, Code, DynamicTable, Heading, Inline, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
 } from '@forge/react';
 import { sureRecord, sureWords } from '../calibration.js';
+import { graphLine } from '../callgraph.js';
+import { deployLine } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import {
   checksOf, citedBy, duelWords, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
@@ -28,6 +30,7 @@ export function VerdictHeader({ run, automatic }) {
       {v.answer && <Text>{howSure(top?.confidence)}</Text>}
       {!v.answer && <Text>{sentence(`${v.escalation || 'no verified answer'}.`)}</Text>}
       {!v.answer && top && <Text>{`First suspect: ${top.service}. ${howSure(top.confidence)}`}</Text>}
+      {deployLine(run) && <Text>{deployLine(run)}</Text>}
       <Inline space="space.075" shouldWrap>
         {checksOf(run).map((c) => (
           <Lozenge key={c.label} appearance={look(c.ok)} maxWidth={LOZENGE_MAX}>{mark(c.ok) + c.label}</Lozenge>
@@ -46,6 +49,7 @@ function Why({ run }) {
     ['What was really broken', truthWords(run.truth)],
     ['Sherlog vs Moriarty', duelWords(run.duel)],
     ['How it was checked', routeLine(run)],
+    ['Call graph', graphLine(run.graph)],
   ].filter(([, line]) => line);
   return (
     <Stack space="space.100">

@@ -40,7 +40,7 @@ export async function onsetOf(url, created, get) {
   return { source: 'created', at: created, guard: ONSET_GUARD_TICKS, why };
 }
 
-const clockTime = (t) => `${new Date(t * 1000).toISOString().slice(11, 16)} UTC`;
+export const clockTime = (t) => `${new Date(t * 1000).toISOString().slice(11, 16)} UTC`;
 
 /** Where the run's start came from, for the panel and the comment; null for a run given its time. */
 export function onsetLine(onset) {

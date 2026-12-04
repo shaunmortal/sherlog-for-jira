@@ -4,6 +4,11 @@
 export const DEMO_URL = 'https://sherlog-jade.vercel.app/demo/prometheus';
 const METRICS = ['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'];
 const MAX_URL_CHARS = 500;
+const LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/; // a Prometheus label name
+
+/** Whether `label` can be the optional "deploy_label": the kube_replicaset_labels label that holds a service's
+    name, for teams whose Deployments are not named as their services are (src/deploys.js). */
+export const isLabelName = (label) => typeof label === 'string' && LABEL_NAME.test(label);
 
 /** A starting point in common Prometheus names; each query must return one series per service. */
 export const TEMPLATE = {
@@ -45,6 +50,9 @@ export function cleanSettings(input) {
   const queries = config?.queries || {};
   const missing = METRICS.filter((m) => typeof queries[m] !== 'string' || !queries[m].trim());
   if (missing.length) throw new Error(`Give a PromQL query for ${missing.join(', ')}.`);
+  if (config.deploy_label != null && !isLabelName(config.deploy_label)) {
+    throw new Error('"deploy_label" must be a label name of kube_replicaset_labels, such as label_app_kubernetes_io_name.');
+  }
   return { url, config, auto, demo: false };
 }
 

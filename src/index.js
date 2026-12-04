@@ -7,8 +7,9 @@ import { kvs, WhereConditions } from '@forge/kvs';
 import { InvocationError, InvocationErrorCode, Queue } from '@forge/events';
 import { chat } from '@forge/llm';
 import { makeClient, SherlogError } from './sherlog.js';
-import { checkStore, runDrill, runLocal, runStore, verifyStoreFix } from './run.js';
+import { checkStore, runDrill, runLocal, runStore, storeGraph, verifyStoreFix } from './run.js';
 import { LlmUnavailable } from './engine/agent.js';
+import { graphMissing } from './callgraph.js';
 import SAMPLE from './samples/checkout-outage.js';
 import { countRun } from './limits.js';
 import { fixLine, toAdf, toPirAdf, toRollbackAdf, toText, whyNot } from './report.js';
@@ -401,6 +402,21 @@ resolver.define('settings:test', async ({ payload }) => {
     const settings = cleanSettings(payload);
     const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
     return await checkStore(settings, Date.now() / 1000, storeGet(token));
+  } catch (err) {
+    return { error: err.message };
+  }
+});
+// "Find who calls whom" on the settings page: the call graph the store's own service-graph metrics hold, put into
+// the config for the admin to read; nothing is kept until they save
+resolver.define('settings:graph', async ({ payload }) => {
+  if (!(await isAdmin())) return { error: 'Only a Jira admin can read the store.' };
+  try {
+    const settings = cleanSettings(payload);
+    if (settings.demo) return { why: "Sherlog's demo store needs no call graph in settings: each run finds it in the store." };
+    const token = payload?.token || (await kvs.getSecret(TOKEN_KEY));
+    const { services, found } = await storeGraph(settings, Date.now() / 1000, storeGet(token));
+    if (!found?.calls) return { why: graphMissing(found, services) };
+    return { config: { ...settings.config, calls: found.calls }, edges: found.edges, services: found.services, metric: found.metric };
   } catch (err) {
     return { error: err.message };
   }
