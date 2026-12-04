@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checksOf, citedBy, duelWords, modelName, nextStepOf, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence,
-  truthWords,
+  checksOf, citedBy, duelWords, modelName, nextStepOf, progressLine, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf,
+  sentence, truthWords,
 } from '../src/frontend/verdict-words.js';
 
 const VERDICT = {
@@ -51,6 +51,15 @@ test('a hand-over from the cheap model says why the strong one looked again', ()
   assert.equal(checksOf(routed).at(-1).label, 'Re-checked by Claude Opus');
   assert.equal(routeLine(RUN), null);
   assert.equal(modelName(undefined), 'Claude Opus');
+});
+
+test('while Claude investigates, the panel says how many calls so far and who is re-checking', () => {
+  const trail = [{ id: 'c0' }, { id: 'c1' }, { id: 'c2' }];
+  assert.equal(progressLine({ phase: 'investigating', trail, handoffs: [] }), '3 read-only calls so far');
+  assert.equal(progressLine({ phase: 'investigating', trail: trail.slice(0, 1), handoffs: [{ from: 'claude-haiku-5-5', to: 'claude-opus-5-5' }] }),
+    '1 read-only call so far · Claude Opus is re-checking');
+  assert.equal(progressLine({ phase: 'investigating' }), null); // nothing saved yet
+  assert.equal(progressLine({ phase: 'rolling_back', trail }), null); // a drill's finished trail is not live progress
 });
 
 test('the next step follows the loop: rollback, then the fix check, then the review', () => {

@@ -10,6 +10,7 @@ import { CreateDemo } from './create-demo.jsx';
 import { NextStep } from './next-step.jsx';
 import { SignOff } from './signoff.jsx';
 import { VerdictHeader, VerdictTabs } from './verdict.jsx';
+import { progressLine } from './verdict-words.js';
 
 const STARTED = [['Just now', 0], ['About 15 minutes ago', 15], ['About 30 minutes ago', 30], ['About an hour ago', 60],
   ['About 2 hours ago', 120]].map(([label, value]) => ({ label, value }));
@@ -54,6 +55,7 @@ function Running({ run }) {
           ? `Atlassian's Claude is busy, so Sherlog tries again in about ${Math.ceil(run.retry.wait / 60)} min (attempt ${run.retry.attempt} of ${run.retry.of}).`
           : SAYS[run.phase] || 'Working…'}</Text>
       </Inline>
+      {progressLine(run) && <Text size="small">{progressLine(run)}</Text>}
     </Stack>
   );
 }

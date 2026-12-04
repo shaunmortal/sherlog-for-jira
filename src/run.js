@@ -12,6 +12,7 @@ import { EVIDENCE_Z } from './engine/tools.js';
 export const POLL_MS = 2000;
 export const GIVE_UP_MS = 7 * 60 * 1000; // a lab's sandbox stops itself after about 4.5 minutes
 export const RUN_DEADLINE_MS = 13 * 60 * 1000; // a whole run ends inside the queue consumer's 15 minutes
+export const PROGRESS_MS = 10 * 1000; // while Claude works, the trail so far is saved at most this often
 
 const MAX_CITED = 8;
 const MAX_TRAIL_CALLS = 24; // 8 rounds of calls at most; 24 held every cited call in the runs looked at
@@ -154,7 +155,9 @@ export async function checkStore(store, now, get) {
   return { services: inc.services, alarm: inc.alarm !== null, abnormal };
 }
 
-/** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. */
+/** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. Before each of Claude's rounds the
+    trail so far is saved, at most every PROGRESS_MS and at once when a stronger model takes over, so a long run never
+    looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine. */
 export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   const inc = incidentOf(doc);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
@@ -162,8 +165,25 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   await save(state);
   const until = clock.now() + RUN_DEADLINE_MS;
   const ask = patient(chat, clock.sleep);
-  const timed = (request) => (clock.now() > until ? Promise.reject(new SherlogError('The investigation took too long.')) : ask(request));
-  const events = await investigateAuto(inc, timed);
+  let seen = [];
+  let saved = { at: clock.now(), handoffs: 0 };
+  let stopped = null;
+  const progress = async () => {
+    const handoffs = handoffsOf(seen);
+    if (clock.now() - saved.at < PROGRESS_MS && handoffs.length === saved.handoffs) return;
+    saved = { at: clock.now(), handoffs: handoffs.length };
+    await save({ ...state, handoffs, trail: trailOf(seen) });
+  };
+  const timed = async (request) => {
+    if (clock.now() > until) throw new SherlogError('The investigation took too long.');
+    // a SherlogError, so the engine passes it on rather than turn it into a hand-over; the save's own error is rethrown
+    await progress().catch((err) => {
+      stopped = err;
+      throw new SherlogError('The run stopped saving its progress.');
+    });
+    return ask(request);
+  };
+  const events = await investigateAuto(inc, timed, (e) => { seen = [...seen, e]; }).catch((err) => { throw stopped ?? err; });
   const verdict = summarizeVerdict(events.find((e) => e.type === 'verdict'));
   state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events) };
   await save(state);

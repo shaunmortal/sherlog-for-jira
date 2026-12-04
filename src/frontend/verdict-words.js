@@ -43,6 +43,14 @@ export function routeLine(run) {
   return `Checked twice: ${modelName(h.from)}'s first answer did not stand${why}, so ${modelName(h.to)} investigated afresh.`;
 }
 
+/** While Claude investigates, from the trail saved so far: "3 read-only calls so far · Claude Opus is re-checking". */
+export function progressLine(run) {
+  const calls = run.phase === 'investigating' ? run.trail?.length : 0;
+  if (!calls) return null;
+  const handoff = run.handoffs?.at(-1);
+  return `${calls} read-only call${calls === 1 ? '' : 's'} so far${handoff ? ` · ${modelName(handoff.to)} is re-checking` : ''}`;
+}
+
 /** The incident loop's next step: request a rollback, verify the fix, write the review, or nothing left. */
 export function nextStepOf(run) {
   // the team said the answer was wrong: rolling it back is not the next step

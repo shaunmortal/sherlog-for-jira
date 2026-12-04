@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStore, readStore, runLocal, runStore, verifyStoreFix, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { checkStore, readStore, runLocal, runStore, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
@@ -121,6 +122,54 @@ test('a file is investigated inside Atlassian: progress, then a verdict with its
   assert.equal(final.verdict.answer, 'cache');
   assert.equal(final.verdict.causes[0].fault, 'latency');
   assert.deepEqual(final.trail.map((t) => t.id), ['c0', 'c1']);
+});
+
+/** A model scripted per model id, taking `ms` of the run's clock to answer each request; `asked` lists the models. */
+function slowModel(c, ms, scripts) {
+  const asked = [];
+  const chat = async (req) => {
+    asked.push(req.model);
+    await c.sleep(ms);
+    return { choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: scripts[req.model].shift() } }] };
+  };
+  return { chat, asked };
+}
+const submitting = (service) => [toolCall('submit_ranking', { causes: [{ service, fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })];
+const looking = (service) => [toolCall('get_metric', { service, metric: 'latency_ms' })];
+
+test('a long investigation saves its trail as it goes, at most every 10 s, so it never looks stopped', async () => {
+  const c = clock();
+  const { chat } = slowModel(c, 6000, { [CHEAP]: [looking('cache'), looking('cart'), looking('cache'), looking('frontend'), submitting('cache')] });
+  const saved = [];
+  const final = await runLocal(structuredClone(SAMPLE), chat, async (s) => { saved.push({ ...s, at: c.now() }); }, c, 'sample');
+  assert.equal(PROGRESS_MS, 10000);
+  assert.deepEqual(saved.map((s) => [s.phase, s.trail?.length ?? null, s.at]),
+    [['investigating', null, 0], ['investigating', 3, 12000], ['investigating', 5, 24000], ['done', 5, 30000]]);
+  assert.deepEqual(saved[1].trail.map((t) => t.id), ['c0', 'c1', 'c2']);
+  assert.deepEqual(saved[1].handoffs, []);
+  assert.equal(final.verdict.answer, 'cache');
+});
+
+test('a hand-over to Claude Opus is saved at once, its trail starting afresh', async () => {
+  const c = clock();
+  const { chat, asked } = slowModel(c, 0, { [CHEAP]: [looking('cart'), submitting('cart')], [STRONG]: [looking('cache'), submitting('cache')] });
+  const saved = [];
+  await runLocal(structuredClone(SAMPLE), chat, async (s) => { saved.push(s); }, c, 'sample');
+  assert.deepEqual(asked, [CHEAP, CHEAP, STRONG, STRONG]);
+  assert.deepEqual(saved.map((s) => s.phase), ['investigating', 'investigating', 'done']);
+  assert.deepEqual(saved[1].handoffs.map((h) => [h.from, h.to]), [[CHEAP, STRONG]]);
+  assert.deepEqual(saved[1].trail.map((t) => t.call), ['top_anomalies()']);
+});
+
+test('a save that fails mid-run (a newer run took over) ends it with that error, before Claude is asked again', async () => {
+  class Superseded extends Error {}
+  const c = clock();
+  const { chat, asked } = slowModel(c, PROGRESS_MS + 1, { [CHEAP]: [looking('cart'), submitting('cart')], [STRONG]: [looking('cache'), submitting('cache')] });
+  let saves = 0;
+  const save = async () => { saves += 1; if (saves === 2) throw new Superseded(); }; // only the first progress save fails
+  await assert.rejects(runLocal(structuredClone(SAMPLE), chat, save, c, 'sample'), (err) => err instanceof Superseded);
+  assert.deepEqual(asked, [CHEAP]); // never turned into a failed answer that Claude Opus then re-checks
+  assert.equal(saves, 2);
 });
 
 test('telemetry with no alarm, or that is not a sherlog-incident/1 document, is refused with the reason', async () => {
