@@ -20,6 +20,7 @@ const run = fc.option(fc.record({
   verdict: fc.record({ answer: fc.constantFrom('checkout', 'db', 'cache', null), causes: fc.constant([]) }),
   fixCheck: fc.record({ cleared: fc.boolean() }),
   rollbackKey: fc.constant('INC-2'),
+  feedback: fc.record({ right: fc.boolean() }),
 }, { requiredKeys: ['kind', 'phase', 'requestId'] }), { nil: null });
 const signoff = fc.option(fc.record({ by: fc.constant('Ada'), at: fc.nat(), reason: fc.constant('Rolled back by hand'), requestId: fc.constantFrom('R1', 'R2') }), { nil: null });
 /** The four conditions, said again here from the gate's own description. */
@@ -47,9 +48,13 @@ holds('a sign-off opens the gate for the run it was given on, and one given on a
 holds('a refusal names the answer, the step still to do and the way out; letting through says nothing', [run, signoff], (r, s) => {
   const decision = gateDecision(r, s);
   if (decision.result) return assert.deepEqual(decision, { result: true });
-  const step = r.fixCheck ? 'click Check again' : r.rollbackKey ? 'click Verify the fix' : 'request the rollback, then Verify the fix';
   assert.deepEqual(Object.keys(decision), ['result', 'errorMessage']);
   assert.ok(decision.errorMessage.includes(` ${r.verdict.answer}`));
+  if (r.feedback?.right === false && !r.rollbackKey) { // no rollback of an answer the team says is wrong: the sign-off alone
+    return assert.equal(decision.errorMessage, `Your team marked Sherlog's answer, ${r.verdict.answer}, as wrong, so there is no fix of it to check. `
+      + 'In the Sherlog panel on this incident, choose Resolve without the fix check and say what fixed it.');
+  }
+  const step = r.fixCheck ? 'click Check again' : r.rollbackKey ? 'click Verify the fix' : 'request the rollback, then Verify the fix';
   assert.ok(decision.errorMessage.endsWith(`In the Sherlog panel on this incident, ${step}, or choose Resolve without the fix check and give a reason.`));
   return assert.equal(decision.errorMessage.startsWith("Sherlog's fix check found the outage still going"), !!r.fixCheck);
 });

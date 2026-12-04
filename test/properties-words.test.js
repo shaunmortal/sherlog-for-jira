@@ -146,12 +146,16 @@ holds('the loop only moves forward: no rollback or fix check is asked of a lab o
   if (step === 'review' || step === 'done') assert.equal(step === 'done', !!r.pirUrl);
 });
 
-holds('whenever the resolve gate refuses, the step its message names is the step the panel offers', [storedRun], (r) => {
-  fc.pre(needsFixCheck(r) && r.feedback?.right !== false); // the team marking it wrong: see the todo test below
+holds('whenever the resolve gate refuses, the step its message names is the step the panel offers, and the sign-off is always named', [storedRun], (r) => {
+  fc.pre(needsFixCheck(r));
   const said = gateDecision(r, null).errorMessage;
-  assert.equal(nextStepOf(r), r.rollbackKey ? 'verify' : 'rollback');
-  assert.equal(said.includes('request the rollback'), nextStepOf(r) === 'rollback');
-  assert.equal(/click (Verify the fix|Check again)/.test(said), nextStepOf(r) === 'verify');
+  const step = nextStepOf(r);
+  const markedWrong = r.feedback?.right === false && !r.rollbackKey; // the panel then offers no rollback of that answer
+  assert.equal(step, r.rollbackKey ? 'verify' : markedWrong ? (r.pirUrl ? 'done' : 'review') : 'rollback');
+  assert.equal(said.includes('request the rollback'), step === 'rollback');
+  assert.equal(/click (Verify the fix|Check again)/.test(said), step === 'verify');
+  assert.equal(said.startsWith(`Your team marked Sherlog's answer, ${r.verdict.answer}, as wrong`), markedWrong);
+  assert.ok(said.includes('choose Resolve without the fix check'));
 });
 
 const toolEvent = (c) => ({ type: 'tool', id: c.id, name: c.name, args: c.args, text: c.text, error: c.error });
@@ -211,11 +215,12 @@ holds('the progress line counts the calls so far, one "call" and several "calls"
   return assert.equal(line, `${trail.length} read-only call${trail.length === 1 ? '' : 's'} so far${handedOver ? ' · Claude Opus is re-checking' : ''}`);
 });
 
-// --- found by these properties, not fixed here (tests and tooling only) ------------------------------------------
+// --- found by these properties, since fixed ------------------------------------------------------------------------
 
-test('when the team marked the verdict wrong, the gate does not send them to request a rollback the panel no longer offers',
-  { todo: 'src/gate.js gateDecision words its refusal without reading run.feedback: the panel (nextStepOf) drops the rollback step once the team says the answer was wrong, but the gate still says "request the rollback, then Verify the fix". The sign-off it also names does work' }, () => {
-    const run = { kind: 'monitoring', phase: 'done', requestId: 'R1', verdict: { answer: 'checkout', causes: [] }, feedback: { right: false } };
-    assert.equal(nextStepOf(run), 'review');
-    assert.doesNotMatch(gateDecision(run, null).errorMessage, /request the rollback/);
-  });
+test('when the team marked the verdict wrong, the gate sends them to the sign-off, not to a rollback the panel no longer offers', () => {
+  const run = { kind: 'monitoring', phase: 'done', requestId: 'R1', verdict: { answer: 'checkout', causes: [] }, feedback: { right: false } };
+  assert.equal(nextStepOf(run), 'review');
+  assert.deepEqual(gateDecision(run, null), { result: false, errorMessage: "Your team marked Sherlog's answer, checkout, as wrong, so there is no "
+    + 'fix of it to check. In the Sherlog panel on this incident, choose Resolve without the fix check and say what fixed it.' });
+  assert.deepEqual(gateDecision(run, { requestId: 'R1' }), { result: true });
+});

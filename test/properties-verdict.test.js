@@ -10,7 +10,7 @@ import { INHERITED, holds, loudFor, outage } from './arbitraries.js';
 
 const SUSPECTS = ['api', 'web', 'cart', 'db'];
 const MADE = ['c0', 'c1', 'c2', 'c3', 'c4'];
-const NEVER_MADE = ['c9', 'c17', 'x', 'call-3'];
+const NEVER_MADE = ['c9', 'c17', 'x', 'call-3', 'constructor', 'toString', '__proto__']; // the last three every object answers to
 const isDict = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Some of the calls c0 to c4, each showing some of the suspects abnormal. */
@@ -23,7 +23,7 @@ const WRITTEN = { bare: (id) => id, bracketed: (id) => `[${id}]`, spaced: (id) =
 const citation = fc.record({ id: fc.constantFrom(...MADE, ...NEVER_MADE), how: fc.constantFrom(...Object.keys(WRITTEN)) });
 const written = (c) => WRITTEN[c.how](c.id);
 const citations = fc.array(citation, { minLength: 1, maxLength: 6 });
-const supports = (made, c, suspect) => !!made[c.id]?.shows.includes(suspect);
+const supports = (made, c, suspect) => Object.hasOwn(made, c.id) && made[c.id].shows.includes(suspect);
 
 // --- the verifier ------------------------------------------------------------------------------------------------
 
@@ -39,7 +39,7 @@ holds('a suspect that cites nothing is never accepted, whatever the calls showed
 holds("the verifier's note names every supporting call and no other, and a refusal says whether the calls were ever made", [calls, service, citations], (made, suspect, cited) => {
   const [, note] = verifyCause({ service: suspect, evidence: cited.map(written) }, made);
   const supporting = cited.filter((c) => supports(made, c, suspect)).map((c) => c.id);
-  const missing = cited.filter((c) => !MADE.includes(c.id) || !(c.id in made)).map((c) => c.id);
+  const missing = cited.filter((c) => !Object.hasOwn(made, c.id)).map((c) => c.id);
   if (supporting.length) assert.equal(note, `${supporting.join(', ')} show ${suspect} abnormal`);
   else if (missing.length === cited.length) assert.equal(note, `cited call(s) ${missing.join(', ')} were never made`);
   else assert.equal(note, `none of ${cited.map((c) => c.id).join(', ')} shows ${suspect} abnormal`);
@@ -91,11 +91,10 @@ holds('a quiet service is never the answer: citing the first call verifies a sus
   }
 });
 
-const toolName = fc.oneof(fc.constantFrom('get_metric', 'get_logs', 'get_dependencies', 'top_anomalies'), fc.string());
+const toolName = fc.oneof(fc.constantFrom('get_metric', 'get_logs', 'get_dependencies', 'top_anomalies'), fc.constantFrom(...INHERITED), fc.string());
 const toolArgs = fc.oneof(fc.jsonValue(), fc.record({ service: fc.constantFrom('api', 'web', 'cart', 'ghost'), metric: fc.constantFrom(...METRICS, 'nope') }, { requiredKeys: [] }));
 
 holds('a call to an unknown tool, service or metric, or with arguments that are not an object, is an error result that shows nothing', [outage, toolName, toolArgs], (o, name, args) => {
-  fc.pre(!INHERITED.has(name)); // see the todo test below
   const call = runTool(o.inc, name, args, 'c7');
   const known = ['get_metric', 'get_logs', 'get_dependencies', 'top_anomalies'].includes(name);
   const valid = known && isDict(args) && (name === 'top_anomalies'
@@ -187,18 +186,17 @@ holds('a submission that is not a list of suspects is a hand-over with no suspec
   assert.deepEqual([verdict.causes, verdict.answer, verdict.escalation], [[], null, 'no suspects submitted']);
 });
 
-// --- found by these properties, not fixed here (tests and tooling only) ------------------------------------------
+// --- found by these properties, since fixed: a name every object answers to is not a call, and not a tool ---------
 
-test('a cited call id that every object answers to (constructor, toString, __proto__) is a call that was never made',
-  { todo: 'src/engine/tools.js verifyCause looks a cited id up with `in`, which also finds inherited names, then reads .shows of a function and throws; Object.hasOwn(calls, id) would refuse it as never made, as the engine of record does' }, () => {
-    for (const id of INHERITED) assert.deepEqual(verifyCause({ service: 'api', evidence: [id] }, {}), [false, `cited call(s) ${id} were never made`]);
-  });
+test('a cited call id that every object answers to (constructor, toString, __proto__) is a call that was never made', () => {
+  for (const id of INHERITED) assert.deepEqual(verifyCause({ service: 'api', evidence: [id] }, {}), [false, `cited call(s) ${id} were never made`]);
+});
 
-test('a tool named after something every object has (toString, constructor) is an unknown tool',
-  { todo: 'src/engine/tools.js problemWith checks the name with `in HANDLERS`, which finds inherited names: runTool then throws or returns a result that is not one. Not reachable through the agent today, which only runs the tools it offered' }, () => {
-    const o = fc.sample(outage, { numRuns: 1, seed: 1 })[0];
-    for (const name of INHERITED) {
-      const call = runTool(o.inc, name, { service: o.services[0] }, 'c1');
-      assert.deepEqual([call.error, call.shows], [true, []]);
-    }
-  });
+test('a tool named after something every object has (toString, constructor) is an unknown tool', () => {
+  const [o] = fc.sample(outage, { numRuns: 1, seed: 1 });
+  for (const name of INHERITED) {
+    const call = runTool(o.inc, name, { service: o.services[0] }, 'c1');
+    assert.deepEqual([call.error, call.shows], [true, []]);
+    assert.match(call.text, /^\[c1\] error: unknown tool /);
+  }
+});
