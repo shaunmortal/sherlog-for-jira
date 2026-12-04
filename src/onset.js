@@ -1,12 +1,14 @@
 // When a new incident started, for the run nobody gave a time to: the store's own earliest firing alert (Prometheus
 // GET /api/v1/alerts, read with the same approved store and token), else the moment the incident was created.
 // An alert's `activeAt` is when its condition first held, so it is taken as the start with no guard. The creation
-// time comes after the outage began, by an unknown amount, so the 2 minutes before the end of the healthy baseline
-// are kept out of it (the onset guard). Measured on RE2 (252 outages, no AI): a start stated 60 s late scores 61.1%
-// by the graph rule and 28.2% by z-score; with the guard, 83.7% and 78.2%.
+// time comes after the outage began, by an unknown amount. The 10 minutes read end at it and the first 5 set what
+// normal is, so an outage begun up to 5 minutes before the incident was filed leaves that baseline clean. An onset
+// guard (keeping the last minutes out of the baseline) would rescue a filing 5-7 minutes late, but costs 11.5 points
+// by the graph rule when the start is right (RE2, 252 outages, no AI: 82.9% -> 71.4%), and how late teams file is
+// unmeasured, so it is off (0): the panel asks for the real start instead. The engine keeps the guard for when it is.
 
 export const LOOK_BACK_SECONDS = 2 * 60 * 60; // an alert active longer than this before the incident is not its start
-export const ONSET_GUARD_TICKS = 24; // 2 minutes of 5 s readings
+export const ONSET_GUARD_TICKS = 0; // ticks of 5 s kept out of the baseline for a creation-time start: none, see above
 const HEALTHY_MINUTES = 5; // Sherlog reads 10 minutes; the first 5 set what normal looks like
 const TICKS_PER_MINUTE = 12;
 const MAX_ALERT_NAME_CHARS = 100;
@@ -46,6 +48,8 @@ export function onsetLine(onset) {
   if (onset.source === 'alert') return `Start taken from your alert ${onset.alert}, active since ${clockTime(onset.at)}.`;
   const why = onset.why === 'unreadable' ? "Your store's alerts could not be read" : 'No alert was firing in your store';
   const normal = HEALTHY_MINUTES - onset.guard / TICKS_PER_MINUTE;
-  return `${why}, so Sherlog read the 10 minutes before the incident was created (${clockTime(onset.at)}) and judged `
-    + `normal by their first ${normal} minutes only, in case the outage began earlier.`;
+  const read = `${why}, so Sherlog read the 10 minutes before the incident was created (${clockTime(onset.at)})`;
+  if (onset.guard) return `${read} and judged normal by their first ${normal} minutes only, in case the outage began earlier.`;
+  return `${read}, taking the first ${normal} as normal. If the outage began more than ${normal} minutes before that, `
+    + 'investigate again with the time it started.';
 }

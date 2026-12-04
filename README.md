@@ -60,7 +60,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 
 | Step | What Sherlog does | Where you see it |
 |---|---|---|
-| 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`. Or click **Investigate from monitoring** and say when it started | Issue panel |
+| 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`, from your store's earliest firing alert (or the creation time when none fires, and it says which). Or click **Investigate from monitoring** and say when it started | Issue panel |
 | 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
 | 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect. Drafts of a ticket note and a customer update | Panel, an internal comment (never shown to JSM customers), Rovo |
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
@@ -143,6 +143,8 @@ service through the call graph?) and, in drills and fix checks, the rollback.
 | Module | What it does |
 |---|---|
 | `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write it in Confluence**, earlier runs on the issue |
+| `jira:issueContext` | **Root cause** in the issue's side column: the verdict at a glance |
+| `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered`, `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
 | `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off |
 | `trigger` × 2 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself |
@@ -202,14 +204,21 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 76 tests with no login. They cover:
-- the engine port, including parity with the Python engine;
-- the run, the queue and the access check;
-- rollback, the fix check, feedback, limits, the dashboard and the comment;
-- the Forge glue, with Forge mocked.
+`npm test` runs 135 tests with no login, in about a second. They cover:
+- the engine port, including parity with the Python engine on shared fixtures;
+- the 252 recorded real-outage runs replayed through this engine ([above](#how-accurate-is-it)), and every accuracy
+  figure in this README recomputed from [`eval/records/`](eval/records);
+- the run, the queue, retries while Atlassian's Claude is busy, the progress saves and the access check;
+- reading a team's store (partial metrics, alerts for the start), rollback, the fix check, the resolve gate,
+  feedback, limits, the dashboard, the comment and the verdict's wording;
+- the Forge glue, with Forge mocked, and a static accessibility check.
 
-[CI](.github/workflows/test.yml) runs them on every push. It also bundles all three pages, and checks that every
-function the manifest names is exported.
+[CI](.github/workflows/test.yml) runs on every push, with actions pinned to commits:
+- the tests, failing under a coverage floor of 90% of lines, 80% of branches and 90% of functions in `src/`
+  (today 92.9%, 83.7% and 93.2%);
+- `npm audit` on what ships, failing on any high or critical advisory;
+- gitleaks, for secrets in what was pushed;
+- every page bundles, and every function the manifest names is exported.
 
 ## Accessibility
 
@@ -230,7 +239,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 76 tests, no login
+npm test                                            # 135 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

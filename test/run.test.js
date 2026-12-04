@@ -204,11 +204,11 @@ test("a new incident's run starts 5 minutes before the store's own earliest firi
   assert.equal(final.verdict.answer, 'email');
   assert.equal(asked.filter((u) => u.includes('/query_range?')).every((u) => Number(new URL(u).searchParams.get('end')) === DEMO.end + 5), true);
 
-  // no alerts API: the 10 minutes up to the creation time, with the onset guard
+  // no alerts API: the 10 minutes up to the creation time (the onset guard is off, see src/onset.js)
   const noAlerts = async (url) => { if (url.endsWith('/api/v1/alerts')) throw new Error('404'); return recorded(DEMO)(url); };
   const fallback = await runStore(store, DEMO.end, answering('email', 'error_rate'), noAlerts, null, async () => {}, clock(), true);
   assert.equal(fallback.end, DEMO.end);
-  assert.deepEqual(fallback.onset, { source: 'created', at: DEMO.end, guard: 24, why: 'unreadable' });
+  assert.deepEqual(fallback.onset, { source: 'created', at: DEMO.end, guard: 0, why: 'unreadable' });
   // a run given its time, and the demo store (which has no alerts), never ask for them
   const given = await runStore(store, DEMO.end, answering('email', 'error_rate'), noAlerts, null, async () => {}, clock());
   assert.equal(given.onset, undefined);

@@ -35,10 +35,11 @@ test("the start comes from the store's alerts API, through the store's own GET",
   assert.equal(onsetLine(onset), 'Start taken from your alert HighLatency, active since 14:02 UTC.');
 });
 
-test('with no alert firing, or alerts the store cannot give, the start is the creation time with the onset guard', async () => {
+test('with no alert firing, or alerts the store cannot give, the start is the creation time, and the panel asks for the real one', async () => {
   const none = await onsetOf('https://prom.example.com', CREATED, async () => answer([alert('Old', '2026-12-04T10:00:00Z')]));
   assert.deepEqual(none, { source: 'created', at: CREATED, guard: ONSET_GUARD_TICKS, why: 'none' });
-  assert.match(onsetLine(none), /^No alert was firing in your store, so Sherlog read the 10 minutes before the incident was created \(14:10 UTC\) and judged normal by their first 3 minutes only/);
+  assert.match(onsetLine(none), /^No alert was firing in your store, so Sherlog read the 10 minutes before the incident was created \(14:10 UTC\), taking the first 5 as normal\. If the outage began more than 5 minutes before that, investigate again with the time it started\.$/);
+  assert.match(onsetLine({ ...none, guard: 24 }), /judged normal by their first 3 minutes only/); // were a guard switched on
   const refused = async () => { throw new Error('Your monitoring store answered 404.'); };
   for (const get of [refused, async () => ({ status: 'success', data: { groups: [] } }), async () => ({ status: 'error' })]) {
     const unreadable = await onsetOf('https://prom.example.com', CREATED, get);
@@ -54,8 +55,8 @@ test('the onset guard finds a fault that began a minute before the stated start,
   const doc = { format: 'sherlog-incident/1', tick_seconds: 5, calls: { a: [], b: [] }, metrics: ['q'],
     series: { a: { q: steady.map((v, t) => v + 5 * (t >= began)) }, b: { q: steady } }, logs: [] };
   assert.equal(readDoc(structuredClone(doc)).alarm, null); // the fault is inside "normal", so nothing looks wrong
-  const guarded = readDoc(structuredClone(doc), ONSET_GUARD_TICKS);
+  const guarded = readDoc(structuredClone(doc), 24); // the engine's guard, off for creation-time starts
   assert.equal(guarded.alarm, BASELINE_TICKS); // already abnormal when the stated start comes
-  assert.equal(guarded.baselineEnd, BASELINE_TICKS - ONSET_GUARD_TICKS);
+  assert.equal(guarded.baselineEnd, BASELINE_TICKS - 24);
   assert.match(runTool(guarded, 'get_metric', { service: 'a', metric: 'q' }, 'c1').text, /abnormal since t-60s/);
 });
