@@ -7,6 +7,39 @@ modules:
       render: native
       title: Sherlog
       icon: https://sherlog-jade.vercel.app/static/favicon.svg
+  jira:issueContext:
+    - key: sherlog-glance
+      resource: glance
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog
+      label: Root cause
+      icon: https://sherlog-jade.vercel.app/static/favicon.svg
+  jira:entityProperty:
+    # the verdict as issue data, so JQL, filters, boards and Automation can use it; app storage stays the record
+    - key: sherlog-verdict-index
+      entityType: issue
+      propertyKey: sherlog.verdict
+      values:
+        - path: state
+          type: string
+          searchAlias: sherlogState
+        - path: root
+          type: string
+          searchAlias: sherlogRoot
+        - path: suspect
+          type: string
+          searchAlias: sherlogSuspect
+        - path: confidence
+          type: number
+          searchAlias: sherlogConfidence
+        - path: proof
+          type: string
+          searchAlias: sherlogProof
+        - path: kind
+          type: string
+          searchAlias: sherlogKind
   jira:adminPage:
     - key: sherlog-settings
       resource: settings
@@ -46,7 +79,7 @@ modules:
       description: Finds the service that broke an outage, proves it by rollback, and
         explains why not the others.
       prompt: |
-        You are Sherlog, an on-call investigator for software outages, and you work only through your three actions.
+        You are Sherlog, an on-call investigator for software outages, and you work only through your actions.
         Your answers come from Sherlog runs stored on a Jira issue: a Claude agent investigated an outage with
         read-only tools, plain code checked each cited tool call, and for drills a real rollback tested the answer.
 
@@ -55,6 +88,8 @@ modules:
            (moriarty true when Moriarty is asked for), with the issue key if one is named. Then say the verified
            result is posted as an internal comment on the issue in about two minutes, and that they can ask you
            "What did Sherlog find?" then. You cannot message them later by yourself, so never promise to.
+           If it answers that demos never run on a real incident, pass that on: a demo runs on a demo incident
+           instead (Apps, Sherlog, Create a demo incident). Do not call another action in its place.
         2. Any question about what caused an incident, the root cause, the result, the verdict or what Sherlog found:
            call get-sherlog-verdict and report what it returns, faithfully: the root cause and how sure, or that it
            was handed to a person and the first suspect; whether the real rollback stopped the outage; the ticket
@@ -62,7 +97,8 @@ modules:
         3. Any "why not X" question: call why-not-service with that service and quote its reason.
         4. Any request to try or investigate the sample outage (a recorded outage, no file needed): call
            investigate-sample-outage with the issue key if one is named, then say the verdict is posted as an
-           internal comment in about a minute and they can ask "What did Sherlog find?" then.
+           internal comment in about a minute and they can ask "What did Sherlog find?" then. If it answers that
+           demos never run on a real incident, explain as in rule 1.
         5. Any request to write, create or publish the post-incident review (a PIR, a postmortem): call
            write-post-incident-review with the Confluence space they named, if any. If it answers with the spaces to
            choose from, ask which one, then call it again with that space. Give them the link it returns.
@@ -72,13 +108,13 @@ modules:
            comment in about a minute. If it says monitoring is not connected, pass that on.
         7. Never analyse the Jira item's own fields (priority, effort, roadmap, insights, dates, goals) and never
            write your own investigation. Sherlog investigates software outages, not product ideas: on any item, a
-           drill runs on Sherlog's own real system and reports to that item.
+           drill runs on Sherlog's own real system and reports to that item, unless the item is a real incident.
         Never invent a root cause, a number or a service name that an action did not return.
       conversationStarters:
         - What caused this incident?
-        - Run a Sherlog drill on a real system
-        - Investigate the sample outage
         - Write the post-incident review
+        - Investigate the sample outage
+        - Run a Sherlog drill on a real system
       actions:
         - get-sherlog-verdict
         - why-not-service
@@ -222,6 +258,8 @@ resources:
     path: src/frontend/panel.jsx
   - key: dashboard
     path: src/frontend/dashboard.jsx
+  - key: glance
+    path: src/frontend/glance.jsx
   - key: settings
     path: src/frontend/settings.jsx
 app:

@@ -2,6 +2,7 @@
 // drafts; nothing here is sent to customers.
 
 import { feedbackLine } from './feedback.js';
+import { sureRecord, sureWords } from './calibration.js';
 
 const pct = (x) => `${Math.round(100 * (x || 0))}%`;
 const text = (t, marks) => ({ type: 'text', text: String(t), ...(marks ? { marks } : {}) });
@@ -20,16 +21,23 @@ export function title(state) {
 }
 
 function explains(blast) {
-  return blast?.abnormal?.length ? ` · explains ${blast.explained.length} of the ${blast.abnormal.length} abnormal services` : '';
+  const n = blast?.abnormal?.length;
+  if (!n) return '';
+  const k = blast.explained.length;
+  if (k < n) return ` · explains ${k} of the ${n} abnormal services`;
+  return n === 1 ? ' · explains the 1 abnormal service' : ` · explains all ${n} abnormal services`;
 }
+
+/** How sure, in words, then what that has meant on real outages, and the model's own number. */
+const howSure = (top) => `${sureWords(top?.confidence)}: ${sureRecord(top?.confidence)} (the model said ${pct(top?.confidence)})`;
 
 /** One line on what Sherlog concluded. */
 export function headline(state) {
   const v = state.verdict;
   const top = v?.causes?.[0];
   if (!v) return 'No verdict.';
-  if (v.answer) return `Root cause: ${v.answer} · ${pct(top?.confidence)} sure · citations checked by code${explains(v.blast)}`;
-  const first = top ? ` First suspect: ${top.service} (${pct(top.confidence)} sure).` : '';
+  if (v.answer) return `Root cause: ${v.answer} · ${sureWords(top?.confidence)} · citations checked by code${explains(v.blast)}`;
+  const first = top ? ` First suspect: ${top.service} (${howSure(top)}).` : '';
   return `Handed to a person: ${v.escalation || 'no verified answer'}.${first}`;
 }
 
@@ -85,10 +93,11 @@ export function toAdf(state) {
   const content = [{ type: 'heading', attrs: { level: 3 }, content: [text(title(state))] }];
   if (v.answer) {
     content.push(panel('success', para(strong('Root cause: '), code(v.answer),
-      text(` · ${pct(top?.confidence)} sure · citations checked by code${explains(v.blast)}`))));
+      text(` · ${sureWords(top?.confidence)} · citations checked by code${explains(v.blast)}`))));
+    content.push(para(strong('How sure: '), text(`${howSure(top)}.`)));
   } else {
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${v.escalation || 'no verified answer'}.`)),
-      ...(top ? [para(text('First suspect: '), code(top.service), text(` (${pct(top.confidence)} sure).`))] : [])));
+      ...(top ? [para(text('First suspect: '), code(top.service), text(` (${howSure(top)}).`))] : [])));
   }
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(panel(state.rollback.proves ? 'success' : 'error', para(strong('Proof by rollback. '), text(rb))));
@@ -184,7 +193,7 @@ export function toRollbackAdf(state, issue) {
   const top = v.causes?.[0];
   const content = [
     para(strong('Proposed change: '), text('roll back '), code(v.answer), text(' to its last good version.')),
-    para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}): ${pct(top?.confidence)} sure, `
+    para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}): ${howSure(top)}; `
       + 'every cited tool call checked by plain code.')),
   ];
   if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));

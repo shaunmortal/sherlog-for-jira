@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  AdfRenderer, Button, Heading, Inline, Label, Link, ProgressTracker, SectionMessage, Select, Spinner, Stack, Text,
+  Button, Heading, Inline, Label, ProgressTracker, SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { toAdf } from '../report.js';
 import { feedbackLine } from '../feedback.js';
-import { fixLine } from '../report.js';
-import { canRequestRollback } from '../rollback.js';
 import { toRow } from '../dashboard.js';
 import { windowEnd } from '../settings.js';
+import { CreateDemo } from './create-demo.jsx';
+import { NextStep } from './next-step.jsx';
+import { VerdictHeader, VerdictTabs } from './verdict.jsx';
 
 const STARTED = [['Just now', 0], ['About 15 minutes ago', 15], ['About 30 minutes ago', 30], ['About an hour ago', 60],
   ['About 2 hours ago', 120]].map(([label, value]) => ({ label, value }));
@@ -36,7 +36,7 @@ function stages(run) {
 }
 /** Why a run started with nobody pressing a button: a new incident read from monitoring, or an attached file. */
 const automatic = (run, verb) => (run.kind === 'monitoring'
-  ? `${verb} by itself when the incident was created, from your monitoring.`
+  ? `${verb} by itself when the incident was created, from ${run.demo ? "Sherlog's demo store" : 'your monitoring'}.`
   : `${verb} by itself when the telemetry file was attached.`);
 // the bridge can hand back {} for "no run yet": only an object with a phase is a run
 const isRun = (r) => !!r && typeof r.phase === 'string';
@@ -49,43 +49,10 @@ function Running({ run }) {
       {run.taunt && <Text>Moriarty broke something, and says: “{run.taunt}”</Text>}
       <Inline space="space.100" alignBlock="center">
         <Spinner size="small" label="Sherlog is working" />
-        <Text>{SAYS[run.phase] || 'Working…'}</Text>
+        <Text>{run.retry
+          ? `Atlassian's Claude is busy, so Sherlog tries again in about ${Math.ceil(run.retry.wait / 60)} min (attempt ${run.retry.attempt} of ${run.retry.of}).`
+          : SAYS[run.phase] || 'Working…'}</Text>
       </Inline>
-    </Stack>
-  );
-}
-
-/** The post-incident review: written once into a Confluence space the person picks, then linked. */
-function Review({ run }) {
-  const [url, setUrl] = useState(run.pirUrl || null);
-  const [spaces, setSpaces] = useState(null);
-  const [spaceId, setSpaceId] = useState(null);
-  const [note, setNote] = useState(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (url) return;
-    invoke('spaces').then((r) => (r?.spaces ? setSpaces(r.spaces) : setNote(r?.error))).catch(() => setNote('Confluence could not be reached.'));
-  }, []);
-  if (url) return <Link href={url} openNewTab>Open the post-incident review in Confluence</Link>;
-  const write = async () => {
-    setBusy(true);
-    const r = await invoke('pir', { spaceId });
-    setBusy(false);
-    if (r?.url) setUrl(r.url);
-    else setNote(r?.error || 'The review could not be written.');
-  };
-  return (
-    <Stack space="space.100">
-      <Heading as="h4">Post-incident review</Heading>
-      {note && <Text>{note}</Text>}
-      {spaces && (
-        <>
-          <Label labelFor="sherlog-space">Confluence space</Label>
-          <Select inputId="sherlog-space" options={spaces.map((sp) => ({ label: `${sp.name} (${sp.key})`, value: sp.id }))}
-            onChange={(o) => setSpaceId(o?.value)} />
-          <Button isDisabled={!spaceId || busy} onClick={write}>{busy ? 'Writing…' : 'Write it in Confluence'}</Button>
-        </>
-      )}
     </Stack>
   );
 }
@@ -125,97 +92,20 @@ function Feedback({ run, onChange }) {
   );
 }
 
-/** The agent's read-only calls and plain code's check of each citation: how the verdict was reached. */
-function Evidence({ run }) {
-  const [open, setOpen] = useState(false);
-  const trail = run.trail || [];
-  if (!trail.length) return null;
-  const causes = (run.verdict?.causes || []).slice(0, 3);
-  return (
-    <Stack space="space.100">
-      <Button appearance="subtle" onClick={() => setOpen(!open)}>
-        {open ? 'Hide how Sherlog got here' : `Show how Sherlog got here (${trail.length} read-only calls, every citation checked)`}
-      </Button>
-      {open && (
-        <Stack space="space.100">
-          <Text weight="bold">What the agent looked at</Text>
-          {trail.map((c) => <Text key={c.id}>{`${c.id} · ${c.call}: ${c.saw}`}</Text>)}
-          <Text weight="bold">What plain code checked</Text>
-          {causes.map((c) => (
-            <Text key={c.service}>
-              {`${c.verified ? '✓' : '✗'} ${c.service} cites ${(c.evidence || []).join(', ') || 'no call'}: ${c.verify_note || (c.verified ? 'verified' : 'rejected')}`}
-            </Text>
-          ))}
-        </Stack>
-      )}
-    </Stack>
-  );
-}
-
-/** After a verified answer from telemetry: file the rollback through the team's own change process. */
-function RollbackRequest({ run, onChange }) {
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState(null);
-  const verify = async () => {
-    setBusy(true);
-    const r = await invoke('verifyFix');
-    setBusy(false);
-    if (r?.fixCheck) onChange({ ...run, fixCheck: r.fixCheck });
-    else setNote(r?.error || 'The fix could not be checked.');
-  };
-  if (run.rollbackKey) {
-    return (
-      <Stack space="space.100">
-        <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>
-        {run.fixCheck && (
-          <SectionMessage appearance={run.fixCheck.cleared ? 'success' : 'warning'}
-            title={run.fixCheck.cleared ? 'The fix is verified' : 'The fix did not clear it'}>
-            <Text>{fixLine(run.fixCheck)}</Text>
-          </SectionMessage>
-        )}
-        {run.kind === 'monitoring' && !run.fixCheck?.cleared && (
-          <Stack space="space.050">
-            <Text>When the rollback is done, Sherlog reads your monitoring again and checks whether the outage stopped.</Text>
-            {note && <Text>{note}</Text>}
-            <Button isDisabled={busy} onClick={verify}>{busy ? 'Checking…' : run.fixCheck ? 'Check again' : 'Verify the fix'}</Button>
-          </Stack>
-        )}
-      </Stack>
-    );
-  }
-  if (!canRequestRollback(run)) return null;
-  const request = async () => {
-    setBusy(true);
-    const r = await invoke('rollback');
-    setBusy(false);
-    if (r?.key) onChange({ ...run, rollbackKey: r.key });
-    else setNote(r?.error || 'The request could not be filed.');
-  };
-  return (
-    <Stack space="space.100">
-      <Heading as="h4">Fix it</Heading>
-      <Text>File a request to roll back {run.verdict.answer}, with this evidence, through your change process. Sherlog changes nothing itself; a person approves.</Text>
-      {note && <Text>{note}</Text>}
-      <Button isDisabled={busy} onClick={request}>{busy ? 'Filing…' : `Request a rollback of ${run.verdict.answer}`}</Button>
-    </Stack>
-  );
-}
-
+/** A finished run, verdict first: the answer and the checks it passed, the loop's one next step, then the rest in tabs. */
 function Result({ run, onChange }) {
   if (run.phase === 'failed') {
     return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
   }
   return (
-    <Stack space="space.100">
-      {run.by === 'automation' && <Text>{automatic(run, 'Investigated')}</Text>}
-      <AdfRenderer document={toAdf(run)} />
-      <Evidence run={run} />
-      <Text>
-        {run.commented ? 'Also added to this issue as an internal comment.' : run.commentError || ''}
-      </Text>
+    <Stack space="space.200">
+      <VerdictHeader run={run} automatic={run.by === 'automation' ? automatic(run, 'Investigated') : null} />
+      <NextStep run={run} onChange={onChange} />
+      <VerdictTabs run={run} />
       <Feedback run={run} onChange={onChange} />
-      <RollbackRequest run={run} onChange={onChange} />
-      <Review run={run} />
+      {(run.commented || run.commentError) && (
+        <Text size="small">{run.commented ? 'Also added to this issue as an internal comment.' : run.commentError}</Text>
+      )}
     </Stack>
   );
 }
@@ -250,12 +140,19 @@ function InvestigateThis({ files, source, onStart }) {
 }
 
 /** Sherlog on its own demo systems, kept apart from the issue's own investigation and behind one button. */
-function TrySherlog({ meta, onStart }) {
+/** Sherlog's lab is asked what it can break only when someone opens the demos: opening a panel calls no one. */
+function TrySherlog({ onStart }) {
   const [open, setOpen] = useState(false);
+  const [meta, setMeta] = useState(null);
+  const [unreachable, setUnreachable] = useState(false);
   const [service, setService] = useState(null);
   const [fault, setFault] = useState(null);
+  const openDemos = () => {
+    setOpen(true);
+    invoke('meta').then(setMeta).catch(() => setUnreachable(true));
+  };
   if (!open) {
-    return <Button appearance="subtle" onClick={() => setOpen(true)}>Try Sherlog on a demo (no outage of your own needed)</Button>;
+    return <Button appearance="subtle" onClick={openDemos}>Try Sherlog on a demo (no outage of your own needed)</Button>;
   }
   return (
     <Stack space="space.150">
@@ -263,6 +160,7 @@ function TrySherlog({ meta, onStart }) {
       <Text>These run on Sherlog's own systems, not yours, and report here; what this issue had before stays under Earlier runs.</Text>
       <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage (about a minute)</Button>
       <Text weight="bold">Or break Sherlog's real eight-service system and watch it prove its answer by rolling it back (about two minutes)</Text>
+      {unreachable && <Text>Sherlog's lab could not be reached. Try again in a minute; the sample outage above still works.</Text>}
       {meta && !meta.labOn && <Text>The real-system lab is switched off on the Sherlog server right now.</Text>}
       <Label labelFor="sherlog-service">Service to break</Label>
       <Select inputId="sherlog-service" options={(meta?.services || []).map(option)} onChange={(o) => setService(o?.value)} />
@@ -272,6 +170,16 @@ function TrySherlog({ meta, onStart }) {
         <Button isDisabled={!service || !fault || !meta?.labOn} onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
         <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
       </Inline>
+    </Stack>
+  );
+}
+
+/** On a real incident no demo runs, so its record stays the team's: only the way to a practice incident. */
+function DemoElsewhere() {
+  return (
+    <Stack space="space.050">
+      <Text size="small">New to Sherlog? Demos never run on a real incident. Create a demo incident and watch the whole loop on a practice one.</Text>
+      <CreateDemo />
     </Stack>
   );
 }
@@ -290,22 +198,33 @@ function EarlierRuns({ runs }) {
   );
 }
 
+/** Behind one quiet button while a verdict is shown, so the verdict is not followed by a wall of controls. */
+function More({ collapsed, label, children }) {
+  const [opened, setOpened] = useState(false);
+  if (collapsed && !opened) return <Button appearance="subtle" onClick={() => setOpened(true)}>{label}</Button>;
+  return <>{children}</>;
+}
+
 function App() {
-  const [run, setRun] = useState(null);
-  const [meta, setMeta] = useState(null);
+  const [run, setRun] = useState(undefined); // undefined while loading, null when this issue has no run
   const [files, setFiles] = useState([]);
   const [notice, setNotice] = useState(null);
   const [source, setSource] = useState(null);
   const [history, setHistory] = useState([]);
-  const refresh = () => invoke('get').then((r) => setRun(isRun(r) ? r : null)).catch((e) => setNotice(e.message));
+  const [incident, setIncident] = useState(null); // a real incident: no demos here (null while asking)
+  const refresh = () => invoke('get').then((r) => setRun(isRun(r) ? r : null)).catch((e) => {
+    setNotice(e.message);
+    setRun((was) => (was === undefined ? null : was));
+  });
   const refreshHistory = () => invoke('history').then((h) => setHistory(Array.isArray(h) ? h : [])).catch(() => setHistory([]));
 
   useEffect(() => {
     refresh();
     refreshHistory();
-    invoke('meta').then(setMeta).catch(() => setNotice('Sherlog could not be reached. Try again in a minute.'));
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
     invoke('source:status').then((r) => setSource(r || { connected: false })).catch(() => setSource({ connected: false }));
+    // unknown counts as not an incident: the server refuses a demo on a real one anyway
+    invoke('realIncident').then((r) => setIncident(!!r?.real)).catch(() => setIncident(false));
   }, []);
 
   const unfinished = isRun(run) && !['done', 'failed'].includes(run.phase);
@@ -327,17 +246,20 @@ function App() {
     }
   };
 
+  if (run === undefined) return <Spinner label="Reading Sherlog's verdict on this issue" />;
   return (
     <Stack space="space.200">
       {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
       {stalled && <SectionMessage appearance="warning"><Text>The last run stopped without finishing. Start it again below.</Text></SectionMessage>}
       {isRun(run) && !stalled && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
       {!working && (
-        <>
+        <More collapsed={isRun(run) && run.phase === 'done' && !stalled}
+          label={`Investigate again${incident === false ? ', try a demo' : ''}${history.length ? `, or see earlier runs (${history.length})` : ''}`}>
           <InvestigateThis files={files} source={source} onStart={onStart} />
-          <TrySherlog meta={meta} onStart={onStart} />
+          {incident === false && <TrySherlog onStart={onStart} />}
           <EarlierRuns runs={history} />
-        </>
+          {incident && <DemoElsewhere />}
+        </More>
       )}
     </Stack>
   );

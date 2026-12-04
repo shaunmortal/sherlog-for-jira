@@ -4,10 +4,11 @@
 import Resolver from '@forge/resolver';
 import api, { fetch, route } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
-import { Queue } from '@forge/events';
+import { InvocationError, InvocationErrorCode, Queue } from '@forge/events';
 import { chat } from '@forge/llm';
 import { makeClient, SherlogError } from './sherlog.js';
 import { checkStore, runDrill, runLocal, runStore, verifyStoreFix } from './run.js';
+import { LlmUnavailable } from './engine/agent.js';
 import SAMPLE from './samples/checkout-outage.js';
 import { countRun } from './limits.js';
 import { fixLine, toAdf, toPirAdf, toRollbackAdf, toText, whyNot } from './report.js';
@@ -15,15 +16,17 @@ import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
-import { slim } from './dashboard.js';
+import { propertyOf, slim } from './dashboard.js';
 import { canRequestRollback, pickWorkType } from './rollback.js';
-import { cleanSettings, isIncident, windowEnd } from './settings.js';
+import { DEMO_URL, authHeader, cleanSettings, windowEnd } from './settings.js';
+import { DEMO_SUMMARY, demoFields, demoWorkType, isDemoRun, isProjectKey, isRealIncident } from './demo.js';
 
 const MAX_MINUTES_AGO = 23 * 60; // Sherlog reads a store back at most a day
 
 const queue = new Queue({ key: 'sherlog-runs' });
 class Superseded extends Error {}
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
+const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
 const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample', 'monitoring']);
 // investigated inside Atlassian on Atlassian-hosted Claude, billed to the app's developer: each site has a share
 const LOCAL_KINDS = new Set(['upload', 'sample', 'monitoring']);
@@ -81,7 +84,8 @@ function cleanRequest(request) {
     throw new SherlogError('Pick a service and a fault for the drill.');
   }
   if (kind === 'upload' && !/^\d+$/.test(String(request.attachmentId || ''))) throw new SherlogError('Pick an attachment.');
-  if (kind === 'monitoring') return { kind, end: momentOf(request.end) };
+  // `demoStore`: read Sherlog's demo store whatever the site has connected (a demo incident's own run)
+  if (kind === 'monitoring') return { kind, end: momentOf(request.end), ...(request.demoStore === true ? { demoStore: true } : {}) };
   return kind === 'drill' ? { kind, service: request.service, fault: request.fault }
     : kind === 'upload' ? { kind, attachmentId: String(request.attachmentId) } : { kind };
 }
@@ -106,11 +110,14 @@ async function connectedStore() {
   return { store: kept, token: kept.demo ? null : await kvs.getSecret(TOKEN_KEY) };
 }
 
+/** Sherlog's demo store, as a connected store: no token, and its outage's truth is known. */
+const DEMO_STORE = { store: { url: DEMO_URL, demo: true }, token: null };
+
 /** GET one query_range URL from the store, straight from Atlassian, with the store's token if it has one. */
 const storeGet = (token) => async (url) => {
   let res;
   try {
-    res = await fetch(url, { headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) } });
+    res = await fetch(url, { headers: { Accept: 'application/json', ...authHeader(token) } });
   } catch (err) {
     console.error('sherlog store fetch failed', err?.message);
     throw new SherlogError('Sherlog could not reach your monitoring store. A Jira admin saves it in Sherlog settings and approves '
@@ -132,6 +139,18 @@ async function isAdmin() {
   return res.ok && !!(await res.json())?.permissions?.ADMINISTER?.havePermission;
 }
 
+/** Best effort: the verdict as a JQL-searchable issue property. A failure is logged and never fails the run. */
+async function indexVerdict(issueKey, run) {
+  try {
+    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/properties/sherlog.verdict`, {
+      method: 'PUT', headers: json, body: JSON.stringify(propertyOf(run)),
+    });
+    if (!res.ok) console.log('sherlog verdict property refused', issueKey, res.status);
+  } catch (err) {
+    console.log('sherlog verdict property failed', issueKey, err?.message ?? err);
+  }
+}
+
 const MAX_HISTORY = 5;
 const historyKey = (issueKey) => `history:${issueKey}`;
 
@@ -143,10 +162,22 @@ async function archive(issueKey, run) {
   await kvs.set(historyKey(issueKey), [slim(runKey(issueKey), run), ...earlier].slice(0, MAX_HISTORY));
 }
 
+/** The work item's type and labels, read once as the app: enough to tell a real incident. */
+async function typeAndLabels(issueKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=issuetype,labels`, { headers: json });
+  if (!res.ok) throw new SherlogError(`Jira answered ${res.status} for ${issueKey}.`);
+  return (await res.json()).fields || {};
+}
+
+const NOT_ON_INCIDENTS = 'Demos never run on a real incident, so its record stays clean. Try it on a demo incident '
+  + 'instead: Create a demo incident, in Apps → Sherlog.';
+
 async function start(issueKey, cloudId, request, by) {
   const current = await readRun(issueKey);
   if (busy(current)) return { ...current, refused: 'Sherlog is already working on this issue.' };
   const clean = cleanRequest(request);
+  // from the panel or Rovo alike: a demo would replace the incident's run and comment about the demo shop on it
+  if (isDemoRun(clean) && isRealIncident(await typeAndLabels(issueKey))) return { ...(current ?? {}), refused: NOT_ON_INCIDENTS };
   if (LOCAL_KINDS.has(clean.kind)) {
     const counted = countRun(await kvs.get(USAGE_KEY), new Date()); // ponytail: read-then-write, may undercount a burst
     if (counted.refused) return { ...(current ?? {}), refused: counted.refused };
@@ -156,7 +187,8 @@ async function start(issueKey, cloudId, request, by) {
   // then lets only the later one write
   await archive(issueKey, current);
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now() };
+  const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now(),
+    ...(clean.demoStore ? { demo: true } : {}) };
   await kvs.set(runKey(issueKey), queued);
   await queue.push({ body: { issueKey, cloudId, requestId, request: clean } });
   return queued;
@@ -176,6 +208,67 @@ resolver.define('start', async ({ payload, context }) => {
     return await start(issueKeyOf(context), context.cloudId, payload, 'person');
   } catch (err) {
     return { refused: err.message };
+  }
+});
+// the panel asks here rather than trusting its own context for the work type and labels
+resolver.define('realIncident', async ({ context }) => ({ real: isRealIncident(await typeAndLabels(issueKeyOf(context))) }));
+
+// --- "Create a demo incident": the whole loop on a practice incident, with no store connected and no admin -------
+
+/** File a practice incident as the person, then investigate it by itself from Sherlog's demo store. */
+async function createDemo(project, cloudId) {
+  if (!isProjectKey(project)) return { error: 'Pick a project.' };
+  const limited = countRun(await kvs.get(USAGE_KEY), new Date()).refused; // refuse before filing a work item with no run
+  if (limited) return { error: limited };
+  const user = api.asUser();
+  const meta = await user.requestJira(route`/rest/api/3/issue/createmeta/${project}/issuetypes`, { headers: json });
+  const types = meta.ok ? ((await meta.json()).issueTypes || []) : [];
+  const fileAs = (pick) => user.requestJira(route`/rest/api/3/issue`, {
+    method: 'POST', headers: json, body: JSON.stringify({ fields: demoFields(project, pick) }),
+  });
+  let pick = demoWorkType(types);
+  if (!pick) return { error: `You can't create work items in ${project}. Pick a project where you can.` };
+  let made = await fileAs(pick);
+  if (!made.ok && /incident/i.test(pick.type.name)) { // an Incident with required fields of its own: a Task labelled incident
+    pick = demoWorkType(types, { skipIncident: true });
+    if (pick) made = await fileAs(pick);
+  }
+  if (!made.ok) {
+    const said = await made.json().catch(() => ({}));
+    const why = [...(said.errorMessages || []), ...Object.values(said.errors || {})].join(' ');
+    return { error: `Jira refused the demo incident (${made.status})${why ? `: ${why}` : '.'}` };
+  }
+  const { key } = await made.json();
+  // investigated by itself, as a new incident is on a site with its monitoring connected
+  let refused;
+  try {
+    refused = (await start(key, cloudId, { kind: 'monitoring', demoStore: true, end: Date.now() / 1000 }, 'automation')).refused;
+  } catch (err) { // the work item exists: say so, and why its run did not start
+    console.error('sherlog demo run not started', key, err);
+    refused = err instanceof SherlogError ? err.message : 'Sherlog could not start on it. Try again in a minute.';
+  }
+  return { key, summary: DEMO_SUMMARY, ...(refused ? { refused } : {}) };
+}
+
+resolver.define('demo:create', async ({ payload, context }) => {
+  // from the dashboard, the project picked; from a panel, that work item's project
+  const project = payload?.project || context?.extension?.project?.key || issueKeyOf(context)?.replace(/-\d+$/, '');
+  try {
+    return await createDemo(project, context.cloudId);
+  } catch (err) {
+    console.error('sherlog demo incident failed', err);
+    return { error: err instanceof SherlogError ? err.message : 'The demo incident could not be created. Try again in a minute.' };
+  }
+});
+resolver.define('demo:projects', async () => {
+  try {
+    // ponytail: the first 50 projects by name; a search box if sites with more need it
+    const res = await api.asUser().requestJira(route`/rest/api/3/project/search?action=create&orderBy=name&maxResults=50`, { headers: json });
+    if (!res.ok) return { error: `Jira answered ${res.status} for your projects.` };
+    return { projects: ((await res.json()).values || []).map((p) => ({ label: `${p.name} (${p.key})`, value: p.key })) };
+  } catch (err) {
+    console.error('sherlog projects failed', err);
+    return { error: 'Your projects could not be read. Try again in a minute.' };
   }
 });
 
@@ -357,7 +450,8 @@ async function verifyFix(issueKey, cloudId) {
   const run = await readRun(issueKey);
   if (!run?.rollbackKey) return { error: 'Request the rollback first, then check the fix once it is done.' };
   if (run.kind !== 'monitoring') return { error: 'The fix can be checked for an incident investigated from monitoring.' };
-  const connected = await connectedStore();
+  // a run on the demo store is checked there, whatever the site has connected since (or never connected)
+  const connected = run.demo ? DEMO_STORE : await connectedStore();
   if (!connected) return { error: NOT_CONNECTED };
   // without the moment it read, the check would compare against the wrong window: refuse rather than guess
   if (run.end == null) return { error: 'This run is older than the fix check. Investigate from monitoring again, then check the fix.' };
@@ -372,6 +466,7 @@ async function verifyFix(issueKey, cloudId) {
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
   await kvs.set(runKey(issueKey), { ...now, fixCheck });
+  await indexVerdict(issueKey, { ...now, fixCheck });
   const body = { type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: fixLine(fixCheck) }] }] };
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
@@ -403,6 +498,19 @@ export const handler = resolver.getDefinitions();
 
 /** The queue consumer: one run, start to finish, then the comment. Delivery is at least once, so a repeat of a
     request that already started is ignored. */
+/** Atlassian's Claude stayed busy: the same request goes back on the queue (its id lets the redelivery through), in
+    60-90 s, then 120-150 s, then 180-210 s, all under STALE_MS. Not counted again against the site's limits. */
+async function retryLater(save, current, request, retried, issueKey) {
+  const wait = 60 * (retried + 1) + Math.floor(Math.random() * 30);
+  try {
+    await save({ phase: 'queued', kind: request.kind, startedAt: current.startedAt, retry: { attempt: retried + 2, of: JOB_RETRIES + 1, wait } });
+  } catch {
+    return console.log('sherlog run superseded', issueKey);
+  }
+  console.log('sherlog run retries later', issueKey, wait);
+  return new InvocationError({ retryAfter: wait, retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED, retryData: { attempt: retried + 1 } });
+}
+
 export async function runJob(event) {
   const { issueKey, cloudId, requestId, request } = event.body;
   const current = await readRun(issueKey);
@@ -420,7 +528,7 @@ export async function runJob(event) {
   try {
     const client = sherlog(cloudId);
     if (request.kind === 'monitoring') {
-      const connected = await connectedStore();
+      const connected = request.demoStore ? DEMO_STORE : await connectedStore();
       if (!connected) throw new SherlogError(NOT_CONNECTED);
       final = await runStore(connected.store, request.end, chat, storeGet(connected.token), (at) => client.demoTruth(at), save, clock);
     } else if (LOCAL_KINDS.has(request.kind)) {
@@ -431,6 +539,8 @@ export async function runJob(event) {
     }
   } catch (err) {
     if (err instanceof Superseded) return console.log('sherlog run superseded', issueKey);
+    const retried = event.retryContext?.retryCount ?? 0;
+    if (err instanceof LlmUnavailable && retried < JOB_RETRIES) return retryLater(save, current, request, retried, issueKey);
     console.error('sherlog run failed', issueKey, request.kind, err instanceof SherlogError ? err.message : err);
     await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' })
       .catch(() => console.log('sherlog run superseded', issueKey));
@@ -444,6 +554,7 @@ export async function runJob(event) {
     commented = false;
   }
   await save(commented ? { ...final, commented: true } : { ...final, commentError: 'The verdict is here, but Jira refused the comment.' })
+    .then(() => indexVerdict(issueKey, final))
     .catch(() => console.log('sherlog run superseded', issueKey));
 }
 
@@ -538,17 +649,21 @@ export async function reviewAction(payload) {
 }
 
 /** Automatic: a new incident on a site with its monitoring connected is investigated from the store at once, before
-    anyone opens it. Other work items, and sites without a store or with automatic runs off, are left alone. */
+    anyone opens it. Other work items, demo incidents (they start their own run), and sites without a store or with
+    automatic runs off, are left alone. */
 export async function onIssueCreated(event, context) {
   const kept = await kvs.get(SOURCE_KEY);
   const key = event?.issue?.key;
   if (!kept?.url || kept.auto === false || !key) return;
   let fields = event.issue.fields;
-  if (!fields?.issuetype) {
-    const res = await api.asApp().requestJira(route`/rest/api/3/issue/${key}?fields=issuetype,labels`, { headers: json });
-    fields = res.ok ? (await res.json()).fields : null;
+  if (!fields?.issuetype || !fields.labels) { // the event can leave the type or the labels out: ask Jira once
+    try {
+      fields = { ...fields, ...(await typeAndLabels(key)) };
+    } catch (err) {
+      console.error('sherlog could not read the new work item', key, err.message);
+    }
   }
-  if (!isIncident(fields)) return;
+  if (!isRealIncident(fields)) return;
   try {
     const state = await start(key, cloudIdOf(context), { kind: 'monitoring', end: Date.now() / 1000 }, 'automation');
     console.log('sherlog automatic monitoring run', key, state.refused || state.phase);

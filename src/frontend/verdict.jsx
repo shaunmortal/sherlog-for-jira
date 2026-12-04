@@ -1,0 +1,170 @@
+import React from 'react';
+import {
+  Box, Code, DynamicTable, Heading, Inline, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
+} from '@forge/react';
+import { sureRecord, sureWords } from '../calibration.js';
+import { title, whereLine } from '../report.js';
+import {
+  checksOf, citedBy, duelWords, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
+} from './verdict-words.js';
+
+// the words carry the meaning, so colour is never the only signal
+const mark = (ok) => (ok === true ? '✓ ' : ok === false ? '✗ ' : '');
+const look = (ok) => (ok === true ? 'success' : ok === false ? 'removed' : 'default');
+const LOZENGE_MAX = 320; // UI Kit's default of 200 px cuts "✓ Explains all 3 abnormal services"
+const tabBody = xcss({ paddingBlockStart: 'space.150' });
+
+/** "Very likely: suspects this sure were right 165 times in 167 on 252 real outages." */
+const howSure = (confidence) => `${sentence(sureWords(confidence))}: ${sureRecord(confidence)}.`;
+
+/** The verdict at a glance: the answer or the hand-over, how sure in words, and the checks it passed. */
+export function VerdictHeader({ run, automatic }) {
+  const v = run.verdict || {};
+  const top = v.causes?.[0];
+  return (
+    <Stack space="space.100">
+      <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>
+      <Heading as="h3">{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Heading>
+      {v.answer && <Text>{howSure(top?.confidence)}</Text>}
+      {!v.answer && <Text>{sentence(`${v.escalation || 'no verified answer'}.`)}</Text>}
+      {!v.answer && top && <Text>{`First suspect: ${top.service}. ${howSure(top.confidence)}`}</Text>}
+      <Inline space="space.075" shouldWrap>
+        {checksOf(run).map((c) => (
+          <Lozenge key={c.label} appearance={look(c.ok)} maxWidth={LOZENGE_MAX}>{mark(c.ok) + c.label}</Lozenge>
+        ))}
+      </Inline>
+    </Stack>
+  );
+}
+
+/** Why this answer, what proved it, and what was really broken where that is known. */
+function Why({ run }) {
+  const v = run.verdict || {};
+  const top = v.causes?.[0];
+  const lines = [
+    ['Proof by rollback', rollbackWords(run.rollback)],
+    ['What was really broken', truthWords(run.truth)],
+    ['Sherlog vs Moriarty', duelWords(run.duel)],
+    ['How it was checked', routeLine(run)],
+  ].filter(([, line]) => line);
+  return (
+    <Stack space="space.100">
+      {top?.reason
+        ? <Text><Strong>{v.answer ? `Why ${v.answer}: ` : `Why ${top.service} was the first suspect: `}</Strong>{top.reason}</Text>
+        : <Text>Sherlog gave no reason for this run.</Text>}
+      {lines.map(([label, line]) => <Text key={label}><Strong>{`${label}: `}</Strong>{line}</Text>)}
+      <Text size="small">{whereLine(run)}</Text>
+    </Stack>
+  );
+}
+
+const RULED_OUT_HEAD = { cells: [
+  { key: 'service', content: 'Service', width: 22 },
+  { key: 'status', content: 'Status', width: 28 },
+  { key: 'why', content: 'Why it is not the cause', width: 50 },
+] };
+
+/** Why not each other suspect, one row each. */
+function RuledOut({ run }) {
+  const v = run.verdict || {};
+  const rows = Object.entries(v.why_not || {}).map(([service, why]) => {
+    const role = roleOf(v, service);
+    return { key: service, cells: [
+      { key: 'service', content: <Code>{service}</Code> },
+      { key: 'status', content: <Lozenge appearance={role.appearance} maxWidth={LOZENGE_MAX}>{role.label}</Lozenge> },
+      { key: 'why', content: reasonWords(why) },
+    ] };
+  });
+  const none = v.answer ? 'No other service was a suspect.' : 'Sherlog handed this to a person, so it ruled nothing out.';
+  return <DynamicTable label="Why each other suspect is not the cause" head={RULED_OUT_HEAD} rows={rows} emptyView={<Text>{none}</Text>} />;
+}
+
+const EVIDENCE_HEAD = { cells: [
+  { key: 'id', content: 'Call', width: 10 },
+  { key: 'read', content: 'What Sherlog read', width: 32 },
+  { key: 'saw', content: 'What it showed', width: 36 },
+  { key: 'cited', content: 'Cited for', width: 22 },
+] };
+
+/** The read-only calls, in plain words, with the call id that citations name and who cited it. */
+function Evidence({ run }) {
+  const trail = run.trail || [];
+  const causes = (run.verdict?.causes || []).slice(0, 3);
+  const cited = citedBy(causes);
+  const rows = trail.map((c) => ({ key: c.id, cells: [
+    { key: 'id', content: <Code>{c.id}</Code> },
+    { key: 'read', content: readOf(c.call) },
+    { key: 'saw', content: sawOf(c.saw) },
+    { key: 'cited', content: (
+      <Inline space="space.050" shouldWrap>
+        {(cited.get(c.id) || []).map((s) => (
+          <Lozenge key={s.service} appearance={look(s.verified)} maxWidth={LOZENGE_MAX}>
+            {s.verified ? `✓ ${s.service}` : `✗ ${s.service}, failed the check`}
+          </Lozenge>
+        ))}
+      </Inline>
+    ) },
+  ] }));
+  return (
+    <Stack space="space.100">
+      <Text>Sherlog read the incident only through these read-only calls. Plain code then checked that the calls each suspect cites show that suspect abnormal.</Text>
+      <DynamicTable label="The read-only calls Sherlog made, and which suspect cited each" head={EVIDENCE_HEAD} rows={rows}
+        emptyView={<Text>No calls were kept for this run.</Text>} />
+      {causes.length > 0 && <Text weight="bold">What plain code checked</Text>}
+      {causes.map((c) => (
+        <Text key={c.service}>
+          {`${c.verified ? '✓' : '✗'} ${c.service} cites ${(c.evidence || []).join(', ') || 'no call'}: ${c.verify_note || (c.verified ? 'verified' : 'rejected')}`}
+        </Text>
+      ))}
+    </Stack>
+  );
+}
+
+/** The ticket note and the customer update: drafts a person reviews; Sherlog sends nothing. */
+function Drafts({ run }) {
+  const v = run.verdict || {};
+  if (!v.ticket_note && !v.customer_update) return <Text>Sherlog wrote no drafts for this run.</Text>;
+  return (
+    <Stack space="space.150">
+      <SectionMessage appearance="information" title="Drafts only">
+        <Text>Sherlog sends nothing. A person reviews these, then sends or edits them.</Text>
+      </SectionMessage>
+      {v.ticket_note && (
+        <Stack space="space.050">
+          <Inline space="space.100" alignBlock="center"><Heading as="h4">Ticket note</Heading><Lozenge>Draft</Lozenge></Inline>
+          <Text>{v.ticket_note}</Text>
+        </Stack>
+      )}
+      {v.customer_update && (
+        <Stack space="space.050">
+          <Inline space="space.100" alignBlock="center"><Heading as="h4">Customer update</Heading><Lozenge>Draft for a person to send</Lozenge></Inline>
+          <Text>{v.customer_update}</Text>
+          {v.update_flags?.length > 0 && (
+            <SectionMessage appearance="warning" title="Check before sending">
+              <Text>{v.update_flags.join('; ')}</Text>
+            </SectionMessage>
+          )}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+/** The rest of the verdict, one tab each: why, what was ruled out, the evidence, the drafts. */
+export function VerdictTabs({ run }) {
+  const ruledOut = Object.keys(run.verdict?.why_not || {}).length;
+  return (
+    <Tabs id="sherlog-verdict-tabs">
+      <TabList>
+        <Tab>Why</Tab>
+        <Tab>{`Ruled out (${ruledOut})`}</Tab>
+        <Tab>{`Evidence (${(run.trail || []).length})`}</Tab>
+        <Tab>Drafts</Tab>
+      </TabList>
+      <TabPanel><Box xcss={tabBody}><Why run={run} /></Box></TabPanel>
+      <TabPanel><Box xcss={tabBody}><RuledOut run={run} /></Box></TabPanel>
+      <TabPanel><Box xcss={tabBody}><Evidence run={run} /></Box></TabPanel>
+      <TabPanel><Box xcss={tabBody}><Drafts run={run} /></Box></TabPanel>
+    </Tabs>
+  );
+}

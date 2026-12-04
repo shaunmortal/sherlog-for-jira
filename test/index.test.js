@@ -37,14 +37,19 @@ mock.module('@forge/kvs', {
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
-mock.module('@forge/events', { namedExports: { Queue: class { async push(e) { pushed.push(e); } } } });
+mock.module('@forge/events', { namedExports: {
+  Queue: class { async push(e) { pushed.push(e); } },
+  InvocationError: class { constructor(retryOptions) { this.retryOptions = retryOptions; } },
+  InvocationErrorCode: { FUNCTION_UPSTREAM_RATE_LIMITED: 'FUNCTION_UPSTREAM_RATE_LIMITED' },
+} });
 mock.module('@forge/resolver', {
   defaultExport: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return defs; } },
 });
 mock.module('@forge/api', {
   defaultExport: {
-    asUser: () => ({ requestJira: (...a) => jira(...a), requestConfluence: (...a) => jira(...a) }),
-    asApp: () => ({ requestJira: (...a) => jira(...a) }),
+    // the third argument says who asked, for the tests that care
+    asUser: () => ({ requestJira: (p, o) => jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
+    asApp: () => ({ requestJira: (p, o) => jira(p, o, 'app') }),
   },
   namedExports: {
     fetch: (...a) => sherlogFetch(...a),
@@ -94,6 +99,28 @@ test('a repeated queue delivery is ignored, and a run replaced by a newer one ne
   assert.equal(store.get('run:INC-1').phase, 'queued');
   await index.runJob({ body: { issueKey: 'INC-1', cloudId: 'c1', requestId: 'A', request: { kind: 'sample' } } });
   assert.equal(store.get('run:INC-1').requestId, 'B'); // the old delivery again: skipped
+});
+
+test("while Atlassian's Claude stays busy the run goes back on the queue, then fails plainly; never a verdict", async (t) => {
+  t.mock.method(Math, 'random', () => 0); // no waiting between the quick retries
+  llm = async () => { throw Object.assign(new Error('slow down'), { status: 429 }); };
+  const posted = [];
+  jira = async (path, opts = {}) => {
+    if (String(path).endsWith('/comment')) posted.push(opts);
+    return ok({}, 201);
+  };
+  store.set('run:INC-9', { phase: 'queued', kind: 'sample', requestId: 'Q', startedAt: 1, updatedAt: Date.now() });
+  const again = await index.runJob({ body: { issueKey: 'INC-9', cloudId: 'c1', requestId: 'Q', request: { kind: 'sample' } } });
+  assert.equal(again.retryOptions.retryAfter, 60);
+  assert.equal(again.retryOptions.retryReason, 'FUNCTION_UPSTREAM_RATE_LIMITED');
+  assert.deepEqual(store.get('run:INC-9').retry, { attempt: 2, of: 4, wait: 60 });
+  assert.equal(store.get('run:INC-9').phase, 'queued');
+  const last = await index.runJob({ body: { issueKey: 'INC-9', cloudId: 'c1', requestId: 'Q', request: { kind: 'sample' } },
+    retryContext: { retryCount: 3 } });
+  assert.equal(last, undefined);
+  assert.equal(store.get('run:INC-9').phase, 'failed');
+  assert.match(store.get('run:INC-9').error, /rate limit/);
+  assert.equal(posted.length, 0);
 });
 
 test('only a Jira admin can change the monitoring settings, and the token is kept as a secret', async () => {
@@ -229,6 +256,24 @@ test('the sample is investigated inside Atlassian on its Claude, and the verdict
   assert.equal(posted[0].properties[0].value.internal, true);
 });
 
+test('a finished run is also written as the issue property sherlog.verdict, for JQL', async () => {
+  const script = [
+    [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: JSON.stringify({ service: 'cache', metric: 'latency_ms' }) } }],
+    [{ id: 'b', type: 'function', function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: 'cache', fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' }) } }],
+  ];
+  llm = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  const puts = [];
+  jira = async (path, opts = {}) => {
+    if (String(path).includes('/properties/sherlog.verdict') && opts.method === 'PUT') puts.push(JSON.parse(opts.body));
+    return ok({}, 201);
+  };
+  store.set('run:INC-8', { phase: 'queued', kind: 'sample', requestId: 'P', updatedAt: Date.now() });
+  await index.runJob({ body: { issueKey: 'INC-8', cloudId: 'c1', requestId: 'P', request: { kind: 'sample' } } });
+  assert.equal(puts.length, 1);
+  assert.equal(puts[0].state, 'answered');
+  assert.equal(puts[0].root, 'cache');
+});
+
 test("each site's share of investigations on Atlassian-hosted Claude is enforced when a run starts", async () => {
   const hour = new Date().toISOString().slice(0, 13);
   store.set('usage', { hour, hourRuns: 20, day: hour.slice(0, 10), dayRuns: 20 });
@@ -259,4 +304,162 @@ test("testing a team's store reads it straight from Atlassian, with its token, a
   }
   assert.equal(asked.length, 4);
   assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?') && a.auth === 'Bearer t0k'));
+});
+
+// --- demos stay off real incidents; "Create a demo incident" runs the whole loop on a practice one ----------------
+
+/** Jira's answer for a work item's type and labels, per issue key; anything else answers as `rest` does. */
+const workItems = (items, rest = async () => ok({})) => async (path, opts, as) => {
+  const key = String(path).match(/\/issue\/([A-Z]+-\d+)\?fields=issuetype,labels$/)?.[1];
+  return key ? ok({ fields: items[key] }) : rest(path, opts, as);
+};
+const DEMO_URL = 'https://sherlog-jade.vercel.app/demo/prometheus';
+
+test('a demo never runs on a real incident, from the panel or Rovo, so its own run and comments stay', async () => {
+  jira = workItems({
+    'INC-1': { issuetype: { name: '[System] Incident' }, labels: [] },
+    'INC-2': { issuetype: { name: 'Task' }, labels: ['Incident'] },
+  }, async () => ok({ key: 'INC-1', fields: { summary: 'Checkout down' } }));
+  store.set('run:INC-1', { phase: 'done', kind: 'monitoring', updatedAt: 1, verdict: { answer: 'cache', causes: [] } });
+  for (const request of [{ kind: 'sample' }, { kind: 'moriarty' }, { kind: 'drill', service: 'payments', fault: 'latency' },
+    { kind: 'monitoring', demoStore: true }]) {
+    assert.match((await call('start', request, 'INC-1')).refused, /never run on a real incident.*Create a demo incident/, request.kind);
+  }
+  assert.match((await call('start', { kind: 'sample' }, 'INC-2')).refused, /real incident/); // labelled incident
+  assert.match(await index.sampleAction({ issueKey: 'INC-1' }, { cloudId: 'c1' }), /Create a demo incident/);
+  assert.equal(pushed.length, 0);
+  assert.equal(store.get('run:INC-1').verdict.answer, 'cache');
+  assert.equal(store.get('usage'), undefined); // a refusal costs none of the site's share
+  assert.equal((await call('realIncident', {}, 'INC-1')).real, true);
+  assert.equal((await call('start', { kind: 'monitoring', end: Date.now() / 1000 }, 'INC-1')).phase, 'queued'); // its own investigation still runs
+});
+
+test('a demo still runs on a Task, and on a demo incident', async () => {
+  jira = workItems({
+    'DEV-1': { issuetype: { name: 'Task' }, labels: [] },
+    'OPS-3': { issuetype: { name: '[System] Incident' }, labels: ['sherlog-demo'] },
+  });
+  assert.equal((await call('start', { kind: 'sample' }, 'DEV-1')).phase, 'queued');
+  assert.equal((await call('start', { kind: 'moriarty' }, 'OPS-3')).phase, 'queued');
+  assert.equal(pushed.length, 2);
+  assert.equal((await call('realIncident', {}, 'DEV-1')).real, false);
+  assert.equal((await call('realIncident', {}, 'OPS-3')).real, false);
+});
+
+test('Create a demo incident files it as the person, labelled, and queues its own run from the demo store', async () => {
+  const filed = [];
+  const types = { OPS: [{ id: '10', name: 'Task' }, { id: '11', name: '[System] Incident' }, { id: '12', name: 'Sub-task', subtask: true }],
+    DEV: [{ id: '20', name: 'Story' }, { id: '21', name: 'Task' }] };
+  jira = async (path, opts = {}, as) => {
+    const p = String(path);
+    const project = p.match(/createmeta\/([A-Z]+)\/issuetypes/)?.[1];
+    if (project) return ok({ issueTypes: types[project] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      const { fields } = JSON.parse(opts.body);
+      filed.push({ as, fields });
+      return ok({ key: `${fields.project.key}-${filed.length}` }, 201);
+    }
+    const key = p.match(/\/issue\/([A-Z]+-\d+)\?fields=issuetype,labels$/)?.[1];
+    if (key) return ok({ fields: { issuetype: { name: 'whatever was filed' }, labels: filed.find((f) => key.startsWith(f.fields.project.key)).fields.labels } });
+    return ok({});
+  };
+  const made = await call('demo:create', { project: 'OPS' });
+  assert.deepEqual(made, { key: 'OPS-1', summary: '[Demo] Shoppers see slow pages and failed orders' });
+  assert.equal(filed[0].as, 'user');
+  assert.equal(filed[0].fields.issuetype.id, '11'); // the project's Incident type
+  assert.deepEqual(filed[0].fields.labels, ['sherlog-demo']);
+  assert.equal(filed[0].fields.summary, '[Demo] Shoppers see slow pages and failed orders');
+  assert.match(filed[0].fields.description.content[0].content[0].text, /Practice incident/);
+  assert.equal(pushed.length, 1);
+  const { issueKey, request } = pushed[0].body;
+  assert.equal(issueKey, 'OPS-1');
+  assert.equal(request.kind, 'monitoring');
+  assert.equal(request.demoStore, true);
+  assert.ok(Math.abs(request.end - Date.now() / 1000) < 5);
+  assert.equal(store.get('run:OPS-1').by, 'automation');
+  assert.equal(store.get('run:OPS-1').demo, true);
+  // from a panel: that work item's project; with no Incident type there, a Task labelled incident
+  assert.equal((await call('demo:create', {}, 'DEV-7')).key, 'DEV-2');
+  assert.equal(filed[1].fields.issuetype.id, '21');
+  assert.deepEqual(filed[1].fields.labels, ['incident', 'sherlog-demo']);
+  assert.match((await call('demo:create', { project: 'ops; drop' })).error, /Pick a project/);
+  assert.equal(filed.length, 2);
+});
+
+test("an Incident type with required fields of its own falls back to a Task labelled incident; the picker lists where the person can create", async () => {
+  const filed = [];
+  let refuseAll = false;
+  jira = workItems({ 'OPS-2': { issuetype: { name: 'Task' }, labels: ['incident', 'sherlog-demo'] } }, async (path, opts = {}, as) => {
+    const p = String(path);
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '10', name: 'Task' }, { id: '11', name: 'Incident' }] });
+    if (p.includes('project/search')) return ok({ values: [{ id: '1', key: 'OPS', name: 'Operations' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      filed.push(JSON.parse(opts.body).fields.issuetype.id);
+      return refuseAll || filed.length === 1 ? ok({ errors: { customfield_1: 'Urgency is required.' } }, 400) : ok({ key: 'OPS-2' }, 201);
+    }
+    return ok({});
+  });
+  const made = await call('demo:create', { project: 'OPS' });
+  assert.equal(made.key, 'OPS-2');
+  assert.deepEqual(filed, ['11', '10']);
+  refuseAll = true;
+  assert.match((await call('demo:create', { project: 'OPS' })).error, /Jira refused the demo incident \(400\): Urgency is required/);
+  let asked;
+  const rest = jira;
+  jira = async (path, opts, as) => { asked = { path: String(path), as }; return rest(path, opts, as); };
+  assert.deepEqual((await call('demo:projects')).projects, [{ label: 'Operations (OPS)', value: 'OPS' }]);
+  assert.match(asked.path, /project\/search\?action=create/);
+  assert.equal(asked.as, 'user');
+});
+
+test("a demo incident's run reads Sherlog's demo store, with no token, when no store is connected", async () => {
+  const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
+  const demo = fixtures.stores['demo-store'];
+  store.set('run:OPS-1', { phase: 'queued', kind: 'monitoring', requestId: 'D', by: 'automation', demo: true, updatedAt: Date.now() });
+  const asked = [];
+  sherlogFetch = async (url, init) => {
+    asked.push({ url, auth: init?.headers?.Authorization });
+    const answer = url.includes('/truth?') ? { root: 'email', fault: 'errors' } : demo.answers[new URL(url).searchParams.get('query')];
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  };
+  const script = [
+    [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"email","metric":"error_rate"}' } }],
+    [{ id: 'b', type: 'function', function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: 'email', fault_type: 'errors', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' }) } }],
+  ];
+  llm = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  await index.runJob({ body: { issueKey: 'OPS-1', cloudId: 'c1', requestId: 'D', request: { kind: 'monitoring', demoStore: true, end: demo.end } } });
+  const run = store.get('run:OPS-1');
+  assert.equal(store.get('source'), undefined);
+  assert.equal(run.phase, 'done', run.error);
+  assert.equal(run.demo, true);
+  assert.equal(run.verdict.answer, 'email');
+  assert.equal(run.truth.root, 'email');
+  assert.equal(run.commented, true);
+  const reads = asked.filter((a) => a.url.includes('/api/v1/query_range?'));
+  assert.equal(reads.length, 4);
+  assert.ok(reads.every((a) => a.url.startsWith(`${DEMO_URL}/api/v1/query_range?`) && a.auth === undefined));
+});
+
+test("a demo incident's fix is checked on the demo store, with no store connected", async () => {
+  store.set('run:OPS-1', { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, rollbackKey: 'OPS-2',
+    verdict: { answer: 'email', causes: [] } });
+  let asked;
+  sherlogFetch = async (url, init) => {
+    asked = { url, body: JSON.parse(init.body) };
+    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared: true, still_abnormal: [], method: 'replay' }) };
+  };
+  const { fixCheck } = await call('verifyFix', {}, 'OPS-1');
+  assert.equal(fixCheck.cleared, true);
+  assert.deepEqual(asked.body, { source: { url: DEMO_URL }, end: 1700, rolled_back: 'email' });
+});
+
+test('the new-incident trigger leaves a demo incident alone, which starts its own run', async () => {
+  store.set('source', { url: DEMO_URL, auto: true, demo: true });
+  await index.onIssueCreated({ issue: { key: 'OPS-1', fields: { issuetype: { name: 'Incident' }, labels: ['sherlog-demo'] } } }, { cloudId: 'c1' });
+  jira = workItems({ 'OPS-2': { issuetype: { name: 'Incident' }, labels: ['sherlog-demo'] }, 'OPS-3': { issuetype: { name: 'Incident' }, labels: [] } });
+  await index.onIssueCreated({ issue: { key: 'OPS-2', fields: { issuetype: { name: 'Incident' } } } }, { cloudId: 'c1' }); // labels left out
+  assert.equal(pushed.length, 0);
+  await index.onIssueCreated({ issue: { key: 'OPS-3', fields: { issuetype: { name: 'Incident' } } } }, { cloudId: 'c1' }); // a real one
+  assert.equal(pushed.length, 1);
+  assert.equal(pushed[0].body.issueKey, 'OPS-3');
 });

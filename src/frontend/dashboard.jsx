@@ -4,6 +4,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { summarize, toRow } from '../dashboard.js';
+import { CreateDemo } from './create-demo.jsx';
 
 const tile = xcss({
   borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius',
@@ -58,30 +59,49 @@ function rowOf(run) {
   };
 }
 
+/** The whole loop on a practice incident: no store connected, no admin, nothing of the team's touched. */
+function DemoLab() {
+  return (
+    <Stack space="space.100">
+      <Heading as="h3">See the whole loop on a demo incident</Heading>
+      <Text>
+        Sherlog files a practice incident in the project you pick, reads 10 minutes of its demo shop's monitoring by
+        itself, and posts the verdict there in about a minute. Then request the rollback, verify the fix and write the
+        review. Nothing touches your systems, and no admin setup is needed.
+      </Text>
+      <CreateDemo pickProject />
+    </Stack>
+  );
+}
+
+function Runs({ data }) {
+  if (!data) return <Spinner label="Loading Sherlog's investigations" />;
+  if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
+  if (!data.runs.length) {
+    return <EmptyState header="No investigations yet"
+      description="Create a demo incident above, or open any issue and use the Sherlog panel: investigate the sample outage, or run a drill on a real system." />;
+  }
+  return (
+    <>
+      <Totals runs={data.runs} />
+      <DynamicTable label="Sherlog investigations on this site" head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
+    </>
+  );
+}
+
 function App() {
   const [data, setData] = useState(null);
   useEffect(() => {
     invoke('dashboard').then(setData).catch(() => setData({ error: 'Sherlog could not be reached. Try again in a minute.' }));
   }, []);
-  if (!data) return <Spinner label="Loading Sherlog's investigations" />;
-  if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
   return (
     <Stack space="space.300">
-      <Stack space="space.100">
-        <Text>
-          Every investigation on this site that you can see: what ran, Sherlog's verdict, whether a real rollback proved
-          it, and what your team said. A Claude agent investigates with read-only tools; plain code checks every citation.
-        </Text>
-      </Stack>
-      {data.runs.length ? (
-        <>
-          <Totals runs={data.runs} />
-          <DynamicTable head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
-        </>
-      ) : (
-        <EmptyState header="No investigations yet"
-          description="Open any issue and use the Sherlog panel: run a drill on a real system, or investigate the sample outage in one click." />
-      )}
+      <Text>
+        Every investigation on this site that you can see: what ran, Sherlog's verdict, whether a real rollback proved
+        it, and what your team said. A Claude agent investigates with read-only tools; plain code checks every citation.
+      </Text>
+      <DemoLab />
+      <Runs data={data} />
     </Stack>
   );
 }

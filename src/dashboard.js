@@ -1,7 +1,8 @@
 // Every Sherlog run on the site, as the dashboard shows it: totals that say what they are out of, and one row per
 // issue. Plain values only, so this is tested without Forge.
 
-const pct = (x) => `${Math.round(100 * (x || 0))}%`;
+import { sureWords } from './calibration.js';
+
 const LAB = new Set(['drill', 'moriarty']);
 
 /** What the page needs from a stored run, and nothing else: no drafts, no reasons, no telemetry. */
@@ -58,7 +59,7 @@ function verdictText(run) {
   if (run.phase !== 'done') return 'Working…';
   const v = run.verdict || {};
   const top = v.causes?.[0];
-  if (v.answer) return `${v.answer} · ${pct(top?.confidence)}`;
+  if (v.answer) return `${v.answer} · ${sureWords(top?.confidence)}`;
   return `Handed to a person${top ? ` · first suspect ${top.service}` : ''}`;
 }
 
@@ -77,4 +78,19 @@ export function toRow(run) {
       : run.fixCheck ? (run.fixCheck.cleared ? 'Fix verified' : 'Fix did not clear it') : 'n/a',
     proved: !!(run.rollback?.proves || run.fixCheck?.cleared), team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
   };
+}
+
+/** The verdict as the issue property `sherlog.verdict`, indexed for JQL: `sherlogState = answered`,
+    `sherlogRoot = payments`, `sherlogProof = fix_failed`. Searchable, never trusted: app storage is the record. */
+export function propertyOf(run) {
+  const v = run?.verdict || {};
+  const top = v.causes?.[0];
+  let state = 'investigating';
+  if (run?.phase === 'failed') state = 'failed';
+  else if (run?.phase === 'done') state = v.answer ? 'answered' : 'handed_over';
+  let proof = 'none';
+  if (run?.fixCheck) proof = run.fixCheck.cleared ? 'fix_verified' : 'fix_failed';
+  else if (run?.rollback) proof = run.rollback.proves ? 'rollback_stopped' : 'rollback_failed';
+  return { state, root: v.answer || '', suspect: top?.service || '', confidence: Math.round(100 * (top?.confidence || 0)),
+    proof, kind: run?.kind || '' };
 }

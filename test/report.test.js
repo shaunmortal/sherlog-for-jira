@@ -31,7 +31,7 @@ test('the comment is valid ADF with no empty text and every part of the verdict'
 
 test('a hand-over says so and names the first suspect', () => {
   const handed = { ...DONE, verdict: { ...DONE.verdict, answer: null, escalation: 'confidence 70% is below 80%' } };
-  assert.match(headline(handed), /Handed to a person: confidence 70% is below 80%\. First suspect: payments \(90% sure\)/);
+  assert.match(headline(handed), /Handed to a person: confidence 70% is below 80%\. First suspect: payments \(very likely: suspects this sure were right 165 times in 167 on 252 real outages \(the model said 90%\)\)/);
   assert.ok(texts(toAdf(handed)).join('').includes('Handed to a person'));
 });
 
@@ -85,4 +85,15 @@ test('the report says where the investigation ran: inside Atlassian for the team
   const done = (kind) => JSON.stringify(toAdf({ phase: 'done', kind, verdict: { answer: 'cache', causes: [] } }));
   for (const kind of ['upload', 'sample', 'monitoring']) assert.match(done(kind), /inside Atlassian on Atlassian-hosted Claude/);
   assert.match(done('drill'), /in Sherlog's lab/);
+});
+
+test('how sure is said in words, with what that level has meant on real outages, and no "1 of the 1"', () => {
+  const sure = (c) => headline({ ...DONE, verdict: { ...DONE.verdict, causes: [{ ...DONE.verdict.causes[0], confidence: c }] } });
+  assert.match(sure(0.85), /Root cause: payments · very likely · citations checked by code/);
+  assert.match(sure(0.84), /· likely ·/);
+  const one = { ...DONE, verdict: { ...DONE.verdict, blast: { abnormal: ['payments'], explained: ['payments'] } } };
+  assert.match(headline(one), /explains the 1 abnormal service$/);
+  const all = { ...DONE, verdict: { ...DONE.verdict, blast: { abnormal: ['payments', 'orders'], explained: ['payments', 'orders'] } } };
+  assert.match(headline(all), /explains all 2 abnormal services$/);
+  assert.ok(texts(toAdf(DONE)).join('').includes('How sure: '));
 });

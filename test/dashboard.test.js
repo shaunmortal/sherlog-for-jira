@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize, toRow, slim } from '../src/dashboard.js';
+import { summarize, toRow, slim, propertyOf } from '../src/dashboard.js';
 
 const RUNS = [
   { issueKey: 'INC-1', kind: 'drill', phase: 'done', service: 'payments', fault: 'latency', updatedAt: 3,
@@ -28,7 +28,7 @@ test('the totals count only finished runs, and say what each number is out of', 
 });
 
 test('a row says what was run, the verdict, the proof and what the team said', () => {
-  assert.deepEqual(toRow(RUNS[0]), { issueKey: 'INC-1', what: 'Drill: payments · latency', verdict: 'payments · 85%',
+  assert.deepEqual(toRow(RUNS[0]), { issueKey: 'INC-1', what: 'Drill: payments · latency', verdict: 'payments · very likely',
     answered: true, proof: 'Outage stopped', proved: true, team: 'n/a: the lab knows the truth', review: 'https://x/p', when: 3 });
   assert.equal(toRow(RUNS[2]).verdict, 'Handed to a person · first suspect catalog');
   assert.equal(toRow(RUNS[2]).proof, 'Outage kept going');
@@ -60,4 +60,15 @@ test("the team's fix checks are counted apart from the lab's rollbacks", () => {
   assert.equal(t.fixChecked, 2);
   assert.equal(t.fixVerified, 1);
   assert.equal(t.rolledBack, 0);
+});
+
+test('the verdict as a JQL-searchable property: what state, which service, how sure, what proved it', () => {
+  const answered = { phase: 'done', kind: 'monitoring', verdict: { answer: 'payments', causes: [{ service: 'payments', confidence: 0.85 }] },
+    fixCheck: { cleared: true } };
+  assert.deepEqual(propertyOf(answered), { state: 'answered', root: 'payments', suspect: 'payments', confidence: 85, proof: 'fix_verified', kind: 'monitoring' });
+  const handed = { phase: 'done', kind: 'upload', verdict: { answer: null, causes: [{ service: 'cart', confidence: 0.6 }] } };
+  assert.deepEqual(propertyOf(handed), { state: 'handed_over', root: '', suspect: 'cart', confidence: 60, proof: 'none', kind: 'upload' });
+  assert.equal(propertyOf({ phase: 'done', kind: 'drill', verdict: { answer: 'a', causes: [] }, rollback: { proves: true } }).proof, 'rollback_stopped');
+  assert.equal(propertyOf({ phase: 'failed' }).state, 'failed');
+  assert.equal(propertyOf({ phase: 'investigating' }).state, 'investigating');
 });
