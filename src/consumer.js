@@ -1,7 +1,6 @@
 // The queue consumer: one run, start to finish (up to 900 s, outside any resolver's 25 s), then the comment. The
 // panel and Rovo read its progress from the app's storage.
 import { InvocationError, InvocationErrorCode } from '@forge/events';
-import { kvs } from '@forge/kvs';
 import { chat } from '@forge/llm';
 import { SherlogError } from './sherlog.js';
 import { runDrill, runLocal, runStore } from './run.js';
@@ -10,7 +9,7 @@ import SAMPLE from './samples/checkout-outage.js';
 import { toAdf } from './report.js';
 import { demoGet, demoTruth } from './demo-store.js';
 import { LOCAL_KINDS } from './start.js';
-import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, lokiGet, postInternal, readAttachment, readRun, runKey, sherlog, storeGet } from './shared.js';
+import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, lokiGet, postInternal, readAttachment, readRun, saveRun, sherlog, storeGet } from './shared.js';
 
 class Superseded extends Error {}
 const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
@@ -49,7 +48,7 @@ export async function runJob(event) {
   // a run that a newer one replaced (after it went stale) must never write over the newer one
   const save = async (state) => {
     if ((await readRun(issueKey))?.requestId !== requestId) throw new Superseded();
-    await kvs.set(runKey(issueKey), { ...state, requestId, by: current.by, updatedAt: Date.now() });
+    await saveRun(issueKey, { ...state, requestId, by: current.by, updatedAt: Date.now() });
   };
   let final;
   try {

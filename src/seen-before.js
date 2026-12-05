@@ -46,11 +46,11 @@ export async function seenBefore(issueKey, run) {
   const none = { service: current ? rootOf(current) : null, metric: current?.metric ?? null, sameReading: false, matches: [], more: 0 };
   if (!current || !rootOf(current) || !worldOf(current)) return none;
   try {
-    // ponytail: the dashboard's listing, which stops after about 300 runs; an index by root cause if a site outgrows it
+    // ponytail: the dashboard's listing, the newest 300 runs on the site; an index by root cause if a site outgrows it
     const found = matchesOf(current, await storedRuns());
     if (!found.length) return none;
     const visible = await visibleIssues(found.map((r) => r.issueKey));
-    const seen = found.filter((r) => visible.has(r.issueKey)).map((r) => shown(r, visible.get(r.issueKey), current.metric));
+    const seen = found.filter((r) => visible.has(r.issueKey)).map((r) => shown(r, visible.get(r.issueKey).summary, current.metric));
     return { ...none, sameReading: seen.length > 0 && seen.every((m) => m.sameReading), matches: seen.slice(0, SEEN_SHOWN),
       more: Math.max(0, seen.length - SEEN_SHOWN) };
   } catch (err) {

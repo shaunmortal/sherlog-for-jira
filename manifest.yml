@@ -325,6 +325,16 @@ app:
             type: integer
           version:
             type: integer
+      # when each issue's run was last kept (saveRun in src/shared.js), one row per issue: the dashboard and "Seen
+      # before" read the newest first from its index, whatever the site's size (storedRuns in src/dashboard-page.js)
+      - name: run-times
+        attributes:
+          updatedAt:
+            type: integer
+        indexes:
+          - name: by-time
+            range:
+              - updatedAt
   id: ari:cloud:ecosystem::app/27e5047a-9679-46af-8c99-575af9dc9a53
 permissions:
   scopes:

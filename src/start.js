@@ -6,7 +6,7 @@ import { SherlogError } from './sherlog.js';
 import { RUNS_PER_HOUR, countRun } from './limits.js';
 import { slim } from './dashboard.js';
 import { isDemoRun, isRealIncident } from './demo.js';
-import { USAGE_KEY, historyKey, readRun, runKey, typeAndLabels } from './shared.js';
+import { USAGE_KEY, historyKey, readRun, runKey, saveRun, typeAndLabels } from './shared.js';
 
 // The site's count (src/limits.js): one row of the `usage` entity declared in manifest.yml, with a version that goes
 // up by one on each write. Until the row's first write, the count is read from the plain record it was kept in before
@@ -109,7 +109,7 @@ export async function start(issueKey, cloudId, request, by) {
   const requestId = crypto.randomUUID();
   const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now(),
     ...(clean.demoStore ? { demo: true } : {}) };
-  await kvs.set(runKey(issueKey), queued);
+  await saveRun(issueKey, queued);
   await queue.push({ body: { issueKey, cloudId, requestId, request: clean }, concurrency: { key: issueKey, limit: 1 } });
   return queued;
 }

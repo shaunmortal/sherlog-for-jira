@@ -4,7 +4,7 @@
 // the store says no, and the triggers when Jira cannot be asked.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Filter, FilterConditions, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, Sort, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
 import { readFileSync } from 'node:fs';
 import SAMPLE from '../src/samples/checkout-outage.js';
 import { presetOf } from '../src/presets.js';
@@ -43,6 +43,7 @@ mock.module('@forge/kvs', {
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
     Filter,
     FilterConditions,
+    Sort,
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
@@ -81,7 +82,7 @@ const ADMIN = ['mypermissions', () => ok({ permissions: { ADMINISTER: { havePerm
 function answering(...routes) {
   const asked = [];
   jira = async (path, opts = {}, as) => {
-    asked.push({ path: String(path), as, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+    asked.push({ path: String(path), as, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null, headers: opts.headers });
     const hit = routes.find(([piece]) => String(path).includes(piece));
     return hit ? hit[1](opts) : ok({ fields: { summary: ' Checkout slow ' } });
   };
@@ -289,13 +290,27 @@ test("the team's word on a finished verdict is kept with it; without a verdict o
 
 test("the dashboard sends Jira's search only real issue keys, and says so plainly when the search fails", async (t) => {
   quiet(t);
+  const none = answering();
+  assert.deepEqual(await call('dashboard'), { runs: [] });
+  assert.deepEqual(none, [], 'no runs: Jira is not asked');
+  store.clear(); // the runs below were kept before the index: the next read fills it
   store.set('run:INC-1', DONE);
-  store.set('run:X-1) OR project = SEC', DONE); // never a key Sherlog wrote; never part of a query
-  const asked = answering(['search/jql', () => ok({ issues: [{ key: 'INC-1', fields: {} }] })]);
-  assert.deepEqual((await call('dashboard')).runs.map((r) => [r.issueKey, r.summary]), [['INC-1', '']]);
-  assert.match(decodeURIComponent(asked[0].path), /jql=key in \(INC-1\)&/);
+  // never keys Sherlog wrote; never part of a query
+  for (const key of ['X-1) OR project = SEC', 'x OR INC-2', 'INC-3 OR key = SEC-1']) store.set(`run:${key}`, DONE);
+  const asked = answering(['search/jql', () => ok({ issues: [{ key: 'INC-1' }] })]); // Jira gave no fields
+  assert.deepEqual((await call('dashboard')).runs.map((r) => [r.issueKey, r.summary, r.created]), [['INC-1', '', null]]);
+  assert.match(decodeURIComponent(asked[0].path), /jql=key in \(INC-1\)&fields=summary,created&/);
+  assert.equal(asked[0].headers.Accept, 'application/json');
   answering(['search/jql', () => ok({}, 500)]);
   assert.deepEqual(await call('dashboard'), { error: 'Sherlog could not read its investigations right now. Try again in a minute.' });
+  const [what, err] = console.error.mock.calls.at(-1).arguments;
+  assert.deepEqual([what, err.message], ['sherlog dashboard failed', 'Jira search answered 500']);
+});
+
+test("an answer from Jira's search with no issues in it shows none", async () => {
+  const { visibleIssues } = await import('../src/dashboard-page.js');
+  answering(['search/jql', () => ok({})]);
+  assert.deepEqual([...(await visibleIssues(['INC-1']))], []);
 });
 
 test('settings saved before presets existed load unchanged, read as Custom, and save again exactly as they were', async () => {

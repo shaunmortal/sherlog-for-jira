@@ -9,12 +9,27 @@ import { json, readRun, runKey } from './shared.js';
 
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
 
-/** The Confluence spaces the person can see, or an error to show them. */
+const SPACES_PAGE = 250; // the most spaces Confluence answers in one page
+// ponytail: a site with more spaces than this lists the first of them; a search box if a site outgrows it
+const MAX_SPACES = 500;
+
+/** The Confluence spaces the person can see (up to MAX_SPACES, a page at a time), or an error to show them. */
 export async function listSpaces() {
   try {
-    const res = await api.asUser().requestConfluence(route`/wiki/api/v2/spaces?limit=25&status=current`, { headers: json });
-    if (!res.ok) return { error: [401, 403, 404].includes(res.status) ? NOT_IN_CONFLUENCE : `Confluence answered ${res.status}.` };
-    return { spaces: asSpaces((await res.json()).results) };
+    const found = [];
+    let cursor;
+    do {
+      const res = await api.asUser().requestConfluence(cursor
+        ? route`/wiki/api/v2/spaces?limit=${SPACES_PAGE}&status=current&cursor=${cursor}`
+        : route`/wiki/api/v2/spaces?limit=${SPACES_PAGE}&status=current`, { headers: json });
+      if (!res.ok) return { error: [401, 403, 404].includes(res.status) ? NOT_IN_CONFLUENCE : `Confluence answered ${res.status}.` };
+      const body = await res.json();
+      found.push(...(body.results || []));
+      // the next page's cursor, from the link Confluence gives to it
+      const next = body._links?.next;
+      cursor = next && new URLSearchParams(next.split('?')[1]).get('cursor');
+    } while (cursor && found.length < MAX_SPACES); // whole pages of SPACES_PAGE, so at most MAX_SPACES
+    return { spaces: asSpaces(found) };
   } catch (err) {
     console.error('sherlog spaces failed', err);
     return { error: NOT_IN_CONFLUENCE };

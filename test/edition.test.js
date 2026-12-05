@@ -5,7 +5,7 @@
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
-import { Filter, FilterConditions, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, Sort, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
 import { DEMO_URL } from '../src/settings.js';
 import { NO_LAB, NO_STORE, noEgress } from '../src/edition.js';
 
@@ -105,7 +105,7 @@ mock.module('@forge/kvs', { namedExports: {
   kvs: { get: async (k) => store.get(k), set: setIn(store), ...entityStore(store),
     getSecret: async (k) => secrets.get(k), setSecret: async (k, v) => { secrets.set(k, v); }, deleteSecret: async (k) => { secrets.delete(k); },
     query: queryIn(store) },
-  WhereConditions: { beginsWith: (prefix) => ({ prefix }) }, Filter, FilterConditions,
+  WhereConditions: { beginsWith: (prefix) => ({ prefix }) }, Filter, FilterConditions, Sort,
 } });
 mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
 mock.module('@forge/events', { namedExports: {

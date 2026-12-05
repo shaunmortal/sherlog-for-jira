@@ -1,36 +1,81 @@
-// The dashboard's resolver: every stored run on the site that the viewer can see in Jira, newest first.
+// The dashboard's resolver: the newest stored runs on the site that the viewer can see in Jira, newest first.
 import api, { route } from '@forge/api';
-import { kvs, WhereConditions } from '@forge/kvs';
+import { kvs, Sort, WhereConditions } from '@forge/kvs';
 import { slim } from './dashboard.js';
-import { json } from './shared.js';
+import { RUN_TIMES, json, runKey } from './shared.js';
 
 const MAX_DASHBOARD_RUNS = 300;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const JQL_BATCH = 50;
+const PAGE = 100; // the most rows one storage query returns
+const BATCH = 25; // the most keys one batch read or write of storage takes
+const BY_TIME = 'by-time'; // RUN_TIMES's index on `updatedAt` (manifest.yml)
+const FILLED_KEY = 'run-times:filled'; // set once the runs kept before RUN_TIMES existed have their rows
+// ponytail: the runs kept before RUN_TIMES existed get their rows once, on the first read after the update, up to
+// this many; a site that had kept more lists only those of them (each run kept since writes its own row)
+const MAX_FILLED_ONCE = 2000;
 
-/** Every stored run on the site, newest first, slimmed to what the dashboard shows. */
-export async function storedRuns() {
-  const runs = [];
-  let cursor;
-  do {
-    let query = kvs.query().where('key', WhereConditions.beginsWith('run:')).limit(100);
-    if (cursor) query = query.cursor(cursor);
-    const page = await query.getMany();
-    runs.push(...page.results.map((r) => slim(r.key, r.value)));
-    cursor = page.nextCursor;
-  } while (cursor && runs.length < MAX_DASHBOARD_RUNS);
-  return runs.sort((a, b) => b.updatedAt - a.updatedAt);
+/** `items` in slices of `size`. */
+const slices = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+
+/** Log what storage could not do in a batch, rather than lose it silently. */
+function logFailed(what, result) {
+  if (result.failedKeys.length) console.error(`sherlog ${what}`, result.failedKeys.map((f) => `${f.key}: ${f.error.code}`));
 }
 
-/** The issues among `keys` the person can see, with their summaries: Jira's own search, run as them. */
+/** Give each run kept before RUN_TIMES existed its row, once: at most MAX_FILLED_ONCE runs, in key order. */
+async function fillOlderRuns() {
+  if (await kvs.get(FILLED_KEY)) return;
+  let cursor;
+  let read = 0;
+  do {
+    let query = kvs.query().where('key', WhereConditions.beginsWith(runKey(''))).limit(PAGE);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    const rows = page.results.map((r) => ({ entityName: RUN_TIMES, key: r.key.slice(runKey('').length),
+      value: { updatedAt: r.value.updatedAt ?? 0 } }));
+    for (const slice of slices(rows, BATCH)) logFailed('run times not kept', await kvs.batchSet(slice));
+    read += page.results.length;
+    cursor = page.nextCursor;
+  } while (cursor && read < MAX_FILLED_ONCE);
+  await kvs.set(FILLED_KEY, { at: Date.now(), runs: read });
+}
+
+/** The newest MAX_DASHBOARD_RUNS runs on the site, newest first, slimmed to what the dashboard shows. RUN_TIMES's
+    index gives the issues newest first, so whatever the site's size this reads at most 3 pages of it and 12 batch
+    reads of 25 runs (the first read after the update also fills the index once: fillOlderRuns). */
+export async function storedRuns() {
+  await fillOlderRuns();
+  const issues = [];
+  let cursor;
+  do {
+    let query = kvs.entity(RUN_TIMES).query().index(BY_TIME).sort(Sort.DESC).limit(PAGE);
+    if (cursor) query = query.cursor(cursor);
+    const page = await query.getMany();
+    issues.push(...page.results.map((r) => r.key));
+    cursor = page.nextCursor;
+  } while (cursor && issues.length < MAX_DASHBOARD_RUNS);
+  // whole pages of PAGE, so at most MAX_DASHBOARD_RUNS
+  const read = await Promise.all(slices(issues, BATCH).map((keys) => kvs.batchGet(keys.map((key) => ({ key: runKey(key) })))));
+  read.forEach((r) => logFailed('runs not read', r));
+  // a row whose run is gone is skipped; the run's own time orders them, should a row lag behind it
+  return read.flatMap((r) => r.successfulKeys).filter((r) => r.value).map((r) => slim(r.key, r.value))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/** The issues among `keys` the person can see, with their summaries and when each was created (ms, or null): Jira's
+    own search, run as them. */
 export async function visibleIssues(keys) {
   const seen = new Map();
   const safe = keys.filter((k) => ISSUE_KEY.test(k));
   for (let i = 0; i < safe.length; i += JQL_BATCH) {
     const jql = `key in (${safe.slice(i, i + JQL_BATCH).join(',')})`;
-    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary&maxResults=${JQL_BATCH}`, { headers: json });
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,created&maxResults=${JQL_BATCH}`, { headers: json });
     if (!res.ok) throw new Error(`Jira search answered ${res.status}`);
-    for (const issue of (await res.json()).issues || []) seen.set(issue.key, (issue.fields?.summary || '').trim());
+    for (const issue of (await res.json()).issues || []) {
+      const created = Date.parse(issue.fields?.created);
+      seen.set(issue.key, { summary: (issue.fields?.summary || '').trim(), created: Number.isNaN(created) ? null : created });
+    }
   }
   return seen;
 }
@@ -40,7 +85,7 @@ export function defineDashboard(resolver) {
     try {
       const runs = await storedRuns();
       const visible = await visibleIssues(runs.map((r) => r.issueKey));
-      return { runs: runs.filter((r) => visible.has(r.issueKey)).map((r) => ({ ...r, summary: visible.get(r.issueKey) })) };
+      return { runs: runs.filter((r) => visible.has(r.issueKey)).map((r) => ({ ...r, ...visible.get(r.issueKey) })) };
     } catch (err) {
       console.error('sherlog dashboard failed', err);
       return { error: 'Sherlog could not read its investigations right now. Try again in a minute.' };

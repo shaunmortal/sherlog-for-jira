@@ -15,6 +15,15 @@ export const USAGE_KEY = 'usage';
 export const runKey = (issueKey) => `run:${issueKey}`;
 export const readRun = async (issueKey) => (await kvs.get(runKey(issueKey))) ?? null;
 export const historyKey = (issueKey) => `history:${issueKey}`;
+/** The custom entity with one row per issue: when its run was last kept, indexed newest first for the dashboard and
+    "Seen before" (storedRuns in src/dashboard-page.js; declared in manifest.yml). */
+export const RUN_TIMES = 'run-times';
+/** Keep an issue's run, and its time in RUN_TIMES, in one transaction. Only writes that change `updatedAt` go through
+    here: the team's word, a fix check, a review or a rollback request keep the time their run was kept, and its place. */
+export const saveRun = (issueKey, run) => kvs.transact()
+  .set(runKey(issueKey), run)
+  .set(issueKey, { updatedAt: run.updatedAt }, { entityName: RUN_TIMES })
+  .execute();
 const refuseLab = async () => { throw new SherlogError(NO_LAB); };
 /** Sherlog's lab; in the Forge-only edition, a refusal before anything is sent. */
 export const sherlog = (cloudId) => makeClient({ fetch: noEgress() ? refuseLab : fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });

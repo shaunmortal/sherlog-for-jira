@@ -3,7 +3,7 @@
 // the dashboard showing only issues the viewer can see, the rollback request's fallback, the incident trigger.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Filter, FilterConditions, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, Sort, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
 import { RUNS_PER_DAY, RUNS_PER_HOUR } from '../src/limits.js';
 
 const store = new Map();
@@ -25,22 +25,12 @@ mock.module('@forge/kvs', {
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
       deleteSecret: async (k) => { secrets.delete(k); },
-      query: () => {
-        const q = {
-          prefix: '',
-          where(_, cond) { this.prefix = cond.prefix; return this; },
-          limit() { return this; },
-          cursor() { return this; },
-          async getMany() {
-            return { results: [...store].filter(([k]) => k.startsWith(this.prefix)).map(([key, value]) => ({ key, value })) };
-          },
-        };
-        return q;
-      },
+      query: queryIn(store),
     },
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
     Filter,
     FilterConditions,
+    Sort,
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
@@ -161,6 +151,119 @@ test("the dashboard lists only the runs on issues the viewer's own Jira search r
   assert.equal(runs[0].summary, 'Checkout slow');
 });
 
+const FILLED = 'run-times:filled'; // set once the runs kept before the index have their rows
+/** A finished sample run on `key`, kept at `at`, with its row in the index the dashboard reads newest first. */
+function keptAt(key, at) {
+  store.set(`run:${key}`, { phase: 'done', kind: 'sample', updatedAt: at, verdict: { answer: 'cache', causes: [] } });
+  store.set(`run-times/${key}`, { updatedAt: at });
+}
+const searched = []; // the issue keys of each Jira search seesAll answered
+/** Jira's search answering that the viewer sees every issue asked about, created an hour before 1 Dec 2026. */
+const seesAll = (path) => {
+  const keys = decodeURIComponent(String(path)).match(/key in \(([^)]*)\)/)?.[1].split(',') ?? [];
+  searched.push(keys);
+  return ok({ issues: keys.map((key) => ({ key, fields: { summary: key, created: '2026-11-30T23:00:00.000+0000' } })) });
+};
+
+test('on a busy site the dashboard lists the newest 300 runs by time, whatever order their keys sort in', async (t) => {
+  store.set(FILLED, { runs: 0 });
+  // 350 runs: the oldest have the keys that sort first, so a read in key order would list them
+  for (let i = 0; i < 350; i += 1) keptAt(`AAA-${String(i).padStart(3, '0')}`, 1_000 + i);
+  jira = async (path) => seesAll(path);
+  const { kvs } = await import('@forge/kvs');
+  const batches = t.mock.method(kvs, 'batchGet');
+  const scans = t.mock.method(kvs, 'query');
+  const pages = t.mock.method(kvs, 'entity');
+  searched.length = 0;
+
+  const { runs } = await call('dashboard');
+
+  assert.equal(runs.length, 300);
+  assert.deepEqual([runs[0].issueKey, runs.at(-1).issueKey], ['AAA-349', 'AAA-050']);
+  assert.ok(runs.every((r, i) => i === 0 || runs[i - 1].updatedAt > r.updatedAt), 'newest first');
+  // bounded whatever the site's size: 3 pages of the index, 12 batch reads of 25 runs, and no scan of every run
+  assert.equal(pages.mock.callCount(), 3);
+  assert.equal(batches.mock.callCount(), 12);
+  assert.equal(scans.mock.callCount(), 0);
+  // and Jira is searched 50 issues at a time
+  assert.deepEqual(searched.map((keys) => keys.length), [50, 50, 50, 50, 50, 50]);
+  assert.equal(runs[0].created, Date.parse('2026-11-30T23:00:00.000Z'));
+});
+
+test('runs kept before the index get their rows once, on the first read after the update', async (t) => {
+  store.set('run:ZED-1', { phase: 'done', kind: 'sample', updatedAt: 5, verdict: { answer: 'db', causes: [] } });
+  store.set('run:ABC-1', { phase: 'done', kind: 'sample', updatedAt: 9, verdict: { answer: 'cache', causes: [] } });
+  store.set('run:ABC-2', { phase: 'queued', kind: 'sample' }); // no time kept: listed last
+  jira = async (path) => seesAll(path);
+  const { kvs } = await import('@forge/kvs');
+  const scans = t.mock.method(kvs, 'query');
+
+  assert.deepEqual((await call('dashboard')).runs.map((r) => r.issueKey), ['ABC-1', 'ZED-1', 'ABC-2']);
+  assert.deepEqual([store.get('run-times/ZED-1'), store.get('run-times/ABC-1'), store.get('run-times/ABC-2')],
+    [{ updatedAt: 5 }, { updatedAt: 9 }, { updatedAt: 0 }]);
+  assert.equal(store.get(FILLED).runs, 3);
+  await call('dashboard');
+  assert.equal(scans.mock.callCount(), 1, 'never scanned again');
+});
+
+test('the one-time fill pages through the runs kept before the index, up to its bound, and logs what storage refused', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  for (let i = 0; i < 2_050; i += 1) store.set(`run:OLD-${i}`, { phase: 'done', kind: 'sample', updatedAt: i, verdict: { answer: 'db', causes: [] } });
+  jira = async (path) => seesAll(path);
+  const { kvs } = await import('@forge/kvs');
+  const real = kvs.batchSet;
+  let refused = false;
+  t.mock.method(kvs, 'batchSet', async (items) => { // storage refuses the very first row, keeps the rest
+    if (refused) return real(items);
+    refused = true;
+    await real(items.slice(1));
+    return { successfulKeys: [], failedKeys: [{ key: items[0].key, error: { code: 'TOO_MANY' } }] };
+  });
+  const scans = t.mock.method(kvs, 'query');
+
+  await call('dashboard');
+
+  assert.equal(store.get(FILLED).runs, 2_000); // 20 pages of 100, then it stops
+  assert.equal([...store.keys()].filter((k) => k.startsWith('run-times/')).length, 1_999, 'each page its own runs, but the one refused');
+  assert.equal(scans.mock.callCount(), 20);
+  assert.deepEqual(logged.mock.calls[0].arguments, ['sherlog run times not kept', ['OLD-0: TOO_MANY']]);
+});
+
+test('a run storage could not read is logged and left out, and the rest are listed', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  store.set(FILLED, { runs: 0 });
+  keptAt('INC-1', 2);
+  keptAt('INC-2', 1);
+  jira = async (path) => seesAll(path);
+  const { kvs } = await import('@forge/kvs');
+  const real = kvs.batchGet;
+  store.set('run-times/INC-3', { updatedAt: 3 }); // a row whose run is gone
+  t.mock.method(kvs, 'batchGet', async (items) => {
+    const got = await real(items);
+    return { successfulKeys: [...got.successfulKeys.filter((r) => r.key !== 'run:INC-2'), { key: 'run:INC-3' }],
+      failedKeys: [{ key: 'run:INC-2', error: { code: 'BUSY' } }] };
+  });
+  assert.deepEqual((await call('dashboard')).runs.map((r) => r.issueKey), ['INC-1']);
+  assert.deepEqual(logged.mock.calls[0].arguments, ['sherlog runs not read', ['run:INC-2: BUSY']]);
+});
+
+test("the runs' own times order them, should a row in the index lag behind its run", async () => {
+  store.set(FILLED, { runs: 0 });
+  keptAt('INC-1', 5);
+  keptAt('INC-2', 2);
+  store.set('run-times/INC-1', { updatedAt: 1 }); // older than its run
+  jira = async (path) => seesAll(path);
+  assert.deepEqual((await call('dashboard')).runs.map((r) => r.issueKey), ['INC-1', 'INC-2']);
+});
+
+test('a run is kept with its time in the index, in one write, from its start to its verdict', async (t) => {
+  const at = Date.parse('2026-12-05T09:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: at });
+  await call('start', { kind: 'sample' });
+  assert.deepEqual(store.get('run-times/INC-1'), { updatedAt: at });
+  assert.equal(store.get('run:INC-1').updatedAt, at);
+});
+
 test('a rollback request falls back to a Task when the Change type refuses a plain request, and is linked', async () => {
   store.set('run:INC-4', { phase: 'done', kind: 'monitoring', demo: true, updatedAt: 1,
     verdict: { answer: 'checkout', causes: [{ service: 'checkout', confidence: 0.85, verified: true }] } });
@@ -229,6 +332,7 @@ test("a new incident's run starts from the store's own firing alert, and the pan
   }
   const run = store.get('run:INC-7');
   assert.equal(run.phase, 'done', run.error);
+  assert.deepEqual(store.get('run-times/INC-7'), { updatedAt: run.updatedAt }); // the verdict's time, kept with it
   assert.equal(run.end, demo.end); // 5 minutes after the alert's start, not the moment the incident was filed
   assert.deepEqual(run.onset, { source: 'alert', alert: 'HighErrorRate', at: activeAt, guard: 0 });
   assert.equal(run.verdict.answer, 'email');

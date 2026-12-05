@@ -305,6 +305,16 @@ app:
             type: integer
           version:
             type: integer
+      # when each issue's run was last kept (saveRun in src/shared.js), one row per issue: the dashboard and "Seen
+      # before" read the newest first from its index, whatever the site's size (storedRuns in src/dashboard-page.js)
+      - name: run-times
+        attributes:
+          updatedAt:
+            type: integer
+        indexes:
+          - name: by-time
+            range:
+              - updatedAt
   # a placeholder: `forge register` in this folder writes this edition's own app id here (README, Forge-only edition)
   id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
 permissions:

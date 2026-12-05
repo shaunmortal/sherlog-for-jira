@@ -3,7 +3,7 @@
 // asking person can see, only from a stored run, and says plainly why when it cannot start or write something.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Filter, FilterConditions, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, Sort, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
 
 const store = new Map();
 const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
@@ -25,6 +25,7 @@ mock.module('@forge/kvs', {
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
     Filter,
     FilterConditions,
+    Sort,
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
@@ -61,7 +62,7 @@ const ACTIONS = ['getVerdict', 'whyNotService', 'startDrillAction', 'sampleActio
 function answering(...routes) {
   const asked = [];
   jira = async (path, opts = {}, as) => {
-    asked.push({ path: String(path), as, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+    asked.push({ path: String(path), as, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null, headers: opts.headers });
     const hit = routes.find(([piece]) => String(path).includes(piece));
     return hit ? hit[1](opts) : ok({ fields: { summary: ' Checkout slow ' } });
   };
@@ -157,7 +158,7 @@ const PAGE_URL = 'https://x.atlassian.net/wiki/spaces/ENG/pages/555';
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
 
 test('the review picker lists the spaces the person can see, their own last, and says when Confluence is not there', async (t) => {
-  t.mock.method(console, 'error', () => {});
+  const logged = t.mock.method(console, 'error', () => {});
   const asked = answering(SPACES);
   assert.deepEqual((await call('spaces')).spaces, [{ id: '100', key: 'ENG', name: 'Engineering' }, { id: '200', key: 'personal', name: 'Your personal space' }]);
   assert.equal(asked[0].as, 'user');
@@ -169,6 +170,36 @@ test('the review picker lists the spaces the person can see, their own last, and
   assert.deepEqual(await call('spaces'), { error: 'Confluence answered 500.' });
   jira = async () => { throw new Error('the app is not installed in Confluence'); };
   assert.deepEqual(await call('spaces'), { error: NOT_IN_CONFLUENCE });
+  assert.equal(logged.mock.calls.at(-1).arguments[0], 'sherlog spaces failed');
+});
+
+test('the review picker pages through Confluence for every space the person can see, up to a bound it names', async () => {
+  // Confluence answers 250 spaces a page, with the next page's cursor in _links.next
+  const page = (from, count, next) => ok({ results: Array.from({ length: count }, (_, i) => ({ id: from + i, key: `S${from + i}`, name: `Space ${from + i}`, type: 'global' })),
+    _links: next ? { next: `/wiki/api/v2/spaces?cursor=${next}&limit=250&status=current` } : {} });
+  const asked = answering(['/wiki/api/v2/spaces', () => {
+    const cursor = new URLSearchParams(asked.at(-1).path.split('?')[1]).get('cursor');
+    return cursor === null ? page(1, 250, 'b2') : page(251, 30);
+  }]);
+  const { spaces } = await call('spaces');
+  assert.equal(spaces.length, 280);
+  assert.deepEqual([spaces[0].key, spaces.at(-1).key], ['S1', 'S280']);
+  assert.deepEqual(asked.map((a) => new URLSearchParams(a.path.split('?')[1]).get('cursor')), [null, 'b2']);
+  assert.ok(asked.every((a) => a.path.includes('limit=250') && a.as === 'user' && a.headers.Accept === 'application/json'));
+
+  // a site with more spaces than the bound: two pages read, the bound named, no more asked
+  const busy = answering(['/wiki/api/v2/spaces', () => page(busy.length * 250, 250, `c${busy.length}`)]);
+  assert.equal((await call('spaces')).spaces.length, 500);
+  assert.equal(busy.length, 2);
+
+  // an answer with no spaces in it and no next page: none, asked once
+  const empty = answering(['/wiki/api/v2/spaces', () => ok({})]);
+  assert.deepEqual(await call('spaces'), { spaces: [] });
+  assert.equal(empty.length, 1);
+
+  // a page that fails after the first: said, as for the first
+  const failing = answering(['/wiki/api/v2/spaces', () => (failing.length === 1 ? page(1, 250, 'b2') : ok({}, 500))]);
+  assert.deepEqual(await call('spaces'), { error: 'Confluence answered 500.' });
 });
 
 test('the review is written once, as the person, from a finished run, and linked from the incident', async () => {

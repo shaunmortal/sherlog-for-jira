@@ -4,7 +4,7 @@
 // post-incident review and in Rovo's answer.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Filter, FilterConditions, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, Sort, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
 import { slim } from '../src/dashboard.js';
 import { demoTruth } from '../src/demo-store.js';
 import { seenLine, toPirAdf } from '../src/report.js';
@@ -19,6 +19,7 @@ mock.module('@forge/kvs', {
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
     Filter,
     FilterConditions,
+    Sort,
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
