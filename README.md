@@ -620,7 +620,8 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 ## Forge-only edition (Runs on Atlassian)
 
 [`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog with a manifest of its own, registered as a
-separate app, that fetches nothing over the internet, so it can be eligible for Runs on Atlassian. Its `src/` and
+separate app, that fetches nothing over the internet, and `forge eligibility` reports it eligible for Runs on
+Atlassian ([below](#forge-only-edition-runs-on-atlassian)). Its `src/` and
 `static/` are links to this repository's own, so both editions run the same code. Its functions come from
 [`src/forge-only.js`](src/forge-only.js), which turns on one switch ([`src/edition.js`](src/edition.js)) before
 Jira calls anything.
