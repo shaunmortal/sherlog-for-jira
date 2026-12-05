@@ -44,6 +44,14 @@ test("the glance says what checking the fix found", async () => {
   assert.match(glance.text(), /^Checked by itself when OPS-42 was resolved\. After the team rolled back payment, every reading is back to normal: the fix worked\.$/m);
 });
 
+test("the glance says when only the outage's symptoms stopped, and what is still abnormal elsewhere", async () => {
+  answer({ get: { ...FROM_MONITORING, rollbackKey: 'OPS-42',
+    fixCheck: { at: Date.now(), cleared: false, partly: true, service: 'payment', method: 'monitoring', stillAbnormal: ['cache memory'] } } });
+  const glance = await openPage('glance');
+  assert.match(glance.text(), /^After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or error rate is abnormal\. Still abnormal elsewhere: cache memory\. Check those before resolving\.$/m);
+  assert.doesNotMatch(glance.text(), /fix worked|verified/);
+});
+
 test('the glance before any run, during one, after a failed one, and while it reads', async () => {
   answer({ get: {} }); // what the bridge hands back for "no run yet"
   assert.equal((await openPage('glance')).text(), 'Not investigated yet. Investigate it from the Sherlog panel.');
@@ -150,6 +158,20 @@ test('a tile with nothing to count yet is hidden, never "0 of 0"; every tile has
   const widths = new Set(full.map((t) => t.props.xcss.width));
   assert.equal(widths.size, 1);
   assert.match([...widths][0], /^\d+px$/);
+});
+
+test("a fix check whose symptoms stopped is counted apart from the fixes verified, and its row says so, amber", async () => {
+  const partly = { ...slim('run:OPS-14', { ...FROM_MONITORING, rollbackKey: 'OPS-44', updatedAt: at + 60_000,
+    fixCheck: { at, cleared: false, partly: true, service: 'payment', method: 'monitoring', stillAbnormal: ['cache memory'] } }),
+  summary: 'Payments slow after the deploy' };
+  answer({ dashboard: { runs: [partly, ...SITE] }, 'demo:projects': { projects: [] } });
+  const page = await openPage('dashboard');
+  assert.ok(page.text().includes("1 of 2\nFixes verified\nafter the team's rollback; symptoms stopped in 1, not verified"));
+  const [first] = page.all('Row');
+  assert.deepEqual(page.within(first).text().split('\n').slice(0, 5),
+    ['OPS-14', 'Payments slow after the deploy', 'Your monitoring', 'payment · very likely', 'Symptoms stopped']);
+  assert.deepEqual(page.within(first).all('Lozenge').map((l) => [l.props.appearance, textOf(l)]),
+    [['default', 'payment · very likely'], ['moved', 'Symptoms stopped']]);
 });
 
 test('runs where nothing stood out are counted apart from hand-overs, and their row says so', async () => {

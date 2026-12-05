@@ -72,9 +72,14 @@ function fixFound(fix) {
       ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped. On your own store, this check reads the store again after your rollback.`
       : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.`;
   }
-  return fix.cleared
-    ? `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.`
-    : `After the team rolled back ${fix.service}, still abnormal: ${metricsInWords((fix.stillAbnormal || []).join(', ')) || 'the alarm'}. The fix did not clear it.`;
+  const still = metricsInWords((fix.stillAbnormal || []).join(', '));
+  if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.`;
+  // not a verified fix: the resolve gate still waits (src/run.js symptomsStopped)
+  if (fix.partly) {
+    return `After the team rolled back ${fix.service}, the outage's symptoms stopped and ${fix.service} is back to normal: no `
+      + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.`;
+  }
+  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.`;
 }
 
 const truthLine = (t) => (t ? `What was really broken: ${truthWords(t)}` : null);

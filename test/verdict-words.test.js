@@ -41,6 +41,12 @@ test('a failed citation, a failed rollback and a fix that did not clear are show
   assert.deepEqual(checksOf({ phase: 'done' }), []);
 });
 
+test("a fix check whose symptoms stopped is a fact, neither passed nor failed, and the fix can still be checked again", () => {
+  const run = { ...RUN, rollbackKey: 'INC-7', fixCheck: { cleared: false, partly: true } };
+  assert.deepEqual(checksOf(run).at(-1), { label: 'Symptoms stopped, fix not verified', ok: null });
+  assert.equal(nextStepOf(run), 'verify');
+});
+
 test('a hand-over from the cheap model says why the strong one looked again', () => {
   const run = { ...RUN, handoffs: [{ from: 'claude-haiku-5-5', to: 'claude-opus-5-5', reason: 'cart would explain more of the outage than db' }] };
   assert.equal(routeLine(run), "Checked twice: Claude Haiku's first answer did not stand (cart would explain more of the outage than db), "

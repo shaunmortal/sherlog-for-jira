@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStore, readStore, runLocal, runStore, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { checkStore, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 
@@ -363,4 +363,53 @@ test("a fix check on the team's own store also outlines the charted reading as i
   // a reading the store no longer reports is not drawn; the check itself already says "no data now"
   const gone = await verifyStoreFix(store, DEMO.end, now, get, 0, { service: 'email', metric: 'no_such_metric' });
   assert.equal('after' in gone, false);
+});
+
+// --- "the outage's symptoms stopped": a fix check that does not clear, but whose symptoms did (fixFound) ----------
+
+const HEALTHY = { latency_ms: 50, error_rate: 0.02, cpu_pct: 20, memory_mb: 300 };
+const LOUD = { latency_ms: 500, error_rate: 0.6, cpu_pct: 90, memory_mb: 900 }; // far past any threshold
+/** api calls pay, and cache stands apart: every reading healthy but `loud` ('service metric'), loud for the last 30
+    ticks. `own`: each service's readings, when not all four. */
+const docOf = (loud, own = null) => ({ format: 'sherlog-incident/1', tick_seconds: 5, calls: { api: ['pay'], pay: [], cache: [] },
+  ...(own ? { metrics: Object.keys(HEALTHY).concat('disk') } : {}),
+  series: Object.fromEntries(['api', 'pay', 'cache'].map((s) => [s, Object.fromEntries((own?.[s] ?? Object.keys(HEALTHY)).map((m) => [m,
+    Array.from({ length: 120 }, (_, t) => (t >= 90 && loud.includes(`${s} ${m}`) ? (LOUD[m] ?? 9) : (HEALTHY[m] ?? 1)))]))])) });
+// pay's errors reach api; cache is warming up its memory, which slows nobody down
+const INCIDENT = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb']);
+
+test("a fix check whose symptoms stopped says so, and never clears: only another service's CPU or memory is still up", () => {
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf(['cache memory_mb']), null, 'pay'),
+    { cleared: false, partly: true, still_abnormal: ['cache memory_mb'], method: 'upload' });
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf(['cache memory_mb', 'cache cpu_pct']), null, 'pay').partly, true);
+  // everything back to normal is a verified fix, and nothing more
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf([]), null, 'pay'), { cleared: true, still_abnormal: [], method: 'upload' });
+});
+
+test("the symptoms did not stop while any latency or error rate is abnormal, or the rolled-back service's own readings", () => {
+  const partly = (after, service = 'pay', before = INCIDENT) => verifyFileFix(before, after, null, service).partly ?? false;
+  assert.equal(partly(docOf(['cache memory_mb', 'api latency_ms'])), false); // a latency anywhere
+  assert.equal(partly(docOf(['cache memory_mb', 'pay error_rate'])), false); // the errors themselves
+  assert.equal(partly(docOf(['cache memory_mb', 'pay cpu_pct'])), false); // the rolled-back service's own CPU
+  assert.equal(partly(docOf(['cache memory_mb']), 'cache'), false); // rolling back the decoy leaves its memory: its own
+  assert.equal(partly(docOf(['cache memory_mb']), null), false); // no service named
+  assert.equal(partly(docOf(['cache memory_mb']), 'ghost'), false); // a service the incident does not have
+  assert.equal(partly(docOf(['cache memory_mb']), 'constructor'), false); // nor one named like an object's own key
+  // the incident showed no latency or error rise: there were no symptoms to stop, and a CPU or memory fault goes on
+  assert.equal(partly(docOf(['cache memory_mb']), 'pay', docOf(['pay cpu_pct', 'cache memory_mb'])), false);
+  // a service whose own errors were up in the incident is not one that slows nobody down
+  assert.equal(partly(docOf(['api cpu_pct'])), false);
+});
+
+test('what is still abnormal elsewhere must be CPU or memory, read now, of a service that reports its latency or error rate', () => {
+  const own = { api: ['latency_ms', 'error_rate'], pay: ['latency_ms', 'error_rate', 'cpu_pct'], cache: ['memory_mb', 'cpu_pct', 'disk'] };
+  const before = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb'], own);
+  // cache reports no latency or error rate: whether it slows anyone down cannot be read
+  assert.equal(verifyFileFix(before, docOf(['cache memory_mb'], own), null, 'pay').partly, undefined);
+  const withRequests = { ...own, cache: ['latency_ms', 'memory_mb', 'disk'] };
+  const incident = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb'], withRequests);
+  assert.equal(verifyFileFix(incident, docOf(['cache memory_mb'], withRequests), null, 'pay').partly, true);
+  assert.equal(verifyFileFix(incident, docOf(['cache disk'], withRequests), null, 'pay').partly, undefined); // not CPU or memory
+  const gone = verifyFileFix(incident, docOf([], { ...withRequests, cache: ['latency_ms', 'disk'] }), null, 'pay');
+  assert.deepEqual([gone.still_abnormal, gone.partly], [['cache memory_mb (no data now)'], undefined]); // unseen is not stopped
 });

@@ -261,6 +261,25 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   In these windows it never said stopped when the outage had not: 0 of the 251 real windows where it had not stopped
   (at most 1.2% at 95% confidence, if they were independent). It did say not stopped after 11 of 29 real fixes.
   Then a person signs off with **Resolve without the fix check** and a reason.
+- **A third answer: "the outage's symptoms stopped".** When the check does not say stopped, it says this instead if
+  the incident's own last minute had a latency or error rate abnormal, the service rolled back is back to normal,
+  and every reading still abnormal is the CPU or memory of another service that reports its latency or error rate
+  and had neither abnormal in the incident's last minute (a batch job or a cache warm-up that slows nobody down). For
+  example: "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no
+  latency or error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving." It is
+  never a verified fix: the resolve gate still waits, and the dashboard counts it apart from the fixes verified.
+  - After a real fix: it now says the symptoms stopped after 8 of the 11 where it said not stopped, each a hard
+    outage whose decoy was still running, and names the decoy's readings. The 18 it said stopped are unchanged. The
+    other 3 stay not stopped: in 1 the rolled-back service's own CPU was still up (every service's CPU, above), and
+    in 2 the incident's last minute showed no latency or error rise, so there were no symptoms to stop.
+  - Wrongly: after **0 of the 10** real wrong rollbacks, and on **0 of the 241** RE2 windows, whichever service had
+    been rolled back (each was checked with a service whose readings were all back to normal, the case most in its
+    favour). 2 of those 10 rollbacks and 17 of those 241 windows had only CPU or memory still abnormal: the culprit's
+    CPU or memory fault left running after a decoy was rolled back, or an RE2 fault still showing in CPU or memory
+    alone. It said not stopped on all 19, because the incident showed no latency or error rise, or a service still
+    abnormal had its own latency or errors up in the incident, or reports neither.
+  - The rule was set with these records in view, not held out. The engine of record's own rollback check forgives
+    any CPU or memory still up once latency and errors end; this one asks more, for windows like those 19.
 - **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
   without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
   the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 60 holds by construction.
@@ -455,8 +474,8 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   `"incident": "KEY"`. The app tells it from the incident's own file by that field, and checks the fix instead of
   investigating. It reads the incident's own file again and makes the store check's comparison on the two files: the
   last minute of every reading against the incident's healthy baseline. The result is kept, said on the incident and
-  the rollback request, and shown in the panel in the store check's words ("The fix is verified", "The fix did not
-  clear it"). The file can also go on the rollback request. The app refuses, in a comment where the file was
+  the rollback request, and shown in the panel in the store check's words ("The fix is verified", "The outage's
+  symptoms stopped", "The fix did not clear it"). The file can also go on the rollback request. The app refuses, in a comment where the file was
   attached and keeping nothing, an after-window with no incident run, no rollback request yet, a fix already
   verified, a malformed document, the incident's own 10 minutes again, or a different work item. Moving the request to Done alone does nothing for
   these incidents: the check waits for the file. Like any run from a file, the resolve gate below does not hold them.
@@ -498,7 +517,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,097 tests with no login, in under half a minute: 4,095 pass, and 2 are marked todo because they record
+`npm test` runs 4,111 tests with no login, in under half a minute: 4,109 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -506,8 +525,8 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 820 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 59 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard and the settings page's "nothing stands out" |
+| Unit and integration | 830 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 63 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps and the fix check's three answers, the sign-off, the incidents seen before, a demo incident, the dashboard and the settings page's "nothing stands out" |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -548,7 +567,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,097 tests, no login
+npm test                                            # 4,111 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

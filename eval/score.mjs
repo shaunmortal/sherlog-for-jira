@@ -189,7 +189,8 @@ export function aiControls(rows = existsSync(new URL('controls-ai.jsonl', DIR)) 
 
 /** The fix check (eval/fixcheck.mjs) on windows whose outage had stopped or had not (unknown ones left out): how
     often it said the outage stopped, how often wrongly (a false clear), how often it said not stopped of one that had
-    (a false alarm), and how often it refused to judge, for want of a healthy baseline. */
+    (a false alarm), and how often it refused to judge, for want of a healthy baseline. Of those it did not clear,
+    how often it said the outage's symptoms stopped (never a clear): after a fix, and wrongly. */
 export function fixChecks(rows) {
   const judged = rows.filter((r) => r.stopped !== null);
   const notStopped = judged.filter((r) => !r.stopped);
@@ -200,6 +201,8 @@ export function fixChecks(rows) {
     clears: judged.filter((r) => r.cleared).length,
     falseClears: notStopped.filter((r) => r.cleared).length,
     falseAlarms: stopped.filter((r) => r.cleared === false).length,
+    symptomsStopped: stopped.filter((r) => r.cleared === false && r.partly).length,
+    falseSymptoms: notStopped.filter((r) => r.cleared === false && r.partly).length,
   };
 }
 
