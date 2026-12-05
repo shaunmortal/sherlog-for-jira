@@ -633,15 +633,21 @@ gate for me**. Sherlog, as the app, after checking that the person asking is a J
 1. reads the project's incident work types, and the workflow each uses (`POST /rest/api/3/workflows`, by project and
    work type);
 2. refuses, changing nothing and saying why, a workflow that is read-only (such as Jira's built-in one), one that
-   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition into a status
-   in the Done category, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
-3. adds Sherlog fix check to each transition into a Done-category status that lacks it (not the create transition),
-   sending each workflow back as it read it, with that one validator more, at the version it read, so a change made
+   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition that resolves
+   an incident, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
+3. adds Sherlog fix check to every transition that resolves an incident and lacks it: each transition into a
+   Done-category status (not the create transition), except one that closes the incident without resolving it, so a
+   false alarm can always be closed. Left alone is any transition whose own name or whose target status's name says
+   cancel, cancelled or canceled, declined, rejected, won't do or won't fix, duplicate, abandoned or withdrawn (in any
+   case: the same rule that keeps a declined or cancelled rollback request from running the fix check). It sends
+   each workflow back as it read it, with that one validator more, at the version it read, so a change made
    meanwhile is refused rather than overwritten (`POST /rest/api/3/workflows/update`). The workflow's history shows
    "Sherlog added its fix check validator to Resolve, Close."
 
-It says exactly what it changed: "Added Sherlog fix check to "Incident workflow": Resolve, Close. Nothing else in the
-workflow changed." A second click finds it already there and changes nothing. Settings then say "Resolve gate: on for
+It says exactly what it changed, and what it left alone: "Added Sherlog fix check to "Incident workflow": Resolve,
+Close. Left alone, as they close without resolving (cancelled, declined, rejected, won't do or a duplicate):
+"Incident workflow": Cancel. Nothing else in the workflow changed." A second click finds it already there and
+changes nothing. Settings then say "Resolve gate: on for
 INC, fails open" with the workflow and transitions, and an incident's **Root cause** glance has one line, "Resolve gate
 on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel."
 **Remove the gate** takes off only the validators Sherlog added, from the transitions it added them to: one an admin
@@ -657,7 +663,8 @@ answered from monitoring.
 
 **Checked on a live site.** On a Jira Service Management site, as a Jira admin
 ([`docs/live-checks/2026-12-05-resolve-gate.md`](docs/live-checks/2026-12-05-resolve-gate.md)): Add put Sherlog fix
-check on the incident workflow's Cancel, Close and Resolve, and nothing else changed; resolving a demo incident
+check on the incident workflow's Cancel, Close and Resolve (the version before Cancel was left alone: on a site gated
+by it, **Remove the gate** and add it again to take it off Cancel), and nothing else changed; resolving a demo incident
 Sherlog had answered was refused with the words above; after the rollback request and "The fix is verified" it went
 through; a second Add answered "already on"; Remove took off only Sherlog's validators. Not tried live: a shared
 workflow and Jira's built-in one (refused in the tests), and a team-managed project. If Jira refuses the app (401 or
@@ -668,7 +675,8 @@ workflow and Jira's built-in one (refused in the tests), and a team-managed proj
 **By hand,** as a fallback or for a workflow Sherlog refuses:
 1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
    project), then edit it.
-2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**.
+2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**, and not one
+   that cancels or declines it, so a false alarm can still be closed.
 3. Add a rule, a validator, and pick **Sherlog fix check**.
 4. Save or publish the workflow.
 

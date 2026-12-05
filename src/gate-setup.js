@@ -1,6 +1,8 @@
 // "Add the resolve gate for me", on the settings page: Sherlog's own validator (manifest.yml, sherlog-fix-gate; the rule
-// is src/gate.js) added to every transition into a Done status of the workflow(s) a project's incident work type uses,
-// and taken off again, as the app, for a Jira admin. It changes nothing else: each workflow is read, sent back as read
+// is src/gate.js) added to every transition that resolves an incident in the workflow(s) a project's incident work type
+// uses: into a Done status, but not one that closes it as cancelled, declined, rejected, won't do or a duplicate (by
+// the transition's name or its status's, src/rollback.js notCarriedOut), so a false alarm can always be closed. Taken
+// off again, as the app, for a Jira admin. It changes nothing else: each workflow is read, sent back as read
 // with one validator more (or fewer) on those transitions, at the version just read, and refused instead when it is
 // read-only or another project uses it too. It keeps what it added (GATE_KEY), so Remove the gate undoes that alone.
 //
@@ -35,6 +37,7 @@ import { kvs } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
 import { isIncident } from './settings.js';
 import { isProjectKey } from './demo.js';
+import { notCarriedOut } from './rollback.js';
 import { isAdmin, issueKeyOf, json, typeAndLabels } from './shared.js';
 
 /** What Sherlog added: {projectKey, projectId, issueTypes, ari, at, workflows: [{id, name, transitions: [{id, name}]}]}. */
@@ -144,20 +147,26 @@ async function ourAri(wf) {
   return found[0].id;
 }
 
-/** Each workflow of the project's incident work types, checked, with its transitions into Done: those to gate, and
-    those that already have Sherlog's validator. */
+/** Each workflow of the project's incident work types, checked, with its transitions that resolve: those to gate, and
+    those that already have Sherlog's validator; and those into Done it leaves alone, which close without resolving. */
 async function plan(project, types) {
   const read = await ask(route`/rest/api/3/workflows`, `the workflows of ${project.key}'s incident work type`,
     { projectAndIssueTypes: types.map((t) => ({ projectId: project.id, issueTypeId: t.id })) });
-  const done = new Set(list(read.statuses).filter((s) => s.statusCategory === 'DONE').map((s) => s.statusReference));
+  const done = new Map(list(read.statuses).filter((s) => s.statusCategory === 'DONE').map((s) => [s.statusReference, s.name]));
   const plans = [];
   for (const wf of list(read.workflows)) {
     await checkEditable(wf, project);
     const into = list(wf.transitions).filter((t) => t.type !== 'INITIAL' && done.has(t.toStatusReference));
     if (!into.length) refuse(`"${wf.name}" has no transition into a status in the Done category, so there is nothing to gate. Sherlog changed nothing.`);
+    const left = into.filter((t) => notCarriedOut(t.name) || notCarriedOut(done.get(t.toStatusReference)));
+    const resolves = into.filter((t) => !left.includes(t));
+    if (!resolves.length) {
+      refuse(`"${wf.name}" has no transition that resolves an incident: its transitions into the Done category (${names(left).join(', ')}) `
+        + "close it as cancelled, declined, rejected, won't do or a duplicate, which the gate leaves alone. Sherlog changed nothing.");
+    }
     const ari = await ourAri(wf);
-    const there = into.filter((t) => list(t.validators).some(isOurs(ari)));
-    plans.push({ wf, ari, there, add: into.filter((t) => !there.includes(t)) });
+    const there = resolves.filter((t) => list(t.validators).some(isOurs(ari)));
+    plans.push({ wf, ari, there, add: resolves.filter((t) => !there.includes(t)), left });
   }
   if (!plans.length) refuse(`Jira gave no workflow for ${project.key}'s incident work type, so there is nothing to gate. Sherlog changed nothing.`);
   return { read, plans };
@@ -181,8 +190,9 @@ async function addGate(projectKey) {
     refuse(`${projectKey} has no work type Sherlog takes for incidents (one whose name says incident), so there is no workflow to gate. ${PICK}`);
   }
   const { read, plans } = await plan(project, types);
-  const answer = (done, changed) => ({ done, project: projectKey, changed,
-    kept: plans.filter((p) => p.there.length).map((p) => ({ workflow: p.wf.name, transitions: names(p.there) })) });
+  const rows = (pick) => plans.filter((p) => pick(p).length).map((p) => ({ workflow: p.wf.name, transitions: names(pick(p)) }));
+  const leftAlone = rows((p) => p.left);
+  const answer = (done, changed) => ({ done, project: projectKey, changed, kept: rows((p) => p.there), ...(leftAlone.length ? { leftAlone } : {}) });
   const adding = plans.filter((p) => p.add.length);
   if (!adding.length) return { ...answer('already', []), gate: kept };
   const taskId = await update(read, adding.map((p) => p.wf), adding.map(({ wf, add, ari }) => edited(wf, add.map((t) => t.id), (v) => [...v, newRule(ari)],

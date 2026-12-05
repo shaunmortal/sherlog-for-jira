@@ -29,9 +29,13 @@ export const rollbackRecordKey = (changeKey) => `rollback:${changeKey}`;
 // caught, and the check then says only what the monitoring shows; a per-site list of statuses if teams need one.
 const NOT_CARRIED_OUT = /declin|cancel|reject|won[’']?t|abandon|withdraw|duplicate/i;
 
+/** Whether a status's or a transition's name says the work was not carried out: declined, cancelled, rejected, won't
+    do, abandoned, withdrawn or a duplicate. The resolve gate leaves such transitions alone (src/gate-setup.js). */
+export const notCarriedOut = (name) => NOT_CARRIED_OUT.test(String(name ?? ''));
+
 /** Whether a status says the work was carried out: in Jira's `done` category (every workflow's finished statuses,
     whatever they are named), and not named as declined or cancelled. */
-export const isDoneStatus = (status) => status?.statusCategory?.key === 'done' && !NOT_CARRIED_OUT.test(status.name ?? '');
+export const isDoneStatus = (status) => status?.statusCategory?.key === 'done' && !notCarriedOut(status.name);
 
 const changeOf = (event, field) => (event?.changelog?.items || []).find((item) => (item.fieldId ?? item.field) === field) ?? null;
 // an item's label is its own `toString` field, which every object otherwise inherits as a function

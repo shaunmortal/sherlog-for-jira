@@ -75,6 +75,22 @@ test('a second click says the gate is already there; a refusal is a warning in w
   assert.match(page.text(), state);
 });
 
+test('the transitions left alone are named, with why, so the admin knows a false alarm can still be closed', async () => {
+  const leftAlone = [{ workflow: 'Incident workflow', transitions: ['Cancel', "Won't do"] }];
+  const answers = [
+    { done: 'added', project: 'INC', changed: [{ workflow: 'Incident workflow', transitions: ['Resolve'] }], kept: [], leftAlone, gate: GATE },
+    { done: 'already', project: 'INC', changed: [], kept: [{ workflow: 'Incident workflow', transitions: ['Resolve'] }], leftAlone, gate: GATE },
+  ];
+  answer({ 'settings:get': SETTINGS, 'gate:projects': { projects: [INC] }, 'gate:add': () => answers.shift() });
+  const page = await openPage('settings');
+  assert.match(page.text(), /Sherlog adds it to every transition that resolves an incident in the workflow your incident work type uses: into a Done status, but not one that cancels it, declines or rejects it, or closes it as won't do or a duplicate, so a false alarm can always be closed\. It changes nothing else there\./);
+  const LEFT = ' Left alone, as they close without resolving (cancelled, declined, rejected, won\'t do or a duplicate): "Incident workflow": Cancel, Won\'t do.';
+  await page.click(ADD);
+  assert.equal(page.messages().at(-1).text, `Added Sherlog fix check to "Incident workflow": Resolve.${LEFT} Nothing else in the workflow changed.`);
+  await page.click(ADD);
+  assert.equal(page.messages().at(-1).text, `Sherlog fix check is already on "Incident workflow": Resolve.${LEFT} Nothing was changed.`);
+});
+
 test('Remove the gate undoes it, says what it took off, and the state reads off', async () => {
   answer({ 'settings:get': { ...SETTINGS, gate: GATE }, 'gate:projects': { projects: [INC] },
     'gate:remove': { done: 'removed', project: 'INC', changed: [{ workflow: 'Incident workflow', transitions: ['Resolve', 'Close'] }], gate: null } });
