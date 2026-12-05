@@ -242,7 +242,10 @@ function App() {
 
   const unfinished = isRun(run) && !['done', 'failed'].includes(run.phase);
   const stalled = unfinished && readAt - (run.updatedAt || 0) > STALE_MS; // no progress for that long when last read
-  const working = unfinished && !stalled;
+  // a verdict is saved before the deploy, the demo's truth and the comment are: read on until the run's last save
+  const finishing = isRun(run) && run.phase === 'done' && !run.commented && !run.commentError
+    && readAt - (run.updatedAt || 0) <= STALE_MS;
+  const working = (unfinished && !stalled) || finishing;
   useEffect(() => {
     if (!working) return undefined;
     const timer = setInterval(refresh, POLL_MS);

@@ -158,6 +158,26 @@ test('a run in progress is read again every 3 seconds, and its verdict replaces 
   assert.equal(panel.headings()[0], 'Root cause: cache');
 });
 
+test('a verdict saved before its last save is read on until the run is commented, then the panel stops reading it', async () => {
+  const { commented, ...early } = DONE; // as runLocal saves it, before the deploy, the truth and the comment
+  assert.equal(commented, true);
+  let stored = early;
+  answer({ ...PANEL_OPENS, get: () => stored, spaces: { spaces: [] } });
+  await openPage('panel');
+  const reads = () => calls.filter((c) => c.key === 'get').length;
+  const first = reads();
+  mock.timers.tick(POLL_MS);
+  await settle();
+  assert.equal(reads(), first + 1, 'read again while the run is not yet commented');
+  stored = DONE;
+  mock.timers.tick(POLL_MS);
+  await settle();
+  const last = reads();
+  mock.timers.tick(POLL_MS * 2);
+  await settle();
+  assert.equal(reads(), last, 'no more reads once the run is commented');
+});
+
 test('a run with no progress for 8 minutes has stopped: the panel says so, stops reading it, and offers to start again', async () => {
   answer({ ...PANEL_OPENS, get: { ...RUNNING, updatedAt: Date.now() - 9 * 60_000 } });
   const panel = await openPage('panel');
