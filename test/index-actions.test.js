@@ -3,8 +3,10 @@
 // asking person can see, only from a stored run, and says plainly why when it cannot start or write something.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { mypermissions, route, setIn } from './forge-fakes.js';
 
 const store = new Map();
+const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
 const pushed = [];
 const defs = {};
 let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
@@ -15,7 +17,7 @@ mock.module('@forge/kvs', {
   namedExports: {
     kvs: {
       get: async (k) => store.get(k),
-      set: async (k, v) => { store.set(k, structuredClone(v)); },
+      set: setIn(store),
       getSecret: async () => undefined,
     },
     WhereConditions: {},
@@ -32,12 +34,12 @@ mock.module('@forge/resolver', {
 });
 mock.module('@forge/api', {
   defaultExport: {
-    asUser: () => ({ requestJira: (p, o) => jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
+    asUser: () => ({ requestJira: (p, o) => mypermissions(p, lacking) ?? jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
     asApp: () => ({ requestJira: (p, o) => jira(p, o, 'app') }),
   },
   namedExports: {
     fetch: (...a) => sherlogFetch(...a),
-    route: (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? encodeURIComponent(values[i]) : ''), ''),
+    route,
   },
 });
 
@@ -63,7 +65,7 @@ function answering(...routes) {
 }
 
 beforeEach(() => {
-  store.clear(); pushed.length = 0; queueDown = false;
+  store.clear(); lacking.clear(); pushed.length = 0; queueDown = false;
   jira = async () => ok({});
   sherlogFetch = async () => { throw new Error('no network in tests'); };
 });
@@ -217,4 +219,24 @@ test('asked for the review, Rovo asks which space, then writes it there and give
   assert.match(await index.reviewAction({ issueKey: 'INC-1' }), /The spaces you can use: none\.$/);
   answering(['/wiki/api/v2/spaces', () => ok({}, 403)]);
   assert.equal(await index.reviewAction({ issueKey: 'INC-1' }), NOT_IN_CONFLUENCE);
+});
+
+test('every Rovo action that writes is refused to a person who can see the issue but not edit it; reading stays theirs', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  store.set('run:INC-1', DONE);
+  store.set('source', { url: 'https://prom.example.com', auto: true });
+  sherlogFetch = async () => ok({ real: { enabled: true, services: ['cart'] }, faults: { errors: {} } });
+  const asked = answering(SPACES, PAGE);
+  lacking.add('EDIT_ISSUES INC-1');
+  const refusal = 'Only people who can edit INC-1 in Jira can do this. Ask a Jira admin for the Edit work items permission.';
+  for (const action of ['startDrillAction', 'sampleAction', 'reviewAction', 'monitoringAction']) {
+    assert.equal(await index[action]({ issueKey: 'INC-1', space: 'ENG' }, { cloudId: 'c1' }), refusal, action);
+  }
+  assert.equal(pushed.length, 0);
+  assert.deepEqual(store.get('run:INC-1'), DONE);
+  // only whether they can see the issue was asked, as them: no space listed, no page written
+  assert.ok(asked.every((a) => a.as === 'user' && a.method === 'GET' && a.path === '/rest/api/3/issue/INC-1?fields=summary'));
+  assert.match(await index.getVerdict({ issueKey: 'INC-1' }), /Root cause: cache/);
+  assert.match(await index.whyNotService({ issueKey: 'INC-1', service: 'checkout' }), /^Why not checkout/);
+  assert.match(await index.sampleAction({ issueKey: 'INC-2' }, { cloudId: 'c1' }), /^Started/); // an issue they can edit
 });

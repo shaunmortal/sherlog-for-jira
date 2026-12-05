@@ -141,11 +141,31 @@ const storeGet = (token) => async (url) => {
   }
 };
 
-/** Whether the person asking is a Jira admin: settings are theirs alone, whatever page sent the request. */
-async function isAdmin() {
-  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?permissions=ADMINISTER`, { headers: json });
-  return res.ok && !!(await res.json())?.permissions?.ADMINISTER?.havePermission;
+/** Whether the person asking holds a Jira permission: on the site, or on one work item (`issueKey`) or project
+    (`projectKey`). Jira's own answer, asked as them.
+    @param {string} permission @param {Record<string, string>} [on] */
+async function holds(permission, on = {}) {
+  const query = new URLSearchParams({ ...on, permissions: permission });
+  const res = await api.asUser().requestJira(route`/rest/api/3/mypermissions?${query}`, { headers: json });
+  return res.ok && !!(await res.json())?.permissions?.[permission]?.havePermission;
 }
+
+/** Whether the person asking is a Jira admin: settings are theirs alone, whatever page sent the request. */
+const isAdmin = () => holds('ADMINISTER');
+
+/** Why Sherlog will not write about this work item for the person asking, or null when they may edit it in Jira.
+    The app itself could write anywhere, so the panel and Rovo ask this before anything is written. */
+async function editRefusal(issueKey) {
+  try {
+    if (await holds('EDIT_ISSUES', { issueKey })) return null;
+  } catch (err) {
+    console.error('sherlog permission check failed', issueKey, err);
+    return `Sherlog could not check your permission on ${issueKey}. Try again in a minute.`;
+  }
+  return `Only people who can edit ${issueKey} in Jira can do this. Ask a Jira admin for the Edit work items permission.`;
+}
+
+const cantCreate = (project) => `You can't create work items in ${project}. Pick a project where you can.`;
 
 /** Best effort: the verdict as a JQL-searchable issue property. A failure is logged and never fails the run. */
 async function indexVerdict(issueKey, run) {
@@ -187,18 +207,20 @@ async function start(issueKey, cloudId, request, by) {
   // from the panel or Rovo alike: a demo would replace the incident's run and comment about the demo shop on it
   if (isDemoRun(clean) && isRealIncident(await typeAndLabels(issueKey))) return { ...(current ?? {}), refused: NOT_ON_INCIDENTS };
   if (LOCAL_KINDS.has(clean.kind)) {
-    const counted = countRun(await kvs.get(USAGE_KEY), new Date()); // ponytail: read-then-write, may undercount a burst
+    // ponytail: read-then-write, may undercount a burst. @forge/kvs 2.1.3 puts conditions on a transaction only for a
+    // custom entity: a `usage` entity (declared in the manifest) set on the condition that it is unchanged, if that shows
+    const counted = countRun(await kvs.get(USAGE_KEY), new Date());
     if (counted.refused) return { ...(current ?? {}), refused: counted.refused };
     await kvs.set(USAGE_KEY, counted.usage);
   }
-  // ponytail: read-then-write, so two starts in the same instant can both queue; the consumer's requestId check
-  // then lets only the later one write
+  // two starts in the same instant can both get here and both queue: the queue runs one work item's jobs one at a
+  // time (the concurrency key), and the consumer's requestId check lets only the run kept in storage go on
   await archive(issueKey, current);
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now(),
     ...(clean.demoStore ? { demo: true } : {}) };
   await kvs.set(runKey(issueKey), queued);
-  await queue.push({ body: { issueKey, cloudId, requestId, request: clean } });
+  await queue.push({ body: { issueKey, cloudId, requestId, request: clean }, concurrency: { key: issueKey, limit: 1 } });
   return queued;
 }
 
@@ -211,13 +233,20 @@ resolver.define('meta', async ({ context }) => {
   const meta = await sherlog(context.cloudId).meta();
   return { labOn: !!meta?.real?.enabled, services: meta?.real?.services || [], faults: Object.keys(meta?.faults || {}) };
 });
-resolver.define('start', async ({ payload, context }) => {
+/** A panel resolver that writes for the person asking: it runs only when they may edit the work item, else it
+    answers the refusal in the field the panel shows (`refused` or `error`). */
+const forEditors = (field, fn) => async (req) => {
+  const refusal = await editRefusal(issueKeyOf(req.context));
+  return refusal ? { [field]: refusal } : fn(req);
+};
+
+resolver.define('start', forEditors('refused', async ({ payload, context }) => {
   try {
     return await start(issueKeyOf(context), context.cloudId, payload, 'person');
   } catch (err) {
     return { refused: err.message };
   }
-});
+}));
 // the panel asks here rather than trusting its own context for the work type and labels
 resolver.define('realIncident', async ({ context }) => ({ real: isRealIncident(await typeAndLabels(issueKeyOf(context))) }));
 
@@ -226,6 +255,7 @@ resolver.define('realIncident', async ({ context }) => ({ real: isRealIncident(a
 /** File a practice incident as the person, then investigate it by itself from Sherlog's demo store. */
 async function createDemo(project, cloudId) {
   if (!isProjectKey(project)) return { error: 'Pick a project.' };
+  if (!(await holds('CREATE_ISSUES', { projectKey: project }))) return { error: cantCreate(project) };
   const limited = countRun(await kvs.get(USAGE_KEY), new Date()).refused; // refuse before filing a work item with no run
   if (limited) return { error: limited };
   const user = api.asUser();
@@ -235,7 +265,7 @@ async function createDemo(project, cloudId) {
     method: 'POST', headers: json, body: JSON.stringify({ fields: demoFields(project, pick) }),
   });
   let pick = demoWorkType(types);
-  if (!pick) return { error: `You can't create work items in ${project}. Pick a project where you can.` };
+  if (!pick) return { error: cantCreate(project) };
   let made = await fileAs(pick);
   if (!made.ok && /incident/i.test(pick.type.name)) { // an Incident with required fields of its own: a Task labelled incident
     pick = demoWorkType(types, { skipIncident: true });
@@ -332,7 +362,7 @@ async function writeReview(issueKey, spaceId) {
   }
 }
 
-resolver.define('feedback', async ({ payload, context }) => {
+resolver.define('feedback', forEditors('refused', async ({ payload, context }) => {
   const issueKey = issueKeyOf(context);
   const run = await readRun(issueKey);
   try {
@@ -342,7 +372,7 @@ resolver.define('feedback', async ({ payload, context }) => {
   } catch (err) {
     return { refused: err.message };
   }
-});
+}));
 const MAX_DASHBOARD_RUNS = 300;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const JQL_BATCH = 50;
@@ -543,8 +573,11 @@ export async function onIssueUpdated(event) {
     if (run?.rollbackKey !== changeKey || run.fixCheck?.cleared) return;
     // the event left the new status's category out: ask Jira once
     if (done === null && !(await inDoneStatus(changeKey))) return;
-    // ponytail: read-then-write, so two deliveries in the same instant can both check; a transaction if that shows
-    await kvs.set(rollbackRecordKey(changeKey), { issueKey, checked: move });
+    // the move is claimed in one storage step that hands back the record it replaced: of two deliveries in the same
+    // instant, the one that replaced a record already marked with this move stands down
+    const replaced = await kvs.set(rollbackRecordKey(changeKey), { issueKey, checked: move },
+      { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
+    if (replaced?.value?.checked === move) return;
     const found = /** @type {{ error?: string, fixCheck?: { cleared: boolean } }} */ (await verifyFix(issueKey, changeKey).catch((err) => {
       console.error('sherlog automatic fix check failed', issueKey, changeKey, err instanceof SherlogError ? err.message : err);
       return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked.' };
@@ -560,25 +593,25 @@ export async function onIssueUpdated(event) {
   }
 }
 
-resolver.define('verifyFix', async ({ context }) => {
+resolver.define('verifyFix', forEditors('error', async ({ context }) => {
   try {
     return await verifyFix(issueKeyOf(context));
   } catch (err) {
     console.error('sherlog fix check failed', err);
     return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked. Try again in a minute.' };
   }
-});
-resolver.define('rollback', async ({ context }) => {
+}));
+resolver.define('rollback', forEditors('error', async ({ context }) => {
   try {
     return await requestRollback(issueKeyOf(context));
   } catch (err) {
     console.error('sherlog rollback request failed', err);
     return { error: 'The request could not be filed. Try again in a minute.' };
   }
-});
+}));
 resolver.define('history', async ({ context }) => (await kvs.get(historyKey(issueKeyOf(context)))) || []);
 resolver.define('spaces', async () => listSpaces());
-resolver.define('pir', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId));
+resolver.define('pir', forEditors('error', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId)));
 
 export const handler = resolver.getDefinitions();
 
@@ -678,6 +711,13 @@ export async function onAttachmentEvent(event, context) {
 const actionIssue = (payload) => payload?.issueKey || payload?.context?.jira?.issueKey;
 const asTheUser = (issueKey) => api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
 
+/** For an action that writes: the work item, if the person asking can see it and may edit it; else a refusal. */
+async function issueToEdit(payload) {
+  const found = await issueFor(actionIssue(payload), asTheUser);
+  const refusal = found.refusal ?? (await editRefusal(found.issueKey));
+  return refusal ? { refusal } : found;
+}
+
 export async function getVerdict(payload) {
   const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
   console.log('sherlog action getVerdict', issueKey || 'refused');
@@ -691,7 +731,7 @@ export async function whyNotService(payload) {
 }
 
 export async function startDrillAction(payload, context) {
-  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  const { issueKey, refusal } = await issueToEdit(payload);
   console.log('sherlog action startDrillAction', issueKey || 'refused');
   if (refusal) return refusal;
   const cloudId = context?.cloudId || payload?.context?.cloudId || 'rovo';
@@ -712,7 +752,7 @@ export async function startDrillAction(payload, context) {
 }
 
 export async function sampleAction(payload, context) {
-  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  const { issueKey, refusal } = await issueToEdit(payload);
   console.log('sherlog action sampleAction', issueKey || 'refused');
   if (refusal) return refusal;
   try {
@@ -725,7 +765,7 @@ export async function sampleAction(payload, context) {
 }
 
 export async function reviewAction(payload) {
-  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  const { issueKey, refusal } = await issueToEdit(payload);
   console.log('sherlog action reviewAction', issueKey || 'refused');
   if (refusal) return refusal;
   const listed = await listSpaces();
@@ -762,7 +802,7 @@ export async function onIssueCreated(event, context) {
 }
 
 export async function monitoringAction(payload, context) {
-  const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
+  const { issueKey, refusal } = await issueToEdit(payload);
   console.log('sherlog action monitoringAction', issueKey || 'refused');
   if (refusal) return refusal;
   if (!(await connectedStore())) return NOT_CONNECTED;
@@ -806,14 +846,14 @@ async function signOff(issueKey, text) {
   return { signoff };
 }
 
-resolver.define('signoff', async ({ payload, context }) => {
+resolver.define('signoff', forEditors('error', async ({ payload, context }) => {
   try {
     return await signOff(issueKeyOf(context), payload?.reason);
   } catch (err) {
     console.error('sherlog sign-off failed', err);
     return { error: 'The sign-off could not be saved. Try again in a minute.' };
   }
-});
+}));
 resolver.define('signoff:get', async ({ context }) => {
   const issueKey = issueKeyOf(context);
   const [run, signoff] = await Promise.all([readRun(issueKey), kvs.get(signoffKey(issueKey))]);

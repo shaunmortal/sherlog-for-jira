@@ -4,12 +4,14 @@
 // the store says no, and the triggers when Jira cannot be asked.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { mypermissions, route, setIn } from './forge-fakes.js';
 import { readFileSync } from 'node:fs';
 import SAMPLE from '../src/samples/checkout-outage.js';
 import { presetOf } from '../src/presets.js';
 import { problemsOf } from '../src/settings.js';
 
 const store = new Map();
+const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
 const secrets = new Map();
 const pushed = [];
 const defs = {};
@@ -22,7 +24,7 @@ mock.module('@forge/kvs', {
   namedExports: {
     kvs: {
       get: async (k) => store.get(k),
-      set: async (k, v) => { store.set(k, structuredClone(v)); },
+      set: setIn(store),
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
       deleteSecret: async (k) => { secrets.delete(k); },
@@ -50,12 +52,12 @@ mock.module('@forge/resolver', {
 });
 mock.module('@forge/api', {
   defaultExport: {
-    asUser: () => ({ requestJira: (p, o) => jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
+    asUser: () => ({ requestJira: (p, o) => mypermissions(p, lacking) ?? jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
     asApp: () => ({ requestJira: (p, o) => jira(p, o, 'app') }),
   },
   namedExports: {
     fetch: (...a) => sherlogFetch(...a),
-    route: (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? encodeURIComponent(values[i]) : ''), ''),
+    route,
   },
 });
 
@@ -92,7 +94,7 @@ function modelNaming(service, metric = 'latency_ms') {
 }
 
 beforeEach(() => {
-  store.clear(); secrets.clear(); pushed.length = 0; queueDown = false;
+  store.clear(); secrets.clear(); lacking.clear(); pushed.length = 0; queueDown = false;
   jira = async () => ok({});
   sherlogFetch = async () => { throw new Error('no network in tests'); };
   llm = async () => { throw new Error('no model in tests'); };
@@ -358,6 +360,53 @@ test("testing a store says what went wrong in words an admin can act on, and use
     assert.match((await call('settings:test', payload)).error, words);
     assert.equal(auth, 'Bearer kept');
   }
+});
+
+// --- who may have Sherlog write ---------------------------------------------------------------------------------------
+
+const CANT_EDIT = (key) => `Only people who can edit ${key} in Jira can do this. Ask a Jira admin for the Edit work items permission.`;
+
+test('every panel action that writes is refused to a person who cannot edit the work item, before anything is written', async (t) => {
+  quiet(t);
+  const awaiting = { ...DONE, rollbackKey: 'INC-5', end: 1700 };
+  store.set('run:INC-1', awaiting);
+  store.set('source', { url: 'https://prom.example.com', config: { queries: { latency_ms: 'q' } }, demo: false });
+  const before = structuredClone([...store]);
+  const asked = answering();
+  lacking.add('EDIT_ISSUES INC-1');
+  const [refused, error] = [{ refused: CANT_EDIT('INC-1') }, { error: CANT_EDIT('INC-1') }];
+  assert.deepEqual(await call('start', { kind: 'sample' }), refused);
+  assert.deepEqual(await call('feedback', { right: true }), refused);
+  assert.deepEqual(await call('rollback'), error);
+  assert.deepEqual(await call('verifyFix'), error);
+  assert.deepEqual(await call('pir', { spaceId: '100' }), error);
+  assert.deepEqual(await call('signoff', { reason: 'Rolled back by hand and watched the graphs settle.' }), error);
+  assert.deepEqual([...store], before); // nothing kept
+  assert.deepEqual([pushed.length, asked.length], [0, 0]); // nothing queued, nothing asked of Jira or Confluence
+  assert.deepEqual(await call('get'), awaiting); // what they can see is still theirs to read
+  assert.equal((await call('start', { kind: 'sample' }, 'INC-2')).phase, 'queued'); // a work item they can edit
+});
+
+test('a demo incident is filed only in a project where the person can create work items', async (t) => {
+  quiet(t);
+  const asked = answering(['createmeta', () => ok({ issueTypes: [{ id: '10', name: 'Task' }] })],
+    ['/rest/api/3/issue', () => ok({ key: 'DEV-1' }, 201)]);
+  lacking.add('CREATE_ISSUES OPS');
+  assert.deepEqual(await call('demo:create', { project: 'OPS' }), { error: "You can't create work items in OPS. Pick a project where you can." });
+  assert.deepEqual([asked.length, pushed.length, store.size], [0, 0, 0]); // nothing filed, queued or counted
+  assert.equal((await call('demo:create', { project: 'DEV' })).key, 'DEV-1');
+  assert.equal(pushed.length, 1);
+});
+
+test('when Jira cannot be asked for the permission, the panel and Rovo say so and write nothing', async (t) => {
+  quiet(t);
+  t.mock.method(lacking, 'has', () => { throw new Error('socket hang up'); });
+  const said = 'Sherlog could not check your permission on INC-1. Try again in a minute.';
+  assert.deepEqual(await call('start', { kind: 'sample' }), { refused: said });
+  assert.deepEqual(await call('rollback'), { error: said });
+  assert.equal(await index.sampleAction({ issueKey: 'INC-1' }), said);
+  assert.deepEqual([pushed.length, store.size], [0, 0]);
+  assert.equal(console.error.mock.calls.at(-1).arguments[0], 'sherlog permission check failed');
 });
 
 // --- the rollback request and the fix check ---------------------------------------------------------------------------
