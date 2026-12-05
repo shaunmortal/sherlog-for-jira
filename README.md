@@ -285,6 +285,7 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
+  For the resolve gate it also keeps when the gate last ran, on which work item and what it decided.
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
   each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
   abnormal metric, the same two levels and a 24-point outline of the 10 minutes, plus the outline after a fix check
@@ -350,13 +351,13 @@ by itself when the request is marked done.
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off, and turn on **Nothing stands out** ([above](#how-accurate-is-it)) |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), see whether the resolve gate has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
 | `rovo:agent` + 6 `action`s | The verdict, why not a service, a drill, the sample, the post-incident review, an investigation from monitoring |
 | `rovo:mcp` | The same 6 tools for MCP clients through Atlassian's MCP server |
-| `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
+| `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off; stricter if an admin chooses: it fails closed, and the person who signed off cannot resolve ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 
 Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`.
 Egress: Sherlog's lab, and the one monitoring address your admin approves.
@@ -479,6 +480,16 @@ waits on its fix check. It is off until a Jira admin adds it to a workflow:
 3. Add a rule, a validator, and pick **Sherlog fix check**.
 4. Save or publish the workflow.
 
+It can go on the workflows of company-managed and team-managed projects: Sherlog's manifest declares both
+(`projectTypes`). Forge offers an app's validator to company-managed workflows only unless the app declares
+team-managed too, so another app's validator can be missing from a team-managed project's editor. Forge's
+documentation says an app's validator is added in Jira's new workflow editor. We have checked this against that
+documentation and Sherlog's manifest, not on a live team-managed project.
+
+**Seen working.** Once the gate has run, **Sherlog settings** shows when, on which work item and what it decided, for
+example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says "Resolve
+gate: not seen yet" with the steps above. Sherlog keeps only that: the last run's time, work item and decision.
+
 What a person then sees:
 - **Blocked.** Resolving an incident whose fix Sherlog has not verified shows Jira's error with the next step, for
   example: "Sherlog named checkout as the root cause and has not seen a fix work yet. In the Sherlog panel on this
@@ -486,35 +497,49 @@ What a person then sees:
 - **Through.** Once **Verify the fix** finds the outage stopped, the transition goes through.
 - **Signed off.** **Resolve without the fix check** in the panel takes a reason. The reason is posted as an
   internal comment in the person's name. The panel shows who signed off, when and why; Sherlog keeps the name shown
-  on that comment, never an account ID. It counts for this verdict only; a new investigation needs a new sign-off.
+  on that comment and the comment's ID, never an account ID. It counts for this verdict only; a new investigation needs
+  a new sign-off.
 
-It fails open. The transition always goes through for:
+By default it fails open. The transition goes through for:
 - an issue Sherlog has not answered from monitoring;
 - a handover to a person, or a run where nothing stood out;
 - a run still working, or one that failed;
-- a moment when Sherlog's storage cannot be read.
+- a moment when Sherlog's storage cannot be read, unless it is set to fail closed (below).
+
+**A stricter gate, if you want one.** Two settings in **Sherlog settings**, each off until a Jira admin turns it on
+and clicks **Save**:
+- **Resolve gate: fail closed.** When Sherlog cannot read its record of a work item, its sign-off, or Jira's comment
+  that says who signed off, the gate keeps the work item open, and Jira's error says why and to try again. While storage
+  fails it holds every work item that takes that transition, not only Sherlog's incidents: it cannot tell which they are.
+  The setting itself is kept in Sherlog's storage: if Sherlog cannot read even that, it cannot know you chose it, and
+  lets the transition through (and logs it).
+- **Resolve gate: separation of duties.** A sign-off counts only when someone other than the person who signed off
+  resolves the incident. Jira tells the gate who is resolving. Who signed off comes from Jira's own record, the author
+  of the sign-off's internal comment, so Sherlog still keeps no account ID. If that comment is deleted, the sign-off
+  no longer counts. If Jira cannot be asked about it, that is a failure to read: the transition goes through unless
+  the gate is also set to fail closed. The panel says so before and after someone signs off.
 
 It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
 change. It needs no new permission: Sherlog never edits your workflows, so an admin adds the rule by hand.
 
 ## Tests and CI
 
-`npm test` runs 4,097 tests with no login, in under half a minute: 4,095 pass, and 2 are marked todo because they record
+`npm test` runs 4,111 tests with no login, in under half a minute: 4,109 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
-| Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 820 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 59 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard and the settings page's "nothing stands out" |
+| Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
+| Unit and integration | 829 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 62 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard, and the settings page's "nothing stands out" and resolve gate |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 570 of 575 changes caught (99.1%) in the gate, the verifier and verdict,
-  the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.5% of branches, 99.5% of functions. The pages are
+  at a time, and checks that some test fails: 620 of 624 changes caught (99.4%) in the gate, the verifier and verdict,
+  the checks, the start from alerts, the limits and the calibration. The 4 left change nothing a run can see.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.6% of branches, 99.5% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -560,7 +585,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,097 tests, no login
+npm test                                            # 4,111 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

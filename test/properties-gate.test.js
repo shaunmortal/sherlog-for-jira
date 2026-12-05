@@ -72,6 +72,26 @@ holds('with storage readable Jira gets the decision the panel shows, and the sig
   assert.equal(asked, waits(r) ? 1 : 0);
 });
 
+const mode = fc.record({ gateFailsClosed: fc.boolean(), gateSeparateDuties: fc.boolean() });
+
+holds('failing closed, any error reading the record keeps the work item open in the same words; otherwise it goes through', [run, signoff, mode, fc.constantFrom('the run', 'the sign-off', 'both'), fc.anything()], async (r, s, kept, broken, thrown) => {
+  const readRun = async () => { if (broken !== 'the sign-off') throw thrown; return r; };
+  const readSignoff = async () => { if (broken !== 'the run') throw thrown; return s; };
+  const decision = await checkResolve(readRun, readSignoff, { readMode: async () => kept, readSigner: async () => 'bob', resolver: 'ada' });
+  const failed = broken !== 'the sign-off' || waits(r); // the sign-off is read only when the run waits on its fix check
+  if (!failed || !kept.gateFailsClosed) return assert.deepEqual(decision, { result: true });
+  assert.equal(decision.result, false);
+  return assert.match(decision.errorMessage, /^Sherlog could not read its record of this work item just now, and your Jira admin set its resolve gate to fail closed/);
+}, { quiet: ['error'] });
+
+const person = fc.option(fc.constantFrom('ada', 'bob'), { nil: null });
+
+holds('under separation of duties a sign-off opens the gate only when Jira names who signed it and someone else resolves', [run, signoff, person, person], async (r, s, signer, resolver) => {
+  const decision = await checkResolve(async () => r, async () => s, { readMode: async () => ({ gateSeparateDuties: true }), readSigner: async () => signer, resolver });
+  if (waits(r) && s?.requestId === r.requestId) return assert.equal(decision.result, !!signer && !!resolver && signer !== resolver);
+  return assert.deepEqual(decision, gateDecision(r, null)); // without a sign-off that counts, nothing changes
+});
+
 const issueKey = fc.tuple(fc.constantFrom('INC', 'OPS', 'A1'), fc.integer({ min: 1, max: 99999 })).map(([project, n]) => `${project}-${n}`);
 
 holds('each incident has its own sign-off record, kept apart from its run', [issueKey, issueKey], (a, b) => {

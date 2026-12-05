@@ -216,3 +216,36 @@ test('on the settings page "nothing stands out" is off until an admin turns it o
   answer({ 'settings:get': { url: DEMO_URL, config: null, auto: true, demo: true, nothingStandsOut: true, hasToken: false } });
   assert.equal((await openPage('settings')).isOn(label), true);
 });
+
+const DEMO_SETTINGS = { url: DEMO_URL, config: null, auto: true, demo: true, nothingStandsOut: false, hasToken: false };
+
+test('the settings page says when the resolve gate was last seen working, and until then how to add it', async () => {
+  answer({ 'settings:get': { ...DEMO_SETTINGS, gateSeen: null } });
+  assert.match((await openPage('settings')).text(), /^Resolve gate: not seen yet\. To keep incidents open until the fix is verified, add it to your incident workflow: edit the workflow your incidents use, select the transition that resolves them, add a validator, pick Sherlog fix check, and publish the workflow\.$/m);
+  const seen = (ago, result, issueKey = 'INC-12') => answer({ 'settings:get': { ...DEMO_SETTINGS, gateSeen: { issueKey, at: Date.now() - ago, result } } });
+  seen(2 * 3_600_000 + 60_000, false);
+  assert.match((await openPage('settings')).text(), /^Resolve gate: seen working on INC-12, 2 hours ago\. It kept the work item open\.$/m);
+  seen(3 * 60_000, true, 'OPS-7');
+  assert.match((await openPage('settings')).text(), /^Resolve gate: seen working on OPS-7, 3 minutes ago\. It let the transition through\.$/m);
+  seen(26 * 3_600_000, true);
+  assert.match((await openPage('settings')).text(), /^Resolve gate: seen working on INC-12, 1 day ago\./m);
+  seen(5_000, true, null); // no work item key in Jira's call
+  assert.match((await openPage('settings')).text(), /^Resolve gate: seen working, just now\. It let the transition through\.$/m);
+});
+
+test("the resolve gate's stricter mode is off until an admin turns it on, and is saved with the settings", async () => {
+  answer({ 'settings:get': { ...DEMO_SETTINGS, gateSeen: null }, 'settings:save': { saved: true, demo: true } });
+  const page = await openPage('settings');
+  const [closed, separate] = ['Resolve gate: fail closed', 'Resolve gate: separation of duties'];
+  assert.deepEqual([page.isOn(closed), page.isOn(separate)], [false, false]);
+  assert.match(page.text(), /^Off unless you turn it on\. When Sherlog cannot read its record of a work item, the gate keeps it open instead of letting it through\. Sherlog must still read this setting: if it cannot, it lets the transition through\.$/m);
+  assert.match(page.text(), /^Off unless you turn it on\. A sign-off without the fix check then counts only when someone else resolves the incident\. Jira's record of the sign-off's comment says who signed off; if Jira cannot be asked, fail closed decides\.$/m);
+  await page.toggle(closed);
+  await page.toggle(separate);
+  await page.click('Save');
+  const saved = calls.find((c) => c.key === 'settings:save').payload;
+  assert.deepEqual([saved.gateFailsClosed, saved.gateSeparateDuties], [true, true]);
+  answer({ 'settings:get': { ...DEMO_SETTINGS, gateFailsClosed: true, gateSeparateDuties: false, gateSeen: null } });
+  const again = await openPage('settings');
+  assert.deepEqual([again.isOn(closed), again.isOn(separate)], [true, false]);
+});
