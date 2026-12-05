@@ -1,0 +1,134 @@
+/* What forge-html.js draws, styled as Atlassian's components style it, with their design tokens: the colours, type,
+   spacing and radii of @atlaskit/tokens (atlassian-light and atlassian-dark, loaded before this file), taken from each
+   component's compiled CSS as installed (named in forge-html.js). So colour contrast is measured on Atlassian's own
+   colours, in light and in dark. Not Atlassian's fonts: the Atlassian Sans named in the tokens is not loaded, so
+   text is drawn in the tokens' fallback system font. */
+* { box-sizing: border-box; }
+body { margin: 0; padding: var(--ds-space-200); background: var(--ds-surface); color: var(--ds-text); font: var(--ds-font-body); }
+#root { max-width: 100%; }
+
+.stack { display: flex; flex-direction: column; }
+.inline { display: flex; flex-direction: row; }
+.text { margin: 0; overflow-wrap: anywhere; font: var(--ds-font-body); }
+.text-small { font: var(--ds-font-body-small); }
+.text-bold { font-weight: var(--ds-font-weight-bold); }
+.heading { margin: 0; color: var(--ds-text); }
+.heading-xlarge { font: var(--ds-font-heading-xlarge); }
+.heading-large { font: var(--ds-font-heading-large); }
+.heading-medium { font: var(--ds-font-heading-medium); }
+.heading-small { font: var(--ds-font-heading-small); }
+.heading-xsmall { font: var(--ds-font-heading-xsmall); }
+.heading-xxsmall { font: var(--ds-font-heading-xxsmall); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* @atlaskit/button new-button/variants/shared/button-base.compiled.css and content.js */
+.button { display: inline-flex; align-items: baseline; justify-content: center; flex-shrink: 0; position: relative;
+  max-width: 100%; height: 2rem; padding: var(--ds-space-075) var(--ds-space-150); border: 0;
+  border-radius: var(--ds-radius-medium); font: var(--ds-font-body); font-weight: var(--ds-font-weight-medium); cursor: pointer; }
+.button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.button-compact { height: 1.5rem; padding: var(--ds-space-025) var(--ds-space-150); border-radius: var(--ds-radius-small); }
+.button-default { background: var(--ds-background-neutral-subtle); color: var(--ds-text-subtle);
+  box-shadow: inset 0 0 0 var(--ds-border-width) var(--ds-border); }
+.button-subtle { background: var(--ds-background-neutral-subtle); color: var(--ds-text-subtle); }
+.button-primary { background: var(--ds-background-brand-bold); color: var(--ds-text-inverse); }
+.button-warning { background: var(--ds-background-warning-bold); color: var(--ds-text-warning-inverse); }
+.button-danger { background: var(--ds-background-danger-bold); color: var(--ds-text-inverse); }
+.button:disabled { cursor: not-allowed; background: var(--ds-background-disabled); color: var(--ds-text-disabled); }
+.button-default:disabled, .button-subtle:disabled { background: transparent; box-shadow: inset 0 0 0 var(--ds-border-width) var(--ds-border-disabled); }
+.button-subtle:disabled { box-shadow: none; }
+.button:focus-visible, .tab:focus-visible, .link:focus-visible, .code-block:focus-visible, .field:focus-visible, .tabpanel:focus-visible {
+  outline: var(--ds-border-width-focused) solid var(--ds-border-focused); outline-offset: 2px; }
+
+/* @atlaskit/lozenge new/lozenge-base.compiled.css */
+.lozenge { display: inline-flex; max-width: 100%; padding: 0 var(--ds-space-050); border-radius: var(--ds-radius-small);
+  vertical-align: middle; }
+.lozenge-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ds-font-body-small);
+  font-weight: var(--ds-font-weight-bold); }
+.lozenge-neutral { background: var(--ds-background-neutral); color: var(--ds-text); }
+.lozenge-success { background: var(--ds-background-success-subtler); color: var(--ds-text-success-bolder); }
+.lozenge-warning { background: var(--ds-background-warning-subtler); color: var(--ds-text-warning-bolder); }
+.lozenge-danger { background: var(--ds-background-danger-subtler); color: var(--ds-text-danger-bolder); }
+.lozenge-information { background: var(--ds-background-information-subtler); color: var(--ds-text-information-bolder); }
+.lozenge-discovery { background: var(--ds-background-discovery-subtler); color: var(--ds-text-discovery-bolder); }
+
+/* @atlaskit/section-message section-message.compiled.css */
+.section-message { display: flex; gap: var(--ds-space-200); padding: var(--ds-space-200); border-radius: var(--ds-radius-large);
+  color: var(--ds-text); word-break: break-word; }
+.section-message-body { flex-grow: 1; gap: var(--ds-space-100); min-width: 0; }
+.section-message-icon { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; }
+.section-message-information { background: var(--ds-background-information); }
+.section-message-information .section-message-icon { background: var(--ds-icon-information); }
+.section-message-warning { background: var(--ds-background-warning); }
+.section-message-warning .section-message-icon { background: var(--ds-icon-warning); }
+.section-message-error { background: var(--ds-background-danger); }
+.section-message-error .section-message-icon { background: var(--ds-icon-danger); }
+.section-message-success { background: var(--ds-background-success); }
+.section-message-success .section-message-icon { background: var(--ds-icon-success); }
+.section-message-discovery { background: var(--ds-background-discovery); }
+.section-message-discovery .section-message-icon { background: var(--ds-icon-discovery); }
+
+/* @atlaskit/link: the anchor primitive, underlined, in the link colour */
+.link { color: var(--ds-link); text-decoration: underline; }
+.link:visited { color: var(--ds-link-visited); }
+
+/* @atlaskit/form label.compiled.css and messages.compiled.css */
+.label { display: block; font: var(--ds-font-body-small); font-weight: var(--ds-font-weight-bold); color: var(--ds-text-subtle); }
+.error-message { display: flex; gap: var(--ds-space-050); align-items: center; font: var(--ds-font-body-small); color: var(--ds-text-danger); }
+.error-icon { flex-shrink: 0; width: 12px; height: 12px; border-radius: 50%; background: var(--ds-icon-danger); }
+
+/* @atlaskit/textfield, textarea and select: one field look, on the input background with the input border */
+.field { width: 100%; min-height: 2.25rem; padding: var(--ds-space-075) var(--ds-space-100); border: var(--ds-border-width) solid var(--ds-border-input);
+  border-radius: var(--ds-radius-medium); background: var(--ds-background-input); color: var(--ds-text); font: var(--ds-font-body); }
+.field::placeholder { color: var(--ds-text-subtlest); }
+.field[aria-invalid="true"] { border-color: var(--ds-border-danger); }
+.field:disabled { background: var(--ds-background-disabled); color: var(--ds-text-disabled); }
+.textarea { resize: vertical; }
+.monospaced { font: var(--ds-font-code); }
+
+/* @atlaskit/toggle toggle.js: a 32 x 16 track; the checkbox over it, transparent */
+.toggle { position: relative; display: inline-block; flex-shrink: 0; width: 32px; height: 16px; border-radius: 16px;
+  background: var(--ds-background-neutral-bold); }
+.toggle:has(input:checked) { background: var(--ds-background-success-bold); }
+.toggle:has(input:disabled) { background: var(--ds-background-disabled); }
+.toggle-input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.toggle::after { content: ""; pointer-events: none; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--ds-icon-inverse); }
+.toggle:has(input:checked)::after { left: 18px; }
+.label-inline { display: inline-flex; gap: var(--ds-space-050); align-items: center; }
+
+/* @atlaskit/tabs tab-list.compiled.css and tab.compiled.css */
+.tablist { display: flex; position: relative; border-bottom: var(--ds-border-width-selected) solid var(--ds-border); }
+.tab { padding: var(--ds-space-075) var(--ds-space-100); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--ds-text-subtle); font-weight: var(--ds-font-weight-medium); border-radius: var(--ds-radius-medium); cursor: pointer;
+  margin-bottom: calc(-1 * var(--ds-border-width-selected)); border-bottom: var(--ds-border-width-selected) solid transparent; }
+.tab[aria-selected="true"] { color: var(--ds-text-selected); border-bottom-color: var(--ds-border-selected); }
+.tabpanel { display: flex; }
+.tabpanel[hidden] { display: none; }
+.tabpanel > * { flex-grow: 1; min-width: 0; }
+
+/* @atlaskit/dynamic-table styled/table.compiled.css, head-cell and table-cell */
+.table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
+.table th { padding: var(--ds-space-050) var(--ds-space-100); text-align: left; vertical-align: top; font: var(--ds-font-body-small);
+  font-weight: var(--ds-font-weight-bold); color: var(--ds-text-subtle); border-bottom: var(--ds-border-width-selected) solid var(--ds-border); }
+.table td { padding: var(--ds-space-050) var(--ds-space-100); vertical-align: top; border: none; }
+.table th:first-of-type, .table td:first-of-type { padding-inline-start: 0; }
+.table th:last-child, .table td:last-child { padding-inline-end: 0; }
+.table-empty { padding: var(--ds-space-300) 0; text-align: center; }
+
+/* @atlaskit/spinner and progress-tracker */
+.spinner { flex-shrink: 0; fill: none; stroke: var(--ds-border-bold); stroke-width: 1.5; stroke-dasharray: 30; }
+.progress { display: flex; flex-wrap: wrap; gap: var(--ds-space-200); margin: 0; padding: 0; list-style: none; font: var(--ds-font-body-small); }
+.progress li { color: var(--ds-text-subtlest); }
+.progress-visited { color: var(--ds-text) !important; }
+.progress-current { color: var(--ds-text-brand) !important; font-weight: var(--ds-font-weight-bold); }
+
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: var(--ds-space-100); padding: var(--ds-space-600) 0; text-align: center; }
+
+/* code: inline on the neutral background; a block that scrolls sideways */
+.code { padding: 0 var(--ds-space-050); border-radius: var(--ds-radius-small); background: var(--ds-background-neutral); font: var(--ds-font-code); }
+.code-block { margin: 0; padding: var(--ds-space-100); overflow-x: auto; border-radius: var(--ds-radius-small);
+  background: var(--ds-background-neutral); color: var(--ds-text); font: var(--ds-font-code); }
+
+/* a chart's place on the page: its caption, then the plot at its height */
+.chart { margin: 0; }
+.chart figcaption { color: var(--ds-text); }
+.chart-plot { width: 100%; border-bottom: var(--ds-border-width) solid var(--ds-border); }
