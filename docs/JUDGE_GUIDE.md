@@ -1,0 +1,154 @@
+# Judge guide
+
+Five minutes, no outage of your own needed, and nothing of yours is touched: what to click, in what order, what you
+should see, where the evidence for each claim lives, and how to check the figures on your own machine.
+
+**Contents:** [Install](#install) · [The path: do this, see this](#the-path-do-this-see-this) ·
+[Where each claim's evidence lives](#where-each-claims-evidence-lives) ·
+[Check the figures yourself](#check-the-figures-yourself) · [Tests and CI in full](#tests-and-ci-in-full) ·
+[Accessibility](#accessibility)
+
+## Install
+
+1. Open the [install link](https://developer.atlassian.com/console/install/27e5047a-9679-46af-8c99-575af9dc9a53?signature=AYABeMI7dhTk%2B33pzMzLSfL4gv0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBYNjxjz%2BekxnkpX3xf2FmsQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDDNOPHyj4Ve6KCEKRAIBEIA7lFWUIcRl3KskQuA0E0LhO0zDTmyOIWFrfqkNBpSOrobNtEy0ClQdVdtWP4C5mk%2FoJ3BNyORHperRaeMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGL5zfBJEasHA8ZDT4dMHfbAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMjTRINQzdNGEmXg0vAgEQgDv0sGsu1oTQN2cUCxKlqu7%2FZ7Ia%2FfyapMFNYyxfK8Pe1NCeZaacOK%2BlHoxXDHuKRz%2FDcDIZB%2BkkCWPmmgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaKHqTerC1qBxH6Q2MnAmsUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxbQ%2FD6bfbzUXfMU3gCARCAO4BJP29Z9TLeKVL3Luza0CWeYHN58%2FTe5dEGToSwFMuYVRJ%2FLBsNkwjGDFwC8wBTw1%2FnOzDhJR51%2FAa%2BAgAAAAAMAAAQAAAAAAAAAAAAAAAAAN6E4Gu7LkK2uFiYL87Njvf%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKoNtTCVK%2FCQynKKUcTtcEdy6RDYYZmz8Owjb5eDMpaIxArnkjJo5IyqN2%2FwvhZX4Vr47AjlyNgUNeJPxTvfrweaUg%3D&product=jira&product=confluence) while signed in to the Jira site you want to try it on.
+2. Pick the site, with Jira, and Confluence too if you want the post-incident review in step 6 below.
+3. Approve the scopes it asks for ([what each is for](ARCHITECTURE.md#permissions-and-egress)). Atlassian requires an
+   organization admin to install an app with Teamwork Graph scopes.
+4. **Sherlog** appears in Jira's **Apps** menu.
+
+The [Forge-only edition](ARCHITECTURE.md#forge-only-edition-runs-on-atlassian) is a separate app with no egress; to try
+it, register and deploy it yourself with the Forge CLI (the commands are in that section). Never install both on one
+site.
+
+## The path: do this, see this
+
+| Do | You should see |
+|---|---|
+| 1. Install from the link above on any Jira site. Add Confluence if you want the review in step 6. | **Sherlog** in Jira's **Apps** menu. |
+| 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as you (labelled `sherlog-demo`) and investigates it from its demo shop's monitoring: no admin setup, and nothing of yours is touched. | **Created INC-n**: "Sherlog is investigating it from its demo store; the verdict is there in about a minute", with a link, **Open INC-n**. |
+| 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause too. |
+| 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
+| 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
+| 6. Pick a **Confluence space** and click **Write the review**. | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
+| 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
+| 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
+| 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
+| 10. Go back to **Apps → Sherlog**. | How Sherlog has done on the site, in four tiles: **Accuracy here** (right of the verdicts judged by the team's word, a fix check or a lab rollback; under 10 judged it says too few to say yet, from 10 on it gives a Wilson 95% interval), **Incident to verdict** (the median from the incident's creation in Jira, and the slowest), **Handed to a person** and **Fixes verified** (with the rollbacks requested). Then the services named as root cause more than once, and every run on the site, one row each, each cell in words: what ran, the verdict, the proof or why there is none yet (**No rollback yet**, **Handed to a person**), the team's word (**Not judged yet**), the review. |
+| 11. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
+
+<table>
+<tr>
+<td width="50%"><img src="screenshots/demo.png" alt="Try Sherlog on a demo: investigate a sample outage, or break Sherlog's real eight-service system (service payments, fault errors) with Break it for real or Summon Moriarty"></td>
+<td width="50%"><img src="screenshots/rovo.png" alt="Rovo chat with the Sherlog agent on the published app: root cause checkout, memory rising from about 259 MB to 507 MB since 10 seconds before the incident, a deploy of checkout 4 minutes before the outage began, and under Verification: on the demo store, Sherlog replayed the outage with checkout rolled back, and the outage stopped"></td>
+</tr>
+<tr>
+<td align="center"><sub>Demos run on Sherlog's own systems, not yours</sub></td>
+<td align="center"><sub>Rovo answers only from Sherlog's stored runs</sub></td>
+</tr>
+</table>
+
+<tr>
+<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the next step is Write the review, its button under the Confluence space picker; Evidence checked by code, Explains the only abnormal service, Fix verified; The fix is verified, Sherlog replayed the outage with checkout rolled back and it stopped"></td>
+<td width="50%"><img src="screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
+</tr>
+<tr>
+<td align="center"><sub>Rollback requested, fix verified: the one button moves on to the review</sub></td>
+<td align="center"><sub>The post-incident review, written from the investigation</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="screenshots/verdict-why.png" alt="The Why tab: why checkout, a chart of checkout memory over the 10 minutes Sherlog read with the point just after the alarm marked, and a caption that agrees with it: about 260 MB when healthy, 507 MB just after the alarm, about 1870 MB by the end"></td>
+<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: the nine read-only calls Sherlog made, what each read and showed, and the two that plain code checked for frontend"></td>
+</tr>
+<tr>
+<td align="center"><sub>Why: the root cause's worst reading, and whether Claude agreed with the no-AI first look</sub></td>
+<td align="center"><sub>Evidence: every read-only call, and which ones the code check accepted</sub></td>
+</tr>
+</table>
+
+## Where each claim's evidence lives
+
+| Claim | Evidence, in this repository |
+|---|---|
+| 92.5% of 252 RE2 outages right first, with logs, on the engine of record | Every case in [`eval/records/re2-sherlog.jsonl`](../eval/records/re2-sherlog.jsonl) (verdict and every tool call); scored by [`eval/score.mjs`](../eval/score.mjs); bound to the docs by [`test/readme-figures.test.js`](../test/readme-figures.test.js), "the README accuracy table is what the records give" |
+| 88.1% from metrics with the call graph and 89.7% with Loki's logs, on this app's own path | [`eval/live.mjs`](../eval/live.mjs); records in [`re2-app-path.jsonl`](../eval/records/re2-app-path.jsonl) and [`re2-app-path-logs.jsonl`](../eval/records/re2-app-path-logs.jsonl); runs that failed with no answer set aside in `re2-app-path-failed.jsonl` and `re2-app-path-logs-failed.jsonl` ([why](ACCURACY.md#a-failed-run-is-not-an-answer)) |
+| A wrong service named on its own 6 times in 252, the no-AI rule 39 | The same records; [`test/readme-figures.test.js`](../test/readme-figures.test.js), "the README figures for the app's own monitoring path are what its records give" |
+| Every cited tool call is checked in plain code | The verifier in [`src/engine/tools.js`](../src/engine/tools.js): a suspect stands only if a call it cites was made and showed it abnormal |
+| The app's JavaScript engine gives what the Python engine of record gives | [`test/engine-parity.test.js`](../test/engine-parity.test.js), "the port derives, says and judges exactly what the engine of record does", one test per fixture; [`test/eval-replay.test.js`](../test/eval-replay.test.js), "the recorded run replays to the same alarm, answer, hand-over and blast radius", one test per RE2 outage |
+| The fix check said "stopped" on 0 of 251 real windows where the outage had not | [`eval/fixcheck.mjs`](../eval/fixcheck.mjs); records `fixcheck-re2.jsonl`, `fixcheck-lab.jsonl`, `fixcheck-demo.jsonl`; [`test/eval-fixcheck.test.js`](../test/eval-fixcheck.test.js), "the RE2 records are what the fix check gives on each outage and its window 3 minutes on" |
+| What it does when there is nothing to find | [`eval/controls-rule.mjs`](../eval/controls-rule.mjs), [`eval/controls.mjs`](../eval/controls.mjs), records `controls-*.jsonl`; [`test/eval-controls.test.js`](../test/eval-controls.test.js) |
+| A guard on "very likely" was measured against a bar written first, and not shipped | [`very-likely-cap-protocol.md`](very-likely-cap-protocol.md), [`eval/very-likely-cap.mjs`](../eval/very-likely-cap.mjs), [`test/eval-very-likely-cap.test.js`](../test/eval-very-likely-cap.test.js) |
+| An investigation's model calls cost a mean $0.032 | `cost_usd` in [`eval/records/re2-sherlog.jsonl`](../eval/records/re2-sherlog.jsonl); [`test/readme-figures.test.js`](../test/readme-figures.test.js), "the cost per investigation the README quotes is what the records metered" |
+| The Forge-only edition is eligible for Runs on Atlassian | `forge eligibility` on the deployed versions: [development](eligibility/2026-12-05-development.txt), [production](eligibility/2026-12-05-production.txt); the manifest read against the program's six rules in [`test/edition.test.js`](../test/edition.test.js) |
+| The resolve gate keeps an incident open until the fix is verified, and fails open by default | [`test/gate.test.js`](../test/gate.test.js), "the gate refuses only an answer from monitoring whose fix has not cleared and nobody signed off"; checked on a live site: [`live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md) |
+| Each site is capped at 20 investigations an hour and 100 a day | [`src/limits.js`](../src/limits.js), [`test/limits.test.js`](../test/limits.test.js) |
+| Every control has a label, every image alt text, no status by colour alone | [`test/a11y.test.js`](../test/a11y.test.js); axe-core on the published app: [`a11y/2026-12-05.json`](a11y/2026-12-05.json) |
+
+## Check the figures yourself
+
+With Node.js 22.23.4+ or 24.22.1+, no login and no API key:
+
+```bash
+npm install
+npm test                                   # every test, about half a minute on a laptop
+node eval/score.mjs                        # every accuracy figure, recomputed from eval/records, as JSON
+node --test test/readme-figures.test.js    # each figure in the README and these docs against those records
+```
+
+What the records hold, and what the replay checks: [ACCURACY.md](ACCURACY.md#check-every-number-here-in-this-repository-with-no-api-key).
+
+## Tests and CI in full
+
+The counts, by kind, are in the [README](../README.md#tests-and-ci).
+
+How we know the tests would catch a mistake:
+- **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
+  at a time, and checks that some test fails: 626 of 631 changes caught (99.2%) in the gate, the verifier and verdict,
+  the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
+  Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
+  410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
+  reads the same.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.1% of branches, 99.6% of functions. The pages are
+  checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
+- The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
+  could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
+  verdict wrong.
+
+[CI](../.github/workflows/test.yml) runs on every push, with actions pinned to commits:
+- the tests, failing under a coverage floor of 99% of lines, 95% of branches and 99% of functions;
+- type checking of `src/` by `tsc` from its JSDoc (`npm run typecheck`), and ESLint with React's rules of hooks
+  (`npm run lint`), failing on any error or warning;
+- mutation testing, failing under a score of 98%;
+- `npm audit` on what ships, failing on any high or critical advisory;
+- gitleaks, for secrets in what was pushed;
+- [Semgrep](https://semgrep.dev)'s JavaScript, React, Node.js and secrets rules over the code, failing on any finding;
+- every page bundles, and every function either edition's manifest names is exported.
+
+## Accessibility
+
+Sherlog is built from Atlassian UI Kit components. A static check in CI, [`test/a11y.test.js`](../test/a11y.test.js),
+reads every page's source and fails if:
+- a `Select`, `Textfield`, `TextArea` or `Toggle` has no `Label` pointing at it;
+- an image has no alt text;
+- a lozenge has no words in it, so a status would be shown by colour alone (each check on a verdict reads, for
+  example, "✓ Citations checked by code");
+- a spinner, progress tracker or set of tabs has no accessible name.
+
+It reads the source as text, so it can miss a shape it does not know. So on 5 Dec 2026 we also checked the published
+app's issue panel on a live Jira site in Chrome, after a demo incident's fix was verified:
+- **What a screen reader is given** (Chrome's accessibility tree, which screen readers read): all 12 controls in the
+  panel had a name, the tabs are tabs, and the chart has a text alternative in the sentence under it (healthy level,
+  just after the alarm, end of the window). One fault: the "How sure, and from what" toggle was named "How sure, and
+  from what chevron-down", its icon's name read out with it. Fixed: the toggle has no icon and its name says its state,
+  **Show** or **Hide** how sure, and from what, since UI Kit's Button takes no `aria-expanded`.
+- **Keyboard only:** Tab moved through the space picker, the rollback request's link, the toggle, Seen before's link,
+  the tabs and the chart, in reading order, with a visible focus ring; the disabled review button was skipped; the
+  arrow keys moved between tabs; Enter opened the toggle and focus stayed on it.
+- **axe-core in the browser** (4.14.1, the WCAG 2.0, 2.1 and 2.2 A and AA rules, scoped to Sherlog's own content, in
+  a signed-in Chrome on the published app; results in [`docs/a11y/2026-12-05.json`](a11y/2026-12-05.json)):
+  0 violations on the issue panel (27 rules passed), the side glance (2), Apps → Sherlog (21) and the settings page
+  (17). Left for a person to check, as axe could not decide: colour contrast on all three pages, links inside text on
+  the panel, and a field with more than one label on the settings page. To run it again:
+  [`scripts/a11y-live.mjs`](../scripts/a11y-live.mjs), which also tries a narrow width.
+- **Not done:** listening with a screen reader (VoiceOver or NVDA), dark mode, the narrow width, and a check in CI on
+  every push (it needs a signed-in site); and the panel's verdict heading comes before Atlassian's section-message
+  headings in a lower level than they use. We claim no WCAG conformance.

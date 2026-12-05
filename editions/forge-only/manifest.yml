@@ -316,7 +316,7 @@ app:
           - name: by-time
             range:
               - updatedAt
-  # this edition's own app, registered with `forge register` in this folder (README, Forge-only edition)
+  # this edition's own app, registered with `forge register` in this folder (docs/ARCHITECTURE.md, Forge-only edition)
   id: ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48
 permissions:
   scopes:

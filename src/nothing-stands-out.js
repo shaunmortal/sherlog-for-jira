@@ -16,8 +16,8 @@
 //    outages, as the app reads them (eval/records/nothing-stands-out-*.jsonl, all 252 with the design 60 marked;
 //    eval/score.mjs scores them).
 // No input from the verdict: on the design data, answering only at 0.85 or more would have let through about half the
-// services Claude named on quiet windows and hidden causes, and cost right answers (README, "When there is nothing to
-// find").
+// services Claude named on quiet windows and hidden causes, and cost right answers (docs/ACCURACY.md, "When there
+// is nothing to find").
 import { stillAbnormal } from './engine/checks.js';
 
 export const WEAK_Z = 10;

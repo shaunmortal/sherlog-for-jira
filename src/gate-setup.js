@@ -29,7 +29,7 @@
 // - GET /rest/api/3/project/search?expand=issueTypes: "`issueTypes` Returns all issue types associated with the
 //   project"; a project's `style` is classic (company-managed) or next-gen (team-managed).
 // https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-workflows/
-// Not exercised on a live site yet: the README says what to check on the development site after a deploy.
+// Not exercised on a live site yet: docs/SETUP.md says what to check on the development site after a deploy.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
@@ -132,7 +132,7 @@ async function ourAri(wf) {
   const offered = await ask(route`/rest/api/3/workflows/capabilities?${new URLSearchParams({ workflowId: wf.id })}`,
     `the validators Jira offers on "${wf.name}"`);
   const found = list(offered.forgeRules).filter((r) => r.ruleType === 'Validator' && String(r.id).endsWith(MODULE));
-  // ponytail: two apps with this module key are Sherlog's two editions on one site, which the README says never to do
+  // ponytail: two apps with this module key are Sherlog's two editions on one site, which docs/ARCHITECTURE.md says never to do
   if (found.length > 1) {
     refuse("Two apps on this site offer Sherlog fix check (both of Sherlog's editions?), so Sherlog cannot tell which is "
       + 'itself and changed nothing. Add the gate by hand, or uninstall one.');

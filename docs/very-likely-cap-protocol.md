@@ -93,10 +93,10 @@ a guard on "no latency or error rate abnormal" is not expected to catch those.
 ## Outcome (added after the measurement, the protocol above unchanged)
 
 No variant passed, so nothing ships. V1 passed the benefit, design and calibration bars and failed the held-out one;
-every other variant failed on cost. The figures are in the README ("When there is nothing to find", "A guard on
+every other variant failed on cost. The figures are in [ACCURACY.md](ACCURACY.md) ("When there is nothing to find", "A guard on
 'very likely'"), computed by `eval/score.mjs` `capFigures` from `eval/records/very-likely-cap.jsonl` and bound to the
-README by `test/readme-figures.test.js`; `test/eval-very-likely-cap.test.js` checks each variant against this bar.
+docs by `test/readme-figures.test.js`; `test/eval-very-likely-cap.test.js` checks each variant against this bar.
 
 What ships instead is not a guard: on a run where L fires, the verdict keeps its answer, how sure and any hand-over,
-and says in place of the calibration record that the run is outside what that record covers (README, "Outside the
+and says in place of the calibration record that the run is outside what that record covers (ACCURACY.md, "Outside the
 measured record"; `src/calibration.js` `OUTSIDE_RECORD`, measured by `eval/score.mjs` `outsideFigures`).

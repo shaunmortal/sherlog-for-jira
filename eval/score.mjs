@@ -1,4 +1,4 @@
-// Every accuracy figure the README states, recomputed from the committed records in eval/records (no telemetry, no
+// Every accuracy figure the README and docs/ACCURACY.md state, recomputed from the committed records in eval/records (no telemetry, no
 // model calls). A case counts as right when the method's first suspect is one of its true causes.
 import { existsSync, readFileSync } from 'node:fs';
 

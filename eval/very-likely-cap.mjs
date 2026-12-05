@@ -1,6 +1,6 @@
 // A guard on "very likely" when no service's latency or error rate is abnormal: pre-registered in
-// docs/very-likely-cap-protocol.md, measured here with no model call, and not shipped (it failed its bar; README,
-// "When there is nothing to find"). For each window Claude's recorded runs read, as the app reads it
+// docs/very-likely-cap-protocol.md, measured here with no model call, and not shipped (it failed its bar;
+// docs/ACCURACY.md, A guard on "very likely"). For each window Claude's recorded runs read, as the app reads it
 // (eval/app-path.mjs, with the call graph), what the engine's own rules say of latency and error rate over the window
 // Claude read, from the alarm to `now` (src/engine/checks.js sustained, the blast-radius check's rule):
 // - quiet: the design sample's 60 windows from before any fault (the committed ones, eval/controls-rule.mjs);

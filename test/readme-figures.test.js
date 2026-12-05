@@ -1,5 +1,5 @@
-// Every accuracy figure in the README, and the calibration the verdicts quote, recomputed from the committed records
-// in eval/records: if a figure drifts from its records, this fails.
+// Every accuracy figure in the README and the docs it sends readers to, and the calibration the verdicts quote,
+// recomputed from the committed records in eval/records: if a figure drifts from its records, this fails.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,9 +8,16 @@ import { BANDS, METRICS_ONLY, OUTSIDE_RECORD, QUIET_WINDOWS } from '../src/calib
 import { MEASURED } from '../src/nothing-stands-out.js';
 import { measuredCost, plan as aiPlan } from '../eval/nothing-stands-out-ai.mjs';
 
-const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const normalised = (text) => text.replace(/\s+/g, ' ');
+// the README is the first screen; the figures behind it moved to these docs, and are held to the records the same way
+const DOCS = ['README.md', 'docs/ACCURACY.md', 'docs/JUDGE_GUIDE.md', 'docs/ARCHITECTURE.md'];
+const readmeOnly = normalised(read('README.md'));
+const readme = DOCS.map((path) => normalised(read(path))).join(' ');
 const f = figures();
-const says = (text) => assert.ok(readme.includes(text), `the README should say "${text}"`);
+const says = (text) => assert.ok(readme.includes(text), `the README or its docs should say "${text}"`);
+const readmeSays = (text) => assert.ok(readmeOnly.includes(text), `README.md itself should say "${text}"`);
+const README_MAX_LINES = 300;
 
 test('the README accuracy table is what the records give', () => {
   says(`| **${f.re2.sherlog.pct}%** |`);
@@ -109,9 +116,24 @@ test('the cost per investigation the README quotes is what the records metered',
 
 test("the README's at-a-glance table quotes only figures the records give", () => {
   const { graph } = f.re2.appPath;
-  says(`an investigation's model calls cost a mean $${f.re2.cost.mean.toFixed(3)}.`);
-  says(`On ${f.re2.sherlog.n} held-out benchmark outages (faults injected into running microservice systems), the true cause first in ${f.re2.sherlog.pct}% with logs`);
-  says(`From metrics alone it named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n}, the rule ${graph.ruleWrong}.`);
+  readmeSays(`an investigation's model calls cost a mean $${f.re2.cost.mean.toFixed(3)}.`);
+  readmeSays(`On ${f.re2.sherlog.n} held-out benchmark outages (faults injected into running microservice systems), the true cause first in ${f.re2.sherlog.pct}% with logs`);
+  readmeSays(`From metrics alone it named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n}, the rule ${graph.ruleWrong}.`);
+});
+
+test('README.md itself states the headline figures, as the records give them, on one short page', () => {
+  const { graph } = f.re2.appPath;
+  const l = f.re2.appPathLogs;
+  const { re2, lab, demo } = f.fixcheck;
+  readmeSays(`by the engine of record, with logs | **${f.re2.sherlog.pct}%** | ${f.re2.noAiRule.pct}% |`);
+  readmeSays(`as this app reads your monitoring: metrics and the call graph | **${graph.sherlog.pct}%** | ${graph.noAiRule.pct}% |`);
+  readmeSays(`| The same, with Loki's logs | **${l.sherlog.pct}%** | ${l.noAiRule.pct}% |`);
+  readmeSays(`a wrong service named on its own (the rest went to a person) | **${graph.wrongAlone} of ${graph.sherlog.n}** | ${graph.ruleWrong} of ${graph.sherlog.n} |`);
+  assert.equal(re2.falseClears + lab.falseClears + demo.falseClears, 0, 'the README says it never said stopped when the outage had not');
+  readmeSays(`on real windows (RE2 and real rollbacks) | **0 of ${re2.notStopped + lab.notStopped}** |`);
+  readmeSays(`as this app reads your monitoring, ${graph.sherlog.pct}% from metrics alone with the call graph and ${l.sherlog.pct}% with Loki's logs, against ${l.noAiRule.pct}% for a no-AI rule.`);
+  const lines = read('README.md').split('\n').length;
+  assert.ok(lines <= README_MAX_LINES, `README.md is ${lines} lines: keep it within ${README_MAX_LINES} and move depth to docs/`);
 });
 
 test('the README figures for the controls with nothing to find are what their records give', () => {
@@ -288,10 +310,10 @@ test('the cost the README plans for "nothing stands out" on Claude is what the A
   says(`plans about $${measuredCost(aiPlan(ids)).toFixed(2)} at what the design runs cost`);
 });
 
-test('the README quotes no figure the records have since replaced', () => {
+test('the README and its docs quote no figure the records have since replaced', () => {
   // each was true of an earlier, smaller or flawed run; the current figures are checked above
   for (const old of ['60 outages, not all 252', '80% of 60', '54 of 60', '61 times in 62', '24 in 27 at "likely"',
     'p = 0.031', 'the AI pulls ahead']) {
-    assert.ok(!readme.includes(old), `the README still says "${old}"`);
+    for (const path of DOCS) assert.ok(!normalised(read(path)).includes(old), `${path} still says "${old}"`);
   }
 });

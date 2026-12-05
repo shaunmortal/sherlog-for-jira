@@ -1,0 +1,214 @@
+# Set up Sherlog on your own site
+
+The demos need no setup ([JUDGE_GUIDE.md](JUDGE_GUIDE.md)). To run Sherlog on your own incidents, a Jira admin
+connects your monitoring here; a store in a private network pushes its incidents instead; and the resolve gate, if you
+want it, keeps incidents open until the fix is verified. How each part works inside is in
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+**Contents:** [Connect your monitoring](#connect-your-monitoring) · [Limits today](#limits-today) ·
+[Store not reachable from the internet?](#store-not-reachable-from-the-internet) ·
+[Keep incidents open until the fix is verified](#optional-keep-incidents-open-until-the-fix-is-verified)
+
+## Connect your monitoring
+
+<p align="center"><img src="screenshots/settings.png" width="640" alt="Sherlog settings: the store URL, an optional token, and What sends metrics to your store: Kubernetes with cAdvisor and kube-state-metrics, Kubernetes with Istio, OpenTelemetry SDKs sending OTLP, or Custom JSON"></p>
+
+**Apps → Sherlog settings** (Jira admins): Prometheus, Grafana Mimir, Thanos, VictoriaMetrics or Grafana Cloud.
+- **The store's address and token**, then **Test connection**.
+- **What sends metrics to your store.** Pick a preset and the four queries (latency, error rate, CPU, memory) are
+  filled in, in the metric names each project documents:
+  - **Kubernetes:** CPU and memory from cAdvisor (`container_cpu_usage_seconds_total`,
+    `container_memory_working_set_bytes`), matched to Deployments through kube-state-metrics (`kube_pod_owner`,
+    `kube_replicaset_owner`) as kubernetes-mixin does. Latency and errors come from your services' OpenTelemetry
+    HTTP server metrics (`http_server_request_duration_seconds`). Each Deployment is a service.
+  - **Kubernetes with Istio:** latency and errors from Istio's `istio_request_duration_milliseconds` and
+    `istio_requests_total`, by the workload that answered; CPU and memory as above.
+  - **OpenTelemetry over OTLP** (Prometheus, Grafana Mimir, Grafana Cloud, VictoriaMetrics): the HTTP server metrics,
+    and the process metrics `process_cpu_time_seconds_total` and `process_memory_usage_bytes`, by `job` (where
+    Prometheus, Mimir and Grafana Cloud put `service.name`). For VictoriaMetrics with `-opentelemetry.usePrometheusNaming`,
+    pick `service_name` instead.
+  - **Custom:** write the queries yourself as JSON. Settings saved before presets existed open here, unchanged.
+
+  Each query returns one series per service. The queries stay editable as JSON (**Show the queries as JSON**), for
+  anything a preset does not fit. For example, a cluster with more than 80 Deployments adds a `namespace="…"`
+  matcher there.
+- **The service label.** After **Test connection**, the label field lists the label names on the series your
+  queries read (from the store's `/api/v1/labels`, with the same token). You can still type one that is not listed.
+  It shows even when the queries fail, so you can pick the label they should group by.
+- **Checked field by field.** A missing URL, JSON that does not parse, a missing query or a bad `deploy_label` is
+  shown beside the field it is about, in words that say what to fix, before anything is sent.
+- **Optionally, `calls`: which service calls which.** **Find who calls whom** fills it from your store's own
+  service-graph metrics (`traces_service_graph_request_total` from an OpenTelemetry or Tempo service graph, or Istio's
+  `istio_requests_total`) for you to read before saving. With none saved, Sherlog looks for them at every run and says
+  the graph was found, not given. Without a graph it still finds the service that went wrong, but cannot tell a cause
+  from a service it slowed down.
+- **Optionally, `deploy_label`.** Sherlog matches a service to a Kubernetes Deployment of the same name. If yours are
+  named otherwise, give the `kube_replicaset_labels` label that holds the service name, for example
+  `label_app_kubernetes_io_name`.
+- **Optionally, Loki, for logs.** Give Grafana Loki's base URL (on Grafana Cloud, `https://logs-prod-…grafana.net`), a
+  token if it needs one (a bearer token, or `user:token` for Basic auth: on Grafana Cloud, your Loki user ID and an
+  access policy token with `logs:read`), and the LogQL each service's lines are read with, `$service` standing for its
+  name as your queries' service label holds it. The default is
+  `{service_name="$service"} |~ "(?i)err|warn|exception|fatal|panic|fail|timeout|timed out|refused|unavailable|retry|severe|crit"`:
+  Loki 3 gives every stream a `service_name`, and the filter lets through every line the level rule below could call
+  a warning or an error. Sherlog keeps a line when its level is WARN or ERROR: as a `level` or `detected_level` label
+  states it, else as the line does (`level=error`, `[WARN]`, a timestamp then `ERROR`), else by its words
+  (`exception`, `timeout`, `refused`…). That is the engine of record's rule, and it gives the engine's level on all
+  55,057 log lines of the 252 RE2 outages. A line is placed at its 5-second tick of the 10 minutes, as the engine's
+  converter places them ([`src/loki.js`](../src/loki.js)). Loki's address is approved in Atlassian's dialog like the
+  store's, under its own name. **Test connection** reads the first 3 services' lines of the last 10 minutes and says
+  how many, or what Loki answered (its own words for a LogQL it cannot parse). If a run cannot read Loki, or Loki takes
+  over 2 minutes, the run goes on from the metrics and the verdict says the logs were not read, and why.
+- **Optionally, "Say when nothing stands out"**, off unless you turn it on: a run from your monitoring whose readings
+  look like a quiet window's ends as **Nothing stands out**, without asking Claude
+  ([how it was measured, and why it is off](ACCURACY.md#nothing-stands-out)). Turn it on only where your incidents' start times
+  are exact.
+
+## Limits today
+
+- Prometheus-compatible stores only.
+- To be read by Sherlog itself, the store must be reachable from the internet. Otherwise, push its 10 minutes
+  ([below](#store-not-reachable-from-the-internet)).
+- 2 to 80 services.
+- A gap longer than one reading is refused rather than invented.
+- The deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
+  config-only change and anything outside Kubernetes are not seen.
+- The Teamwork Graph line needs deployments sent to Jira ([how it is matched](ARCHITECTURE.md#teamwork-graph-the-deploy-and-pull-request)). It
+  reads 10 work items and the first 25 deployments and pull requests of each, so a deploy whose work item was last
+  touched more than a day before it went out, or one opened long after the outage, may be missed. It shows only in the
+  panel and the rollback request, as the person looking sees it. It needs no deployment tool in Kubernetes, but
+  Bamboo's deployments are not found ("these do not work for Bamboo deployments", Jira's own search).
+- Logs from Grafana Loki only, read up to just after the alarm: Claude's logs tool never shows a later line, so none
+  is read. At most 500 lines a service and 1,000 in all, each cut to 500 characters; read this way, the 252 RE2
+  outages hold at most 373 a service and 612 in all. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
+  Cloud needs none). The demo store has no logs.
+
+## Store not reachable from the internet?
+
+Sherlog reads a connected store from Atlassian's servers, so a store in a private network cannot be connected. Push
+the incident's 10 minutes to Jira from inside your network instead, with
+[`scripts/push-incident.mjs`](../scripts/push-incident.mjs). Run it on any machine that reaches the store, with Node.js 24
+and a copy of this repository (no `npm install`). It takes the settings page's JSON (`queries`, `service_label`, and
+optionally `calls` and `rename`) or a preset, and builds the `sherlog-incident/1` file with the app's own code: the
+file the app would build from the store itself. It checks the file with the app's own reader and 2 MB limit before
+sending anything. Four modes:
+
+```bash
+export STORE_TOKEN=...   # only if the store needs one, as settings take it
+# 1. write the file, to attach by hand
+npm run push-incident -- --store http://prometheus:9090 --config sherlog.json --at 2026-12-05T09:30:00Z --out incident.json
+# 2. attach it to a work item, or file an Incident and attach it there
+export JIRA_SITE=https://your-team.atlassian.net JIRA_EMAIL=you@example.com JIRA_API_TOKEN=...
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --issue OPS-123
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --project OPS --summary "Checkout is slow"
+# 3. after the rollback: attach the 10 minutes to now, and the app checks the fix
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --after --issue OPS-123
+# 4. receive Alertmanager's webhooks: one incident per firing alert group, and mode 3 by itself once its rollback is done
+export WEBHOOK_TOKEN=...   # the bearer token Alertmanager sends
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --project OPS --serve 9095
+```
+
+- **The 10 minutes.** The 5 before the outage started (`--at`) and the 5 after, ending no later than now. Without
+  `--at`, the last 10 minutes.
+- **A new incident** is an Incident, or a Task labelled `incident` where the project has no Incident type.
+- **Alertmanager.** The start is the earliest firing alert's `startsAt` in the group. That is when it began firing,
+  after its `for:`, so for an alert with a long `for:`, push by hand with `--at` and the real start. A repeat
+  notification for a group already filed adds nothing; its resolved notification (keep `send_resolved` on) lets the
+  next one file anew. This is kept in memory. When the store or Jira fails, the script answers 500 and Alertmanager
+  sends the notification again.
+- **Tokens** come from the environment and are never printed. The Jira account needs Create attachments (and Create
+  work items for a new incident).
+- **What the app does.** The attachment starts an investigation by itself, as any attached `sherlog-incident/1` file
+  does: the app reads the file inside Atlassian and fetches nothing for that incident. The verdict, comment, rollback
+  request and review work as usual. The deploy check reads the store, so these incidents don't get it. If the site
+  also has a store connected with automatic runs on, a new Incident is first investigated from that store, and the
+  file waits for **Investigate** in the panel; use `--issue` there.
+- **The fix check.** After the rollback, `--after --issue KEY` reads the 10 minutes to now and attaches them to the
+  incident as its after-window: the same `sherlog-incident/1` document with two more fields, `"window": "after"` and
+  `"incident": "KEY"`. The app tells it from the incident's own file by that field, and checks the fix instead of
+  investigating. It reads the incident's own file again and makes the store check's comparison on the two files: the
+  last minute of every reading against the incident's healthy baseline. The result is kept, said on the incident and
+  the rollback request, and shown in the panel in the store check's words ("The fix is verified", "The outage's
+  symptoms stopped", "The fix did not clear it"). The file can also go on the rollback request. The app refuses, in a comment where the file was
+  attached and keeping nothing, an after-window with no incident run, no rollback request yet, a fix already
+  verified, a malformed document, the incident's own 10 minutes again, or a different work item. Moving the request to Done alone does nothing for
+  these incidents: the check waits for the file. Like any run from a file, the resolve gate below does not hold them.
+- **`--serve` does it by itself.** For each incident it filed, it asks Jira for the incident's links every 2 minutes
+  (`--poll SECONDS` changes this). When the rollback request Sherlog filed and linked (its summary ends "root cause of
+  KEY (Sherlog)") reaches a done status, it attaches the after-window once. A declined or cancelled request does not
+  count, as in the app. A failed read or attach is tried again at the next poll. It stops asking after a week, and
+  like the alert groups this is kept in memory: after a restart, push with `--after`.
+- **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
+  lab and the store address an admin approves), so it is still not eligible. The
+  [Forge-only edition](ARCHITECTURE.md#forge-only-edition-runs-on-atlassian) is this path alone, with no egress declared.
+
+## Optional: keep incidents open until the fix is verified
+
+The **Sherlog fix check** validator stops an incident from being resolved while Sherlog's answer from monitoring
+waits on its fix check. It is off until a Jira admin adds it, in one click or by hand.
+
+**One click.** In **Sherlog settings**, a Jira admin picks the **Incident project** (already picked when only one
+project has a work type whose name says incident, the rule Sherlog uses for incidents) and clicks **Add the resolve
+gate for me**. Sherlog, as the app, after checking that the person asking is a Jira admin:
+1. reads the project's incident work types, and the workflow each uses (`POST /rest/api/3/workflows`, by project and
+   work type);
+2. refuses, changing nothing and saying why, a workflow that is read-only (such as Jira's built-in one), one that
+   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition into a status
+   in the Done category, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
+3. adds Sherlog fix check to each transition into a Done-category status that lacks it (not the create transition),
+   sending each workflow back as it read it, with that one validator more, at the version it read, so a change made
+   meanwhile is refused rather than overwritten (`POST /rest/api/3/workflows/update`). The workflow's history shows
+   "Sherlog added its fix check validator to Resolve, Close."
+
+It says exactly what it changed: "Added Sherlog fix check to "Incident workflow": Resolve, Close. Nothing else in the
+workflow changed." A second click finds it already there and changes nothing. Settings then say "Resolve gate: on for
+INC, fails open" with the workflow and transitions, and an incident's **Root cause** glance has one line, "Resolve gate
+on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel."
+**Remove the gate** takes off only the validators Sherlog added, from the transitions it added them to: one an admin
+added by hand stays. Sherlog keeps one project's gate at a time. Every failure is said in words, with what Sherlog
+was doing; Jira's own error is quoted.
+
+**Team-managed and company-managed.** Both go through the same endpoints: Jira's reference gives a workflow's scope as
+"`GLOBAL` for company-managed projects and `PROJECT` for team-managed projects", and its update takes both. A
+team-managed project's workflow is its own, so no other project is asked about; a company-managed workflow is changed
+only when no other project uses it. The validator itself is offered to both kinds (`projectTypes` in the manifest).
+The validator runs on every work type that shares the workflow, and lets through any work item Sherlog has not
+answered from monitoring.
+
+**Checked on a live site.** On a Jira Service Management site, as a Jira admin
+([`docs/live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md)): Add put Sherlog fix
+check on the incident workflow's Cancel, Close and Resolve, and nothing else changed; resolving a demo incident
+Sherlog had answered was refused with the words above; after the rollback request and "The fix is verified" it went
+through; a second Add answered "already on"; Remove took off only Sherlog's validators. Not tried live: a shared
+workflow and Jira's built-in one (refused in the tests), and a team-managed project. If Jira refuses the app (401 or
+403), its app user lacks the permission to edit workflows, and the gate is added by hand.
+
+<p align="center"><img src="screenshots/gate-setup.png" width="760" alt="Sherlog settings on a live site: Resolve gate: on for INC, fails open. Sherlog added its fix check to the INC incident management workflow (Cancel, Close, Resolve). The incident project picker, Add the resolve gate for me and Remove the gate, and Resolve gate: seen working on INC-8, just now. It let the transition through."></p>
+
+**By hand,** as a fallback or for a workflow Sherlog refuses:
+1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
+   project), then edit it.
+2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**.
+3. Add a rule, a validator, and pick **Sherlog fix check**.
+4. Save or publish the workflow.
+
+Forge offers an app's validator to company-managed workflows only unless the app declares team-managed too, so
+another app's validator can be missing from a team-managed project's editor. Forge's documentation says an app's
+validator is added in Jira's new workflow editor.
+
+**Seen working.** Once the gate has run, **Sherlog settings** shows when, on which work item and what it decided, for
+example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says nothing of
+it. Sherlog keeps only that: the last run's time, work item and decision.
+
+What a person then sees:
+- **Blocked.** Resolving an incident whose fix Sherlog has not verified shows Jira's error with the next step, for
+  example: "Sherlog named checkout as the root cause and has not seen a fix work yet. In the Sherlog panel on this
+  incident, request the rollback, then Verify the fix, or choose Resolve without the fix check and give a reason."
+- **Through.** Once **Verify the fix** finds the outage stopped, the transition goes through.
+- **Signed off.** **Resolve without the fix check** in the panel takes a reason. The reason is posted as an
+  internal comment in the person's name. The panel shows who signed off, when and why; Sherlog keeps the name shown
+  on that comment and the comment's ID, never an account ID. It counts for this verdict only; a new investigation needs
+  a new sign-off.
+
+How the gate decides, when it lets a transition through, and its stricter settings (fail closed, separation of
+duties): [the resolve gate's design](ARCHITECTURE.md#the-resolve-gates-design).
