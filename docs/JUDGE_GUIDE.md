@@ -50,7 +50,7 @@ site.
 
 <table>
 <tr>
-<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the evidence in one line under the verdict; the next step is Write the review, its button under the Confluence space picker with the space used last on the site picked already; Evidence checked by code, Explains the only abnormal service, Fix verified; The fix is verified, Sherlog replayed the outage with checkout rolled back and it stopped"></td>
+<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the evidence in one line under the verdict, 2 of the 10 read-only calls cited for checkout and show it abnormal; the review step, its picker asking for a Confluence space and saying why the button waits; Evidence checked by code, Explains the only abnormal service, Fix verified; the deploy line; The fix is verified, Sherlog replayed the outage on the demo store with checkout rolled back and it stopped, and on your own store this check reads the store again after your rollback"></td>
 <td width="50%"><img src="screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
 </tr>
 <tr>
@@ -59,7 +59,7 @@ site.
 </tr>
 <tr>
 <td width="50%"><img src="screenshots/verdict-why.png" alt="The Why tab: why checkout, a chart of checkout memory over the 10 minutes Sherlog read with the point just after the alarm marked, and a caption that agrees with it: about 260 MB when healthy, 507 MB just after the alarm, about 1870 MB by the end"></td>
-<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: one line that sums up the nine read-only calls Sherlog made, how many back frontend and which showed a service not abnormal, then each call, what it read and showed, and the two that plain code checked for frontend"></td>
+<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: one line that sums up the ten read-only calls Sherlog made, 2 cited for checkout show it abnormal, 2 cited for payment show it abnormal, and 3 showed checkout's latency, checkout's error rate and payment's error rate not abnormal; then each call, what it read and what it showed, with the calls plain code checked marked for checkout or payment"></td>
 </tr>
 <tr>
 <td align="center"><sub>Why: the root cause's worst reading, and whether Claude agreed with the no-AI first look</sub></td>
