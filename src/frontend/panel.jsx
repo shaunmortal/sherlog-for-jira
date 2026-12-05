@@ -166,13 +166,13 @@ function TrySherlog({ onStart }) {
     invoke('meta').then(setMeta).catch(() => setUnreachable(true));
   };
   if (!open) {
-    return <Button appearance="subtle" onClick={openDemos}>Try Sherlog on a demo (no outage of your own needed)</Button>;
+    return <Button appearance="subtle" onClick={openDemos}>Try Sherlog on a demo</Button>;
   }
   return (
     <Stack space="space.150">
       <Heading as="h4">Try Sherlog on a demo</Heading>
-      <Text>These run on Sherlog's own systems, not yours, and report here; what this issue had before stays under Earlier runs.</Text>
-      <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage (about a minute)</Button>
+      <Text>These run on Sherlog's own systems, not yours, and need no outage of your own. They report here; what this issue had before stays under Earlier runs. The sample outage takes about a minute.</Text>
+      <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage</Button>
       {/* the Forge-only edition has no lab: only the sample, which is bundled */}
       {!meta?.noEgress && (
         <>
@@ -183,7 +183,7 @@ function TrySherlog({ onStart }) {
           <Select inputId="sherlog-service" options={(meta?.services || []).map(option)} onChange={(o) => setService(o?.value)} />
           <Label labelFor="sherlog-fault">Fault</Label>
           <Select inputId="sherlog-fault" options={(meta?.faults || []).map(option)} onChange={(o) => setFault(o?.value)} />
-          <Inline space="space.100">
+          <Inline space="space.100" shouldWrap>
             <Button isDisabled={!service || !fault || !meta?.labOn} onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
             <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
           </Inline>
@@ -216,6 +216,10 @@ function EarlierRuns({ runs }) {
     </Stack>
   );
 }
+
+/** The name of More's button: what is behind it, at most two things, so it fits one line of a 320 px panel (Atlassian's
+    Button cuts a longer name). Earlier runs are named before the demos. */
+const againLabel = (demos, earlier) => `Investigate again${earlier ? `, earlier runs (${earlier})` : demos ? ', try a demo' : ''}`;
 
 /** Behind one quiet button while a verdict is shown, so the verdict is not followed by a wall of controls. */
 function More({ collapsed, label, children }) {
@@ -280,7 +284,7 @@ function App() {
       {isRun(run) && !stalled && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
       {!working && (
         <More collapsed={isRun(run) && run.phase === 'done' && !stalled}
-          label={`Investigate again${incident === false ? ', try a demo' : ''}${history.length ? `, or see earlier runs (${history.length})` : ''}`}>
+          label={againLabel(incident === false, history.length)}>
           <InvestigateThis files={files} source={source} onStart={onStart} />
           {incident === false && <TrySherlog onStart={onStart} />}
           <EarlierRuns runs={history} />

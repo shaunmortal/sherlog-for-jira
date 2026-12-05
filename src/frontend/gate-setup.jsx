@@ -90,7 +90,7 @@ export function GateSetup({ saved, failsClosed }) {
           <Text size="small">No project has a work type Sherlog takes for incidents (one whose name says incident), so there is no workflow to gate.</Text>
         )}
       </Stack>
-      <Inline space="space.100">
+      <Inline space="space.100" shouldWrap>
         <Button isDisabled={busy || !project} onClick={() => act('gate:add', { project })}>Add the resolve gate for me</Button>
         {gate && <Button isDisabled={busy} onClick={() => act('gate:remove')}>Remove the gate</Button>}
       </Inline>

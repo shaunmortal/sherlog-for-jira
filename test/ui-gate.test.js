@@ -26,6 +26,7 @@ test('with one incident project, it is found for the admin, and one click adds t
   assert.match(page.text(), /It works on company-managed projects whose workflow no other project uses, and on team-managed projects, whose workflow is their own; it refuses a shared or read-only workflow and says why\./);
   await page.click(ADD);
   assert.deepEqual(calls.filter((c) => c.key === 'gate:add').map((c) => c.payload), [{ project: 'INC' }]);
+  assert.ok(page.wraps(REMOVE), 'Remove the gate goes under Add when the two do not fit side by side');
   assert.deepEqual(page.messages().at(-1), { title: 'Resolve gate added for INC', appearance: 'success',
     text: 'Added Sherlog fix check to "Incident workflow": Resolve, Close. Nothing else in the workflow changed.' });
   assert.match(page.text(), /^Resolve gate: on for INC, fails open\. Sherlog added its fix check to "Incident workflow" \(Resolve, Close\)\.$/m);

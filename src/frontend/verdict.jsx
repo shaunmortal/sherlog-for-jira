@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Box, Button, Code, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
+  Box, Button, Code, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { OUTSIDE_RECORD, sureRecord, sureWords } from '../calibration.js';
@@ -9,6 +9,7 @@ import { logsLine } from '../loki.js';
 import { deployLine, graphDeployParts } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
+import { WideTable } from './wide-table.jsx';
 import {
   ANYWAY_NOTE, QUIET_RECORD, checksOf, citedBy, decisionOf, duelWords, firstLookVersus, outsideRecord, readOf, reasonWords, roleOf, rollbackWords,
   routeLine, sawOf, sentence, truthWords,
@@ -131,10 +132,12 @@ function Why({ run }) {
   );
 }
 
+// each table keeps a width its words fit, and scrolls in its own box in a narrower panel (wide-table.jsx): the status
+// column fits "Abnormal, not explained by <service>", the citations "✗ <service>, failed the check"
 const RULED_OUT_HEAD = { cells: [
-  { key: 'service', content: 'Service', width: 22 },
-  { key: 'status', content: 'Status', width: 28 },
-  { key: 'why', content: 'Why it is not the cause', width: 50 },
+  { key: 'service', content: 'Service', width: 18 },
+  { key: 'status', content: 'Status', width: 40 },
+  { key: 'why', content: 'Why it is not the cause', width: 42 },
 ] };
 
 /** Why not each other suspect, one row each. */
@@ -149,14 +152,14 @@ function RuledOut({ run }) {
     ] };
   });
   const none = v.answer ? 'No other service was a suspect.' : 'Sherlog handed this to a person, so it ruled nothing out.';
-  return <DynamicTable label="Why each other suspect is not the cause" head={RULED_OUT_HEAD} rows={rows} emptyView={<Text>{none}</Text>} />;
+  return <WideTable minWidth="580px" label="Why each other suspect is not the cause" head={RULED_OUT_HEAD} rows={rows} emptyView={<Text>{none}</Text>} />;
 }
 
 const EVIDENCE_HEAD = { cells: [
-  { key: 'id', content: 'Call', width: 10 },
-  { key: 'read', content: 'What Sherlog read', width: 32 },
-  { key: 'saw', content: 'What it showed', width: 36 },
-  { key: 'cited', content: 'Cited for', width: 22 },
+  { key: 'id', content: 'Call', width: 8 },
+  { key: 'read', content: 'What Sherlog read', width: 27 },
+  { key: 'saw', content: 'What it showed', width: 35 },
+  { key: 'cited', content: 'Cited for', width: 30 },
 ] };
 
 /** The read-only calls, in plain words, with the call id that citations name and who cited it. */
@@ -181,7 +184,7 @@ function Evidence({ run }) {
   return (
     <Stack space="space.100">
       <Text>Sherlog read the incident only through these read-only calls. Plain code then checked that the calls each suspect cites show that suspect abnormal.</Text>
-      <DynamicTable label="The read-only calls Sherlog made, and which suspect cited each" head={EVIDENCE_HEAD} rows={rows}
+      <WideTable minWidth="600px" label="The read-only calls Sherlog made, and which suspect cited each" head={EVIDENCE_HEAD} rows={rows}
         emptyView={<Text>No calls were kept for this run.</Text>} />
       {causes.length > 0 && <Text weight="bold">What plain code checked</Text>}
       {causes.map((c) => (
@@ -223,15 +226,16 @@ function Drafts({ run }) {
   );
 }
 
-/** The rest of the verdict, one tab each: why, what was ruled out, the evidence, the drafts. */
+/** The rest of the verdict, one tab each: why, what was ruled out, the evidence, the drafts. Their names are one word
+    or two, with no counts: Atlassian's tabs cut a name that does not fit, and four longer ones do not fit a 320 px
+    panel. */
 export function VerdictTabs({ run }) {
-  const ruledOut = Object.keys(run.verdict?.why_not || {}).length;
   return (
     <Tabs id="sherlog-verdict-tabs">
       <TabList>
         <Tab>Why</Tab>
-        <Tab>{`Ruled out (${ruledOut})`}</Tab>
-        <Tab>{`Evidence (${(run.trail || []).length})`}</Tab>
+        <Tab>Ruled out</Tab>
+        <Tab>Evidence</Tab>
         <Tab>Drafts</Tab>
       </TabList>
       <TabPanel><Box xcss={tabBody}><Why run={run} /></Box></TabPanel>

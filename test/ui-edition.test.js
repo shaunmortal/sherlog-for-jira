@@ -7,8 +7,8 @@ import { PANEL_OPENS, answer, bridged, calls, openPage } from './ui-render.js';
 import { DEMO_URL } from '../src/settings.js';
 import { NO_STORE } from '../src/edition.js';
 
-const TRY_DEMO = 'Try Sherlog on a demo (no outage of your own needed)';
-const SAMPLE = 'Investigate a sample outage (about a minute)';
+const TRY_DEMO = 'Try Sherlog on a demo';
+const SAMPLE = 'Investigate a sample outage';
 // what the edition's server answers: 'meta' asks no lab, and a fresh site has no store
 const META = { labOn: false, noEgress: true, services: [], faults: [] };
 const SOURCE = { connected: false, demo: false, auto: true, noEgress: true };

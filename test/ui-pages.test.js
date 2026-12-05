@@ -224,6 +224,17 @@ test('the dashboard has one row per investigation: the issue, what ran, the verd
     ['/browse/OPS-12', '/browse/OPS-9', '/browse/LAB-3', '/browse/OPS-15']);
 });
 
+test("the dashboard's table keeps a width its words fit and scrolls in a box of its own on a narrow screen; no lozenge in it is cut at UI Kit's 200 px", async () => {
+  answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
+  const page = await openPage('dashboard');
+  assert.deepEqual(page.wideTables(), [{ label: 'Sherlog investigations on this site', scroll: { overflowX: 'auto', position: 'relative' },
+    minWidth: '960px', widths: [12, 11, 28, 14, 11, 9, 15] }]);
+  const [table] = page.all('DynamicTable');
+  const lozenges = page.within(table).all('Lozenge');
+  assert.ok(lozenges.length >= 4);
+  assert.deepEqual([...new Set(lozenges.map((l) => l.props.maxWidth))], [320]);
+});
+
 test('with no investigations the dashboard says so and points to the demo', async () => {
   answer({ dashboard: { runs: [] }, 'demo:projects': { projects: [{ label: 'Operations (OPS)', value: 'OPS' }] } });
   const page = await openPage('dashboard');

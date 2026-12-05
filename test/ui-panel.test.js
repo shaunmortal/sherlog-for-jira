@@ -11,7 +11,7 @@ import { slim } from '../src/dashboard.js';
 import { windowEnd } from '../src/settings.js';
 
 const POLL_MS = 3000;
-const TRY_DEMO = 'Try Sherlog on a demo (no outage of your own needed)';
+const TRY_DEMO = 'Try Sherlog on a demo';
 
 // no real interval ever runs: a run in progress polls on the mocked clock, ticked by the test that needs it
 beforeEach(() => mock.timers.enable({ apis: ['setInterval'] }));
@@ -42,7 +42,7 @@ test('a finished verdict opens with one line and the checks it passed; what how 
   const words = panel.text().split('\n');
   assert.deepEqual(words.slice(words.indexOf(HIDE_HOW_SURE), words.indexOf(HIDE_HOW_SURE) + 3),
     [HIDE_HOW_SURE, calibration, 'Sherlog investigation of a sample outage: an online shop where checkout is slow.']);
-  assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
+  assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out', 'Evidence', 'Drafts']);
   // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
   assert.ok(panel.buttons().includes('Investigate again, try a demo'));
   assert.ok(!panel.headings().includes('Investigate this incident'));
@@ -79,6 +79,18 @@ test("the verdict's tabs: why, what was ruled out and why, the read-only calls, 
   assert.ok(drafts.texts('Text').includes(DONE.verdict.customer_update));
 });
 
+const SCROLLS = { overflowX: 'auto', position: 'relative' };
+
+test("the verdict's tables keep a width their words fit, and scroll in a box of their own in a narrower panel", async () => {
+  answer({ ...PANEL_OPENS, get: DONE, spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  assert.deepEqual(panel.wideTables(), [
+    { label: 'Why each other suspect is not the cause', scroll: SCROLLS, minWidth: '580px', widths: [18, 40, 42] },
+    { label: 'The read-only calls Sherlog made, and which suspect cited each', scroll: SCROLLS, minWidth: '600px', widths: [8, 27, 35, 30] },
+  ]);
+  assert.equal(panel.all('DynamicTable').length, 2, 'no table squeezed to the panel');
+});
+
 test('a hand-over names no root cause: its line says so, then why and whom to look at first, and it rules nothing out', async () => {
   const { panel, line } = await verdictOf(HANDED);
   assert.deepEqual(line, ['Handed to a person', 'cache: unsure']);
@@ -86,7 +98,7 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
   await panel.click(HOW_SURE);
   assert.match(panel.text(), /^Unsure: when Sherlog was this sure, it was right 24 times in 38 \(on 252 real outages\)\.$/m);
-  assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (0)', 'Evidence (3)', 'Drafts']);
+  assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out', 'Evidence', 'Drafts']);
   const ruledOut = panel.within(panel.all('TabPanel')[1]);
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
   assert.deepEqual(ruledOut.all('Row'), []);
@@ -397,7 +409,7 @@ test('a start Sherlog refuses is said, and the panel stays as it was', async () 
     start: { refused: 'This site has used its 30 investigations for today. Try again tomorrow.' } });
   const panel = await openPage('panel');
   await panel.click(TRY_DEMO);
-  await panel.click('Investigate a sample outage (about a minute)');
+  await panel.click('Investigate a sample outage');
   assert.deepEqual(calls.find((c) => c.key === 'start').payload, { kind: 'sample' });
   assert.deepEqual(panel.messages().map((m) => [m.appearance, m.text]),
     [['warning', 'This site has used its 30 investigations for today. Try again tomorrow.']]);
@@ -443,6 +455,7 @@ test('the demos ask the lab what it can break only when opened, and a drill need
   assert.ok(panel.headings().includes('Try Sherlog on a demo'));
   assert.ok(panel.isDisabled('Break it for real'));
   assert.ok(!panel.isDisabled('Summon Moriarty'));
+  assert.ok(panel.wraps('Summon Moriarty'), 'the two drills go one under the other when they do not fit side by side');
   await panel.choose('Service to break', 'payment');
   await panel.choose('Fault', 'latency');
   assert.ok(!panel.isDisabled('Break it for real'));
@@ -457,14 +470,14 @@ test('with the lab switched off, its drills are disabled and the panel says why'
   assert.match(panel.text(), /^The real-system lab is switched off on the Sherlog server right now\.$/m);
   assert.ok(panel.isDisabled('Break it for real'));
   assert.ok(panel.isDisabled('Summon Moriarty'));
-  assert.ok(!panel.isDisabled('Investigate a sample outage (about a minute)'));
+  assert.ok(!panel.isDisabled('Investigate a sample outage'));
 });
 
 test("earlier runs wait behind the verdict's one button, and list what each found", async () => {
   const earlier = { ...slim('run:INC-7', { ...DONE, feedback: { right: true, cause: null } }), updatedAt: Date.UTC(2026, 11, 4, 9, 30) };
   answer({ ...PANEL_OPENS, get: DONE, history: [earlier], spaces: { spaces: [] } });
   const panel = await openPage('panel');
-  await panel.click('Investigate again, try a demo, or see earlier runs (1)');
+  await panel.click('Investigate again, earlier runs (1)');
   assert.ok(panel.headings().includes('Earlier runs on this issue'));
   const line = `Sample outage: cache · very likely · Confirmed · ${new Date(earlier.updatedAt).toLocaleString()}`;
   assert.ok(panel.texts('Text').includes(line), line);

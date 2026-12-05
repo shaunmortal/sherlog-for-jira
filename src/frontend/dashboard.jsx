@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, DynamicTable, EmptyState, Heading, Inline, Link, Lozenge, SectionMessage, Spinner, Stack, Text, xcss,
+  Box, EmptyState, Heading, Inline, Link, Lozenge, SectionMessage, Spinner, Stack, Text, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { countLine, culpritLine, practiceLine, repeatCulprits, summarize, toRow, valueTiles } from '../dashboard.js';
 import { CreateDemo } from './create-demo.jsx';
+import { WideTable } from './wide-table.jsx';
 
 // every tile one width, so a row of them reads as a row; the Inline stretches them to one height
 const tile = xcss({
@@ -48,7 +49,11 @@ function Totals({ runs }) {
   );
 }
 
-const HEAD = { cells: ['Issue', 'What ran', 'Verdict', 'Proof', 'Team', 'Review', 'When'].map((c) => ({ key: c, content: c })) };
+// Seven columns cannot reflow into 320 px, so the table keeps 960 px and scrolls in its own box (wide-table.jsx). Each
+// column's share is sized to its words; the verdict's to its widest lozenge, a hand-over with its first suspect.
+const WIDTHS = { Issue: 12, 'What ran': 11, Verdict: 28, Proof: 14, Team: 11, Review: 9, When: 15 };
+const HEAD = { cells: Object.entries(WIDTHS).map(([c, width]) => ({ key: c, content: c, width })) };
+const LOZENGE_MAX = 320; // UI Kit's default of 200 px cuts "Handed to a person · first suspect cache"
 
 function rowOf(run) {
   const r = toRow(run);
@@ -60,9 +65,9 @@ function rowOf(run) {
       cell('what', r.what),
       // the root cause is a finding, not good news, so neutral; a hand-over waits on a person; only the proof is green,
       // and symptoms that stopped wait on a person too
-      cell('verdict', <Lozenge appearance={!r.answered && run.phase === 'done' ? 'moved' : 'default'}>{r.verdict}</Lozenge>),
+      cell('verdict', <Lozenge appearance={!r.answered && run.phase === 'done' ? 'moved' : 'default'} maxWidth={LOZENGE_MAX}>{r.verdict}</Lozenge>),
       // a proof in a lozenge whose words say what it showed; no proof yet, in plain words that say why
-      cell('proof', r.checked ? <Lozenge appearance={r.proved ? 'success' : r.partly ? 'moved' : 'removed'}>{r.proof}</Lozenge> : r.proof),
+      cell('proof', r.checked ? <Lozenge appearance={r.proved ? 'success' : r.partly ? 'moved' : 'removed'} maxWidth={LOZENGE_MAX}>{r.proof}</Lozenge> : r.proof),
       cell('team', r.team),
       cell('review', r.review ? <Link href={r.review} openNewTab>{r.reviewText}</Link> : r.reviewText),
       cell('when', r.when ? new Date(r.when).toLocaleString() : ''),
@@ -95,7 +100,7 @@ function Runs({ data }) {
   return (
     <>
       <Totals runs={data.runs} />
-      <DynamicTable label="Sherlog investigations on this site" head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
+      <WideTable minWidth="960px" label="Sherlog investigations on this site" head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
     </>
   );
 }
