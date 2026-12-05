@@ -749,8 +749,9 @@ Jira calls anything.
 - **Checked on the platform.** The edition is registered as its own app
   (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
   answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
-  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
-  production check follows its production deploy.
+  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)), and after
+  its production deploy, "The version of your app [2.1.0] that's deployed to [production] is eligible for the Runs on
+  Atlassian program." ([`docs/eligibility/2026-12-05-production.txt`](docs/eligibility/2026-12-05-production.txt)).
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
