@@ -29,7 +29,7 @@ function windowTicks(inc) {
 }
 
 /** Abnormal for most of the window the agent saw, not one spike, on the metrics the service reports. */
-function sustained(inc, service, metrics = null) {
+export function sustained(inc, service, metrics = null) {
   const ticks = windowTicks(inc);
   const ms = metrics === null ? inc.measured[service] : metrics.filter((m) => Object.hasOwn(inc.series[service], m));
   return ms.some((m) => ticks.filter((t) => inc.z(service, m, t) >= EVIDENCE_Z).length >= ALARM_SUSTAIN_TICKS);

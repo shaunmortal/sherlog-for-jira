@@ -89,3 +89,10 @@ V1 if it passes. Otherwise the first of V2, V5, V6, V3, V4 that passes on the de
 check computable for it. If none passes, nothing ships: the measurement goes into the README as a negative result.
 Hidden-cause figures are reported, not part of the bar: with the cause out of sight its callers are usually slow, so
 a guard on "no latency or error rate abnormal" is not expected to catch those.
+
+## Outcome (added after the measurement, the protocol above unchanged)
+
+No variant passed, so nothing ships. V1 passed the benefit, design and calibration bars and failed the held-out one;
+every other variant failed on cost. The figures are in the README ("When there is nothing to find", "A guard on
+'very likely'"), computed by `eval/score.mjs` `capFigures` from `eval/records/very-likely-cap.jsonl` and bound to the
+README by `test/readme-figures.test.js`; `test/eval-very-likely-cap.test.js` checks each variant against this bar.

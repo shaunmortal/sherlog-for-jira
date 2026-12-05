@@ -246,6 +246,38 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
     stops 14, with no truth in this repository to say how many were right; on the simulator's 176 outages, the
     demo store's shop, 3; on the demo store's six outages and the sample, none. The held-out quiet windows' telemetry
     is not committed (its size): of these records, theirs are the only ones CI cannot recompute.
+- **A guard on "very likely": measured, and not shipped.** Could a verdict be kept from saying "very likely" when no
+  service's latency or error rate is abnormal? Six variants, and the bar each had to pass, were written down before
+  any was measured ([`docs/very-likely-cap-protocol.md`](docs/very-likely-cap-protocol.md)). Each reads latency and
+  error rate by the engine's own rules, with nothing tuned and no model call
+  ([`eval/very-likely-cap.mjs`](eval/very-likely-cap.mjs), records in
+  [`eval/records/very-likely-cap.jsonl`](eval/records/very-likely-cap.jsonl)). None passed, so none ships.
+
+  | If no service's latency or error rate is abnormal… | Quiet windows | Cause out of sight | Real outages, design | Real outages, held out |
+  |---|---:|---:|---:|---:|
+  | in the last minute read: "likely" at most | 12 of 13 | 3 of 13 | 4 of 98 | **10 of 123 (8.1%)** |
+  | in the window Claude read: "likely" at most | 12 of 13 | 2 of 13 | 16 of 98 | 18 of 123 |
+  | at an entry point, in that window: "likely" at most | 13 of 13 | 10 of 13 | 60 of 98 | 106 of 123 |
+  | in the service named, in that window: "likely" at most | 10 of 13 | 1 of 13 | 19 of 98 | 33 of 123 |
+  | in the last minute read: hand over | 22 of 28 | 5 of 27 | 6 of 135 | 12 of 157 |
+  | in the window Claude read: hand over | 23 of 28 | 3 of 27 | 18 of 135 | 19 of 157 |
+
+  - **What it counts.** "Likely" at most: of the services Claude named on its own at "very likely" (each wrong, on a
+    quiet window or with the cause out of sight), and of its right answers given alone at "very likely" on real
+    outages, how many it would have said "likely". Hand over: the same, of every service named and every right answer
+    given alone. Design: the 60 cases Claude ran on this app's path, the real outages counted over metrics with the
+    call graph, without it, and with Loki's logs. Held out: the other 192 outages, with the engine of record's
+    verdicts, as Claude has not run this app's path on them.
+  - **The bar.** "Likely" at most had to change at least 7 of the 13 on quiet windows and at most 5% of the right
+    answers in each real-outage column; a hand-over, at least 14 of the 28 and at most 2%.
+  - **The closest, and why it failed.** The last minute read is the reading "nothing stands out" uses. It shows no
+    latency or error rate abnormal on most quiet windows (37 of the 46 where the alarm fired, 122 of the 148 held
+    out), and on 15 of the 252 outages, 14 of them disk or socket faults, where Claude was mostly right and sure. That
+    cost failed it, on the held-out outages alone. Applied, it would have kept the bands a verdict quotes in order
+    (from metrics alone, "very likely" right 59 times in 60, "likely" 26 in 29).
+  - So a verdict on a quiet window can still say "very likely". What stands against that is still "nothing stands
+    out", off unless an admin turns it on, and that an incident is opened by a person or an alert, not by Sherlog's
+    alarm.
 
 **Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
 a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own

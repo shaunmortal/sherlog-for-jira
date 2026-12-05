@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { figures, load, STABILITY_RUNS } from '../eval/score.mjs';
+import { CAP_BAR, CAP_VARIANTS, capFigures, figures, load, STABILITY_RUNS } from '../eval/score.mjs';
 import { BANDS, METRICS_ONLY } from '../src/calibration.js';
 import { MEASURED } from '../src/nothing-stands-out.js';
 import { measuredCost, plan as aiPlan } from '../eval/nothing-stands-out-ai.mjs';
@@ -216,6 +216,32 @@ test('the README figures for "nothing stands out" are what its records give, des
   says(`Read 15 s late it stops ${late[15].stopped} of the 252 outages, 30 s late ${late[30].stopped}, and 60 s late ${late[60].stopped} of the ${late[60].fired} whose alarm still fired, ${late[60].firstLookRight[0]} of them outages the no-AI first look still had right`);
   says(`On RE3's ${n.re3.fired} outages (code-level faults, as the app reads them) it stops ${n.re3.stopped}`);
   says(`on the simulator's ${n.sim.fired} outages, the demo store's shop, ${n.sim.stopped};`);
+});
+
+test('the README figures for the guard on "very likely" are what its records give, beside the bar fixed beforehand', () => {
+  const c = capFigures();
+  const of = ([k, n]) => `${k} of ${n}`;
+  const rows = { V1: 'in the last minute read: "likely" at most', V2: 'in the window Claude read: "likely" at most',
+    V5: 'at an entry point, in that window: "likely" at most', V6: 'in the service named, in that window: "likely" at most',
+    V3: 'in the last minute read: hand over', V4: 'in the window Claude read: hand over' };
+  assert.deepEqual(Object.keys(rows).sort(), Object.keys(CAP_VARIANTS).sort(), 'the README says six');
+  says('Six variants, and the bar each had to pass');
+  for (const [v, words] of Object.entries(rows)) {
+    const x = c.variants[v];
+    const held = v === 'V1' ? `**${of(x.heldOut)} (${(100 * x.heldOut[0] / x.heldOut[1]).toFixed(1)}%)**` : of(x.heldOut);
+    says(`| ${words} | ${of(x.quiet)} | ${of(x.hidden)} | ${of(x.design)} | ${held} |`);
+  }
+  const [cap, hand] = [CAP_BAR.cap, CAP_BAR.hand];
+  says(`"Likely" at most had to change at least ${cap.changes} of the ${c.variants.V1.quiet[1]} on quiet windows and at most `
+    + `${100 * cap.costs}% of the right answers in each real-outage column; a hand-over, at least ${hand.changes} of the `
+    + `${c.variants.V3.quiet[1]} and at most ${100 * hand.costs}%.`);
+  const { design, heldOut } = c.quietFires;
+  const { n, faults } = c.outageFires;
+  assert.equal(f.re2.nothingStandsOut.real.all.fired, 252);
+  says(`(${design[0]} of the ${design[1]} where the alarm fired, ${heldOut[0]} of the ${heldOut[1]} held out), and on ${n} of the 252 outages, `
+    + `${faults.disk + faults.socket} of them disk or socket faults`);
+  const { high, mid } = c.bands.metricsOnly;
+  says(`"very likely" right ${high[0]} times in ${high[1]}, "likely" ${mid[0]} in ${mid[1]})`);
 });
 
 test('what the panel and the settings page say "nothing stands out" has meant is what its records give', () => {
