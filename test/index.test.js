@@ -252,7 +252,7 @@ test('verifying the fix replays the demo outage in the app, keeps the answer, an
   assert.deepEqual([fixCheck.cleared, fixCheck.method, fixCheck.stillAbnormal], [true, 'replay', []]);
   assert.equal(store.get('run:INC-4').fixCheck.cleared, true);
   assert.deepEqual(commented.map(([key]) => key), ['INC-4', 'INC-5']);
-  assert.ok(commented.every(([, body]) => body.includes('Sherlog replayed the outage with email rolled back, and it stopped. The fix is proven.')));
+  assert.ok(commented.every(([, body]) => body.includes('Sherlog replayed the outage with email rolled back, and it stopped. On your own store, this check reads the store again after your rollback.')));
   store.set('run:INC-6', { phase: 'done', kind: 'sample', verdict: { answer: 'cache', causes: [] }, rollbackKey: 'INC-7' });
   assert.match((await call('verifyFix', {}, 'INC-6')).error, /monitoring/);
   store.set('run:INC-8', { phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] }, rollbackKey: 'INC-9' });

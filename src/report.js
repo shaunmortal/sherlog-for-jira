@@ -69,7 +69,7 @@ export const fixLine = (fix) => (fix ? `${fix.auto ? `Checked by itself when ${f
 function fixFound(fix) {
   if (fix.method === 'replay') {
     return fix.cleared
-      ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped. The fix is proven.`
+      ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped. On your own store, this check reads the store again after your rollback.`
       : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.`;
   }
   return fix.cleared
