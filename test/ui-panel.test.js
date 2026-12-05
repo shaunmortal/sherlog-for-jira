@@ -17,8 +17,8 @@ beforeEach(() => mock.timers.enable({ apis: ['setInterval'] }));
 afterEach(() => mock.timers.reset());
 
 /** The panel opened on a finished run, checked to open with the verdict's one line: the panel, and that line. */
-async function verdictOf(run) {
-  answer({ ...PANEL_OPENS, get: run, spaces: { spaces: [] }, 'signoff:get': { signoff: null } });
+async function verdictOf(run, more = {}) {
+  answer({ ...PANEL_OPENS, get: run, spaces: { spaces: [] }, 'signoff:get': { signoff: null }, ...more });
   const panel = await openPage('panel');
   const line = panel.decision();
   assert.deepEqual(panel.text().split('\n').slice(0, line.length), line, 'the one line opens the panel');
@@ -142,6 +142,50 @@ test("an answer from monitoring with a deploy: the line names the cause, when it
   assert.equal(words[line.length], 'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.');
   // the deploy stays in sight under the checks, with nothing to open
   assert.match(panel.above(HOW_SURE).at(-1), /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
+});
+
+/** 'graphDeploy' as src/teamwork-graph.js answers it: payment's production deploy 7 minutes before the outage began
+    (DEPLOYED's start), with its merged pull request, both links from GitHub. */
+const GRAPH = { service: 'payment', began: DEPLOYED.deploy.began, at: DEPLOYED.deploy.began - 7 * 60, name: 'Deploy to production #212',
+  url: 'https://github.com/acme/payment/actions/runs/9001', items: ['DEV-41'], more: 0,
+  pr: { number: '128', title: 'Raise the pool size', url: 'https://github.com/acme/payment/pull/128', repo: 'acme/payment', author: 'Ana Lee' } };
+const GRAPH_LINE = 'Deployed with PR #128 "Raise the pool size" (acme/payment, Ana Lee, deployed 7 minutes before the outage began), in Deploy to production #212 for DEV-41.';
+const asksGraph = () => calls.filter((c) => c.key === 'graphDeploy').length;
+
+test('a root cause from your monitoring: the deploy and pull request Teamwork Graph shows you, linked, under the checks and above the store\'s deploy line', async () => {
+  const { panel, line } = await verdictOf(DEPLOYED, { graphDeploy: GRAPH });
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Request a rollback']); // unchanged
+  const above = panel.above(HOW_SURE);
+  assert.deepEqual(above.slice(-4, -2), ['✓ Explains all 3 abnormal services', '✓ Re-checked by Claude Opus']);
+  assert.equal(above.at(-2), GRAPH_LINE);
+  assert.match(above.at(-1), /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
+  assert.deepEqual(panel.all('Link').filter((l) => l.props.openNewTab).map((l) => [panel.within(l).text(), l.props.href]),
+    [['PR #128', GRAPH.pr.url], ['Deploy to production #212', GRAPH.url]]);
+  assert.ok(asksGraph() >= 1);
+  // with no pull request of its repository, and a deploy with no link: the deploy alone, in plain words
+  const { panel: alone } = await verdictOf(FROM_MONITORING, { graphDeploy: { ...GRAPH, url: null, pr: null } });
+  assert.equal(alone.above(HOW_SURE).at(-1), 'payment was deployed to production 7 minutes before the outage began, in Deploy to production #212 for DEV-41.');
+  assert.deepEqual(alone.all('Link').filter((l) => l.props.openNewTab), []);
+});
+
+test('where Teamwork Graph shows no deploy (a site without that data, or the scopes not approved), the panel reads as it did before', async () => {
+  for (const nothing of [null, {}]) {
+    const { panel } = await verdictOf(DEPLOYED, { graphDeploy: nothing });
+    assert.ok(asksGraph() >= 1, 'it was asked');
+    assert.match(panel.above(HOW_SURE).at(-1), /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began/);
+    assert.ok(!panel.text().includes('Deployed with'));
+  }
+  const failing = await verdictOf(FROM_MONITORING, { graphDeploy: () => { throw new Error('resolver failed'); } });
+  assert.deepEqual(failing.panel.above(HOW_SURE).slice(-3), ['✓ Evidence checked by code', '✓ Explains all 3 abnormal services', '✓ Re-checked by Claude Opus']);
+});
+
+test('a demo, a sample, an attached file, a hand-over or nothing standing out never asks Teamwork Graph', async () => {
+  for (const run of [{ ...DEPLOYED, demo: true }, DONE, HANDED, { ...FROM_MONITORING, kind: 'upload' }, QUIET,
+    { ...FROM_MONITORING, verdict: { ...FROM_MONITORING.verdict, answer: null, escalation: 'confidence 70% is below 80%' } }]) {
+    const { panel } = await verdictOf(run, { graphDeploy: GRAPH });
+    assert.equal(asksGraph(), 0, `${run.kind} ${run.demo ? 'demo' : ''}`);
+    assert.ok(!panel.text().includes('Deployed with'));
+  }
 });
 
 test('above the fold: the line with how sure and its one button, what the step does, and the checks; how sure and from what open under one quiet button, and close again', async () => {

@@ -10,11 +10,13 @@ import { canRequestRollback, pickWorkType, rollbackRecordKey } from './rollback.
 import { withAfter } from './evidence.js';
 import { verifyDemoFix } from './demo-store.js';
 import { readAfterWindow } from './auto.js';
+import { graphDeployOf } from './teamwork-graph.js';
 import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, json, oneLine, postInternal, readAttachment, readRun, runKey,
   storeGet } from './shared.js';
 
-/** File a rollback request for the verified answer, as the person, in the incident's project, linked to it. */
-export async function requestRollback(issueKey) {
+/** File a rollback request for the verified answer, as the person, in the incident's project, linked to it, naming
+    the production deploy and pull request Teamwork Graph shows them on site `cloudId`, when it shows one. */
+export async function requestRollback(issueKey, cloudId) {
   const run = await readRun(issueKey);
   if (run?.rollbackKey) return { key: run.rollbackKey };
   if (!canRequestRollback(run)) return { error: 'Only a finished, verified answer from telemetry can be proposed for a rollback.' };
@@ -25,11 +27,12 @@ export async function requestRollback(issueKey) {
   const project = fields.project.key;
   const meta = await user.requestJira(route`/rest/api/3/issue/createmeta/${project}/issuetypes`, { headers: json });
   const types = meta.ok ? ((await meta.json()).issueTypes || []) : [];
+  const graph = await graphDeployOf(run, cloudId, user);
   const fileAs = async (type) => user.requestJira(route`/rest/api/3/issue`, {
     method: 'POST', headers: json,
     body: JSON.stringify({ fields: { project: { key: project }, issuetype: { id: type.id },
       summary: `${run.demo ? '[Demo store] ' : ''}Roll back ${run.verdict.answer}: root cause of ${issueKey} (Sherlog)`.slice(0, 255),
-      description: toRollbackAdf(run, { key: issueKey, summary: (fields.summary || '').trim() }) } }),
+      description: toRollbackAdf(run, { key: issueKey, summary: (fields.summary || '').trim() }, graph) } }),
   });
   let type = pickWorkType(types);
   if (!type) return { error: `You cannot create work items in ${project}, so the request could not be filed.` };

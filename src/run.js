@@ -182,9 +182,9 @@ async function foundGraph(store, doc, end, get) {
 
 /** After the verdict: whether the service it names (the answer, else the first suspect) was deployed shortly before
     the outage began, from the same store (src/deploys.js). Null when the store cannot say; never fails the run. */
-function deployFor(store, verdict, inc, end, get) {
+function deployFor(store, verdict, began, end, get) {
   const service = verdict?.answer ?? verdict?.causes?.[0]?.service;
-  return service ? deployOf(store.url, service, beganAt(inc.alarm, end), end, get, store.config?.deploy_label) : null;
+  return service ? deployOf(store.url, service, began, end, get, store.config?.deploy_label) : null;
 }
 
 /** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. Before each of Claude's rounds the
@@ -250,8 +250,10 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
   const doc = found ? withGraph(read, found.calls) : read;
   let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
     ...(found ? { graph: foundSummary(found) } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
-  const deploy = await deployFor(store, state.verdict, incidentOf(doc, onset?.guard), readEnd, get);
-  if (deploy) state = { ...state, deploy };
+  // when the outage began is kept: the panel asks Teamwork Graph, as the person, about deploys before it (src/teamwork-graph.js)
+  const began = beganAt(incidentOf(doc, onset?.guard).alarm, readEnd);
+  const deploy = await deployFor(store, state.verdict, began, readEnd, get);
+  state = { ...state, began, ...(deploy ? { deploy } : {}) };
   if (store.demo) {
     const truth = await truthOf(end);
     state = { ...state, truth: { root: truth.root, fault: truth.fault, decoy: null, aiRight: state.verdict?.causes?.[0]?.service === truth.root } };

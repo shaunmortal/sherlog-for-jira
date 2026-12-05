@@ -330,6 +330,11 @@ permissions:
     - storage:app
     - write:page:confluence
     - read:space:confluence
+    # Teamwork Graph (Preview), asked only as the person looking: the production deploy and pull request behind the
+    # root cause, from the work items deployed to production (src/teamwork-graph.js)
+    - read:graph:issue:jira
+    - read:graph:deployment:external
+    - read:graph:pull-request:external
   external:
     # a team's monitoring store, approved by its Jira admin in Atlassian's own dialog (Sherlog settings)
     configurable:

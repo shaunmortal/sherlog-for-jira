@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Box, Button, Code, DynamicTable, Heading, Inline, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
+  Box, Button, Code, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
 } from '@forge/react';
+import { invoke } from '@forge/bridge';
 import { sureRecord, sureWords } from '../calibration.js';
 import { graphLine } from '../callgraph.js';
-import { deployLine } from '../deploys.js';
+import { deployLine, graphDeployParts } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
 import {
@@ -39,8 +40,23 @@ export function DecisionLine({ run, children = null }) {
   );
 }
 
-/** Under the next step: the checks the verdict passed, then the deploy to roll back, or that there was none. */
+/** The production deploy and pull request Teamwork Graph links to the root cause, asked as the person looking and
+    never stored (src/teamwork-graph.js): only for a root cause from the team's own monitoring, and null until it
+    answers, or when it shows none (a site without that data). */
+function useGraphDeploy(run) {
+  const [found, setFound] = useState(null);
+  const asks = run.kind === 'monitoring' && !run.demo && !!run.verdict?.answer;
+  useEffect(() => {
+    if (!asks) return;
+    invoke('graphDeploy').then((/** @type {{ at?: number } | null} */ r) => setFound(r?.at ? r : null)).catch(() => setFound(null));
+  }, [asks, run.requestId]);
+  return asks ? found : null;
+}
+
+/** Under the next step: the checks the verdict passed, then the deploy Teamwork Graph shows with its pull request, and
+    the deploy kube-state-metrics shows, or that there was none. */
 export function VerdictChecks({ run }) {
+  const graph = useGraphDeploy(run);
   return (
     <Stack space="space.100">
       <Inline space="space.075" shouldWrap>
@@ -48,6 +64,9 @@ export function VerdictChecks({ run }) {
           <Lozenge key={c.label} appearance={look(c.ok)} maxWidth={LOZENGE_MAX}>{mark(c.ok) + c.label}</Lozenge>
         ))}
       </Inline>
+      {graph && (
+        <Text>{graphDeployParts(graph).map((p, i) => (p.href ? <Link key={i} href={p.href} openNewTab>{p.text}</Link> : p.text))}</Text>
+      )}
       {deployLine(run) && <Text>{deployLine(run)}</Text>}
     </Stack>
   );
