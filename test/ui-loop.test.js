@@ -1,6 +1,6 @@
 // The incident loop under a verdict, rendered as Forge renders it: the one next step (src/frontend/next-step.jsx:
-// request a rollback, verify the fix, write the review) and resolving without the fix check (signoff.jsx), each
-// resolver answered as src/index.js answers it. Each component is hosted as the panel hosts it, with the run in state.
+// request a rollback, verify the fix, write the review), resolving without the fix check (signoff.jsx) and the
+// earlier incidents with the same root cause (seen-before.jsx), each resolver answered as src/index.js answers it. Each component is hosted as the panel hosts it, with the run in state.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useState } from 'react';
@@ -9,6 +9,7 @@ import { asSpaces } from '../src/confluence.js';
 
 const { NextStep } = component('next-step');
 const { SignOff } = component('signoff');
+const { SeenBefore } = component('seen-before');
 
 /** The panel's part: the run in its state, and `onChange` replacing it. */
 function Host({ part, run: first }) {
@@ -153,4 +154,42 @@ test('a sign-off Jira refuses says why, and can be tried again', async () => {
   assert.match(signOff.text(), /^Jira refused the comment \(403\), so the sign-off was not saved\.$/m);
   assert.ok(!signOff.isDisabled('Sign off'));
   assert.deepEqual(signOff.messages(), []);
+});
+
+// --- seen before: earlier incidents with the same root cause ----------------------------------------------------
+
+const EARLIER = [
+  { issueKey: 'OPS-7', summary: 'Orders failing', at: Date.UTC(2026, 11, 1, 9, 30), service: 'payment', answered: true,
+    metric: 'error_rate', sameReading: true, fixHeld: true, review: 'https://x.atlassian.net/wiki/spaces/OPS/pages/7' },
+  { issueKey: 'OPS-5', summary: 'Checkout errors', at: Date.UTC(2026, 10, 24, 18, 0), service: 'payment', answered: true,
+    metric: 'error_rate', sameReading: true, fixHeld: false, review: null },
+  { issueKey: 'OPS-3', summary: 'Slow orders', at: Date.UTC(2026, 10, 20, 14, 5), service: 'payment', answered: false,
+    metric: 'latency_ms', sameReading: false, fixHeld: null, review: null },
+];
+const SEEN = { service: 'payment', metric: 'error_rate', sameReading: false, more: 2, matches: EARLIER };
+const when = (m) => new Date(m.at).toLocaleString();
+
+test('seen before: each earlier incident a link, with its cause and reading, whether its fix held, its review, and how many more', async () => {
+  answer({ seenBefore: SEEN });
+  const seen = await mount(h(SeenBefore, { run: FROM_MONITORING }));
+  assert.deepEqual(seen.text().split('\n'), [
+    'Seen before: payment, 5 earlier incidents',
+    'OPS-7', `Orders failing · ${when(EARLIER[0])} · root cause payment's error rate`, 'Fix verified', 'Its review',
+    'OPS-5', `Checkout errors · ${when(EARLIER[1])} · root cause payment's error rate`, 'Fix did not clear it',
+    'OPS-3', `Slow orders · ${when(EARLIER[2])} · first suspect payment's latency`, 'Fix not checked',
+    'And 2 more.',
+  ]);
+  assert.deepEqual(seen.all('Link').map((l) => l.props.href),
+    ['/browse/OPS-7', 'https://x.atlassian.net/wiki/spaces/OPS/pages/7', '/browse/OPS-5', '/browse/OPS-3']);
+  assert.deepEqual(seen.all('Lozenge').map((l) => l.props.appearance), ['success', 'removed', 'default']);
+  assert.deepEqual(calls.map((c) => c.key), ['seenBefore']);
+});
+
+test("seen before names the reading when every earlier incident shared it; with none, or no answer, it shows nothing", async () => {
+  answer({ seenBefore: { ...SEEN, sameReading: true, more: 0, matches: EARLIER.slice(0, 1) } });
+  assert.equal((await mount(h(SeenBefore, { run: FROM_MONITORING }))).text().split('\n')[0], "Seen before: payment's error rate, 1 earlier incident");
+  for (const reply of [{ ...SEEN, matches: [], more: 0 }, null, () => { throw new Error('Function timed out'); }]) {
+    answer({ seenBefore: reply });
+    assert.deepEqual((await mount(h(SeenBefore, { run: FROM_MONITORING }))).root.children, []);
+  }
 });

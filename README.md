@@ -66,6 +66,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 | 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`, from your store's earliest firing alert (or the creation time when none fires, and it says which). Or click **Investigate from monitoring** and say when it started | Issue panel |
 | 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. A first look by plain rules, with no AI, shows at once: the top 3 suspects and each one's worst reading. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
 | 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which deploy to roll back, when your store has kube-state-metrics: the named service's new ReplicaSet from the 30 minutes before the outage began, or that there was none. Drafts of a ticket note and a customer update | Panel, an internal comment (never shown to JSM customers), Rovo |
+| Seen before | Earlier incidents on this site whose root cause was the same service, those with the same abnormal reading first, each with when, whether its fix was verified and its review. Only incidents you can see in Jira, and in the review by key only. Demo incidents are compared only with each other | Panel, under the verdict; the review; Rovo |
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
 | 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It names the deploy: when it went out, how long before the outage, its ReplicaSet and namespace. Sherlog changes nothing in your systems | A new linked work item |
 | 6. Fix check | Runs by itself when the rollback request is moved to a done status (not declined or cancelled), or when someone clicks **Verify the fix**. It reads the monitoring again, compares the last minute with the incident's healthy baseline and says whether the outage stopped. On your own store the chart gains a second line: the same reading after the rollback | Panel, incident and Change comments, dashboard |
@@ -304,7 +305,7 @@ by itself when the request is marked done.
 
 | Module | What it does |
 |---|---|
-| `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue |
+| `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue, and earlier incidents on the site with the same root cause (**Seen before**) |
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered`, `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
@@ -453,7 +454,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,044 tests with no login, in under half a minute: 4,042 pass, and 2 are marked todo because they record
+`npm test` runs 4,061 tests with no login, in under half a minute: 4,059 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -461,8 +462,8 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 779 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 47 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
+| Unit and integration | 793 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 50 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -503,7 +504,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,044 tests, no login
+npm test                                            # 4,061 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

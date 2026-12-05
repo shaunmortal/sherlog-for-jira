@@ -1,6 +1,6 @@
-// The issue panel's resolvers (and the side-column glance's 'get'): the run and its history, starting a run, the
-// team's word on it, the rollback request, the fix check and the review. Long work never runs here (25 s): the panel
-// queues it (src/start.js) and reads its progress from the app's storage.
+// The issue panel's resolvers (and the side-column glance's 'get'): the run and its history, earlier incidents with
+// the same root cause, starting a run, the team's word on it, the rollback request, the fix check and the review.
+// Long work never runs here (25 s): the panel queues it (src/start.js) and reads its progress from the app's storage.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { MAX_ATTACHMENT_BYTES } from './auto.js';
@@ -9,6 +9,7 @@ import { isRealIncident } from './demo.js';
 import { start } from './start.js';
 import { requestRollback, verifyFix } from './fix-check.js';
 import { listSpaces, writeReview } from './review.js';
+import { seenBefore } from './seen-before.js';
 import { SherlogError } from './sherlog.js';
 import { forEditors, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
 
@@ -68,6 +69,10 @@ export function definePanel(resolver) {
     }
   }));
   resolver.define('history', async ({ context }) => (await kvs.get(historyKey(issueKeyOf(context)))) || []);
+  resolver.define('seenBefore', async ({ context }) => {
+    const issueKey = issueKeyOf(context);
+    return seenBefore(issueKey, await readRun(issueKey));
+  });
   resolver.define('spaces', async () => listSpaces());
   resolver.define('pir', forEditors('error', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId)));
 }

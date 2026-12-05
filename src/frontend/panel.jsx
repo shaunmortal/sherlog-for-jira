@@ -10,6 +10,7 @@ import { windowEnd } from '../settings.js';
 import { CreateDemo } from './create-demo.jsx';
 import { FirstLook } from './evidence.jsx';
 import { NextStep } from './next-step.jsx';
+import { SeenBefore } from './seen-before.jsx';
 import { SignOff } from './signoff.jsx';
 import { VerdictSummary, VerdictTabs } from './verdict.jsx';
 import { progressLine } from './verdict-words.js';
@@ -109,6 +110,7 @@ function Result({ run, onChange }) {
     <Stack space="space.200">
       <NextStep run={run} onChange={onChange} />
       <VerdictSummary run={run} automatic={run.by === 'automation' ? automatic(run, 'Investigated') : null} />
+      <SeenBefore run={run} />
       <SignOff run={run} />
       <VerdictTabs run={run} />
       <Feedback run={run} onChange={onChange} />

@@ -3,7 +3,7 @@
 // asking person can see, only from a stored run, and says plainly why when it cannot start or write something.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { Filter, FilterConditions, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
 
 const store = new Map();
 const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
@@ -20,8 +20,9 @@ mock.module('@forge/kvs', {
       set: setIn(store),
       ...entityStore(store),
       getSecret: async () => undefined,
+      query: queryIn(store),
     },
-    WhereConditions: {},
+    WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
     Filter,
     FilterConditions,
   },

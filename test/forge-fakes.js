@@ -63,3 +63,16 @@ export function entityStore(store, failed = []) {
   });
   return { entity, transact };
 }
+
+/** Forge storage's key query over a Map, in one page: the keys that begin with the prefix asked for (with
+    `WhereConditions: { beginsWith: (prefix) => ({ prefix }) }` in the mock). */
+export const queryIn = (store) => () => {
+  let prefix = '';
+  const query = {
+    where(_, cond) { prefix = cond.prefix; return query; },
+    limit: () => query,
+    cursor: () => query,
+    getMany: async () => ({ results: [...store].filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })) }),
+  };
+  return query;
+};

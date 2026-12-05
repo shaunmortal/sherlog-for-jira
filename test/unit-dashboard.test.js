@@ -10,7 +10,7 @@ const SCORE = { sherlog: 3, moriarty: 6 };
 
 test('a run with nothing optional is slimmed to nulls, a zero time and no demo flag', () => {
   assert.deepEqual(slim('run:INC-1', { kind: 'upload', phase: 'investigating' }), {
-    issueKey: 'INC-1', kind: 'upload', phase: 'investigating', service: null, fault: null, demo: false, updatedAt: 0,
+    issueKey: 'INC-1', kind: 'upload', phase: 'investigating', service: null, metric: null, fault: null, demo: false, updatedAt: 0,
     pirUrl: null, feedback: null, verdict: null, rollback: null, duel: null, truth: null, fixCheck: null,
   });
 });
@@ -37,6 +37,17 @@ test('a verdict keeps its answer, its escalation and only the first suspect with
 
   assert.deepEqual(slim('run:INC-1', { kind: 'upload', phase: 'done', verdict }).verdict,
     { answer: null, escalation: 'confidence 60% is below 80%', causes: [{ service: 'cart', confidence: 0.6 }] });
+});
+
+test("the root cause's reading is kept: the charted one, else the first look's for the first suspect, else none", () => {
+  const firstLook = { by: 'graph', suspects: [{ service: 'cart', metric: 'cpu' }, { service: 'cache', metric: 'memory' }] };
+  const answered = { answer: 'cache', causes: [{ service: 'cache', confidence: 0.9 }] };
+  const handedOver = { answer: null, causes: [{ service: 'cache', confidence: 0.6 }] };
+
+  assert.equal(slim('run:INC-1', { phase: 'done', verdict: answered, reading: { service: 'cache', metric: 'latency_ms' }, firstLook }).metric, 'latency_ms');
+  assert.equal(slim('run:INC-1', { phase: 'done', verdict: handedOver, firstLook }).metric, 'memory');
+  assert.equal(slim('run:INC-1', { phase: 'done', verdict: { ...handedOver, causes: [{ service: 'email' }] }, firstLook }).metric, null);
+  assert.equal(slim('run:INC-1', { phase: 'done', verdict: { answer: null, causes: [] }, firstLook }).metric, null);
 });
 
 test('an answered verdict keeps the answer', () => {

@@ -9,7 +9,7 @@ const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
 const JQL_BATCH = 50;
 
 /** Every stored run on the site, newest first, slimmed to what the dashboard shows. */
-async function storedRuns() {
+export async function storedRuns() {
   const runs = [];
   let cursor;
   do {
@@ -23,7 +23,7 @@ async function storedRuns() {
 }
 
 /** The issues among `keys` the person can see, with their summaries: Jira's own search, run as them. */
-async function visibleIssues(keys) {
+export async function visibleIssues(keys) {
   const seen = new Map();
   const safe = keys.filter((k) => ISSUE_KEY.test(k));
   for (let i = 0; i < safe.length; i += JQL_BATCH) {

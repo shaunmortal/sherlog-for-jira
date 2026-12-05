@@ -5,12 +5,21 @@ import { sureWords } from './calibration.js';
 
 const LAB = new Set(['drill', 'moriarty']);
 
-/** What the page needs from a stored run, and nothing else: no drafts, no reasons, no telemetry. */
+/** The root cause's most abnormal reading, a metric's name: the charted one, else the first look's for that service. */
+function rootMetric(run, service) {
+  if (run.reading?.service === service) return run.reading.metric;
+  return run.firstLook?.suspects?.find((s) => s.service === service)?.metric ?? null;
+}
+
+/** What the page needs from a stored run, and nothing else: no drafts, no reasons, no telemetry. `metric` is the
+    root cause's (the answer, else the first suspect) most abnormal reading, for "Seen before" (src/seen-before.js). */
 export function slim(key, run) {
   const v = run.verdict || {};
   const top = v.causes?.[0];
+  const root = v.answer ?? top?.service;
   return {
     issueKey: key.replace(/^run:/, ''), kind: run.kind, phase: run.phase, service: run.service ?? null,
+    metric: root ? rootMetric(run, root) : null,
     fault: run.fault ?? null, demo: !!run.demo, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
     verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null,
       causes: top ? [{ service: top.service, confidence: top.confidence ?? null }] : [] } : null,

@@ -305,3 +305,14 @@ test("earlier runs wait behind the verdict's one button, and list what each foun
   const line = `Sample outage: cache · very likely · Confirmed · ${new Date(earlier.updatedAt).toLocaleString()}`;
   assert.ok(panel.texts('Text').includes(line), line);
 });
+
+test('seen before sits under the verdict and the checks it passed, above its tabs', async () => {
+  const earlier = { issueKey: 'OPS-7', summary: 'Orders failing', at: Date.UTC(2026, 11, 1, 9, 30), service: 'payment', answered: true,
+    metric: 'error_rate', sameReading: true, fixHeld: true, review: null };
+  answer({ ...PANEL_OPENS, get: FROM_MONITORING, spaces: { spaces: [] },
+    seenBefore: { service: 'payment', metric: 'error_rate', sameReading: true, more: 0, matches: [earlier] } });
+  const words = (await openPage('panel')).text().split('\n');
+  const seen = words.indexOf("Seen before: payment's error rate, 1 earlier incident");
+  assert.ok(seen > words.indexOf('✓ Evidence checked by code'), words.join('\n'));
+  assert.ok(seen < words.indexOf('Why'), words.join('\n'));
+});

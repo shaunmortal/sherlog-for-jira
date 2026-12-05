@@ -19,6 +19,7 @@ const code = (t) => text(t, [{ type: 'code' }]);
 const para = (...content) => ({ type: 'paragraph', content: content.filter((c) => c && c.text !== '') });
 const bullets = (items) => ({ type: 'bulletList', content: items.map((c) => ({ type: 'listItem', content: [para(...c)] })) });
 const panel = (panelType, ...content) => ({ type: 'panel', attrs: { panelType }, content });
+const link = (t, href) => text(t, [{ type: 'link', attrs: { href } }]);
 /** Why not each other suspect, one bullet each, with metric ids in words. */
 const ruledOut = (whyNot) => bullets(whyNot.map(([s, r]) => [code(s), text(`: ${metricsInWords(r)}`)]));
 
@@ -74,6 +75,43 @@ function fixFound(fix) {
 
 const truthLine = (t) => (t ? `What was really broken: ${truthWords(t)}` : null);
 
+// --- incident memory: earlier incidents with the same root cause (src/seen-before.js) -----------------------------
+
+/** Whether an earlier incident's fix held: true, false, or null when it was never checked. */
+export const seenFix = (held) => (held === true ? 'Fix verified' : held === false ? 'Fix did not clear it' : 'Fix not checked');
+
+/** An earlier incident's cause and reading: "root cause checkout's memory", "first suspect cart". */
+export const seenCause = (m) => `${m.answered ? 'root cause' : 'first suspect'} ${m.service}${m.metric ? `'s ${metricsInWords(m.metric)}` : ''}`;
+
+/** The reading is named only when every earlier incident shared it. */
+const seenWhat = (seen) => (seen.sameReading ? `${seen.service}'s ${metricsInWords(seen.metric)}` : seen.service);
+const earlier = (n) => `${n} earlier incident${n === 1 ? '' : 's'}`;
+
+/** "Seen before: checkout's memory, 2 earlier incidents". */
+export const seenTitle = (seen) => `Seen before: ${seenWhat(seen)}, ${earlier(seen.matches.length + seen.more)}`;
+
+/** For Rovo, one line: "Seen before: …: INC-3 (fix verified), INC-1 (fix not checked)". Null when nothing came before. */
+export function seenLine(seen) {
+  if (!seen?.matches.length) return null;
+  const listed = seen.matches.map((m) => `${m.issueKey} (${seenFix(m.fixHeld).toLowerCase()})`).join(', ');
+  return `${seenTitle(seen)}: ${listed}${seen.more ? `, and ${seen.more} more` : ''}.`;
+}
+
+/** The review's "Seen before": each earlier incident by key, when, its cause and reading, whether its fix held, and
+    its own review. No summaries: the review's readers in Confluence may not see those issues in Jira. */
+function seenSection(seen) {
+  if (!seen?.matches.length) return [];
+  const when = (at) => `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+  const total = seen.matches.length + seen.more;
+  return [
+    { type: 'heading', attrs: { level: 2 }, content: [text('Seen before')] },
+    para(text(`${earlier(total)} on this site pointed at the same cause, ${seenWhat(seen)}.`
+      + `${seen.more ? ` The ${seen.matches.length} most alike, the same reading first:` : ''}`)),
+    bullets(seen.matches.map((m) => [text(`${m.issueKey}, ${when(m.at)}: ${seenCause(m)}. ${seenFix(m.fixHeld)}.`),
+      ...(m.review ? [text(' '), link('Its review', m.review)] : [])])),
+  ];
+}
+
 /** The comment body. */
 // the team's own telemetry is investigated inside Atlassian; a drill runs in Sherlog's lab on its own systems
 const IN_ATLASSIAN = new Set(['upload', 'sample', 'monitoring']);
@@ -117,14 +155,14 @@ export function toAdf(state) {
   return { type: 'doc', version: 1, content };
 }
 
-/** The same, as text for Rovo. */
-export function toText(state) {
+/** The same, as text for Rovo; `seen`, earlier incidents with the same root cause (src/seen-before.js). */
+export function toText(state, seen = null) {
   if (!state) return 'Sherlog has not investigated this issue yet. Open the Sherlog panel to run a drill or investigate attached telemetry.';
   if (state.phase === 'failed') return `Sherlog's last run on this issue failed: ${state.error}`;
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
   const lines = [title(state), headline(state), deployLine(state), graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
-    feedbackLine(state.feedback), fixLine(state.fixCheck), onsetLine(state.onset)];
+    feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${metricsInWords(r)}`);
   if (v.ticket_note) lines.push(`Ticket note (draft): ${v.ticket_note}`);
@@ -143,8 +181,9 @@ export function whyNot(state, service) {
   return `${service} was not among Sherlog's suspects (${suspects}), so nothing pointed at it.`;
 }
 
-/** A post-incident review for Confluence (ADF), written from a finished run and the issue it belongs to. */
-export function toPirAdf(state, issue) {
+/** A post-incident review for Confluence (ADF), written from a finished run and the issue it belongs to, with the
+    earlier incidents that had the same root cause (`seen`, src/seen-before.js). */
+export function toPirAdf(state, issue, seen = null) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
   const heading = (t) => ({ type: 'heading', attrs: { level: 2 }, content: [text(t)] });
@@ -177,6 +216,7 @@ export function toPirAdf(state, issue) {
         text(` cites ${(c.evidence || []).join(', ') || 'no call'}: ${c.verify_note || (c.verified ? 'verified' : 'rejected')}`)])));
   }
   if (v.customer_update) content.push(heading('Customer communication (draft)'), para(text(v.customer_update)));
+  content.push(...seenSection(seen));
   content.push(heading('Action items'), bullets([
     [text(nextStep ? nextStep.trim() : 'Confirm the root cause with the owning team and fix it.')],
     [text('Add an alert on the root-cause service itself, so it fires before its callers do.')],

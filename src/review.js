@@ -4,6 +4,7 @@ import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { toPirAdf } from './report.js';
 import { asSpaces } from './confluence.js';
+import { seenBefore } from './seen-before.js';
 import { json, readRun, runKey } from './shared.js';
 
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
@@ -30,12 +31,13 @@ export async function writeReview(issueKey, spaceId) {
     const found = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
     const issue = { key: issueKey, summary: ((found.ok && (await found.json())?.fields?.summary) || '').trim() };
     const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    const seen = await seenBefore(issueKey, run); // earlier incidents with the same root cause, as the writer sees them
     const page = await api.asUser().requestConfluence(route`/wiki/api/v2/pages`, {
       method: 'POST', headers: json,
       body: JSON.stringify({
         spaceId: String(spaceId), status: 'current',
         title: `Post-incident review: ${issueKey} ${issue.summary} (${stamp} UTC)`.slice(0, 255),
-        body: { representation: 'atlas_doc_format', value: JSON.stringify(toPirAdf(run, issue)) },
+        body: { representation: 'atlas_doc_format', value: JSON.stringify(toPirAdf(run, issue, seen)) },
       }),
     });
     if (!page.ok) return { error: `Confluence refused the page (${page.status}).` };

@@ -7,6 +7,7 @@ import { pickSpace } from './confluence.js';
 import { windowEnd } from './settings.js';
 import { start } from './start.js';
 import { listSpaces, writeReview } from './review.js';
+import { seenBefore } from './seen-before.js';
 import { NOT_CONNECTED, connectedStore, editRefusal, json, readRun, sherlog } from './shared.js';
 
 const MAX_MINUTES_AGO = 23 * 60; // Sherlog reads a store back at most a day
@@ -24,7 +25,9 @@ async function issueToEdit(payload) {
 export async function getVerdict(payload) {
   const { issueKey, refusal } = await issueFor(actionIssue(payload), asTheUser);
   console.log('sherlog action getVerdict', issueKey || 'refused');
-  return refusal || toText(await readRun(issueKey));
+  if (refusal) return refusal;
+  const run = await readRun(issueKey);
+  return toText(run, await seenBefore(issueKey, run));
 }
 
 export async function whyNotService(payload) {
