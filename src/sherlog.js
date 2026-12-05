@@ -42,8 +42,5 @@ export function makeClient({ fetch, base = SHERLOG_URL, key, site }) {
     investigateLab: (lab) => call('POST', '/api/chaos/investigate', { lab }),
     labAgent: (lab, start) => call('GET', `/api/chaos/agent?${q({ lab, start })}`),
     judgeLab: (lab) => call('POST', '/api/chaos/judge', { lab }),
-    // the team's monitoring store: Sherlog reads the 10 minutes before `end` (unix seconds) itself
-    demoTruth: (at) => call('GET', `/demo/prometheus/truth?${q({ at })}`),
-    verifyFix: (source, end, rolledBack) => call('POST', '/api/sources/verify-fix', { source, end, rolled_back: rolledBack }),
   };
 }

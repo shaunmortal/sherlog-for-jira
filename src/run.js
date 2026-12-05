@@ -250,14 +250,15 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
 
 /** After the team's rollback: the incident's 10 minutes and the last 10, read again; every reading's last minute
     against the incident's healthy baseline. No AI. With the run's charted `reading`, the same reading's outline now
-    comes back as `after`, for the chart's second line. */
-export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null) {
+    comes back as `after`, for the chart's second line. `getNow` reads the last 10 minutes, the same store as `get`
+    unless told otherwise (the demo store's replay, src/demo-store.js). */
+export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, getNow = get) {
   const before = incidentOf(await readStore(store, end, get), onsetGuard);
   if (!hasBaseline(before)) {
     throw new SherlogError("The incident's 10 minutes show nothing abnormal at their end against their first 5, so there is "
       + 'no healthy baseline to judge the fix by. Investigate again with the time the incident started, then check the fix.');
   }
-  const after = incidentOf(await readStore(store, now, get));
+  const after = incidentOf(await readStore(store, now, getNow));
   const still = stillAbnormal(before, after);
   const outline = outlineAfter(after, reading);
   return { cleared: !still.length, still_abnormal: still, method: 'monitoring', ...(outline ? { after: outline } : {}) };

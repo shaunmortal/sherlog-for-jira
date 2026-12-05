@@ -310,6 +310,18 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   assert.deepEqual(await call('source:status'), { connected: true, demo: true, auto: true });
 });
 
+test('testing the demo store on the settings page reads the store bundled in the app: an alarm in the shop, no request', async (t) => {
+  answering(ADMIN);
+  const asked = [];
+  sherlogFetch = async (url) => { asked.push(url); throw new Error('no network in tests'); };
+  t.mock.method(Date, 'now', () => 1765000000 * 1000); // the demo store's outage then: email failing
+  const tested = await call('settings:test', { url: 'https://sherlog-jade.vercel.app/demo/prometheus' });
+  assert.equal(tested.services.length, 11);
+  assert.equal(tested.alarm, true);
+  assert.ok(tested.abnormal.includes('email'), `${tested.abnormal}`);
+  assert.deepEqual(asked, []);
+});
+
 test("testing a store says what went wrong in words an admin can act on, and uses the kept token when none is typed", async (t) => {
   quiet(t);
   answering(ADMIN);
@@ -363,12 +375,27 @@ test('the fix check needs a rollback request and a connected store, and a failur
   assert.match((await call('verifyFix', {}, 'INC-4')).error, /^Request the rollback first/);
   store.set('run:INC-4', { ...DONE, rollbackKey: 'INC-5', end: 1700 });
   assert.match((await call('verifyFix', {}, 'INC-4')).error, /^Connect your monitoring first/);
-  store.set('run:INC-4', { ...DONE, rollbackKey: 'INC-5', end: 1700, demo: true });
-  sherlogFetch = async () => ok({ detail: 'This site has used its fix checks for today.' }, 429);
-  assert.equal((await call('verifyFix', {}, 'INC-4')).error, 'This site has used its fix checks for today.');
+  store.set('source', { url: 'https://prom.example.com', config: { queries: { latency_ms: 'q' } }, demo: false });
+  sherlogFetch = async () => ok({ error: 'too many requests' }, 429);
+  assert.equal((await call('verifyFix', {}, 'INC-4')).error, 'Your monitoring store answered 429.');
   sherlogFetch = async () => { throw new Error('socket hang up'); };
+  assert.match((await call('verifyFix', {}, 'INC-4')).error, /^Sherlog could not reach your monitoring store/);
+  const read = store.get.bind(store);
+  const down = t.mock.method(store, 'get', () => { throw new Error('storage unavailable'); }); // the app's own storage fails
   assert.equal((await call('verifyFix', {}, 'INC-4')).error, 'The fix could not be checked. Try again in a minute.');
-  assert.equal(store.get('run:INC-4').fixCheck, undefined);
+  down.mock.restore();
+  assert.equal(read('run:INC-4').fixCheck, undefined);
+});
+
+test("a demo incident's fix check runs in the app, whatever the network says, and its replay keeps no readings", async (t) => {
+  quiet(t);
+  const end = 1765000000; // the demo store's outage then: email failing (src/demo-store.js)
+  const reading = { service: 'email', metric: 'error_rate', normal: 0.002, before: [0.002] };
+  store.set('run:INC-4', { ...DONE, verdict: { answer: 'email', causes: [] }, rollbackKey: 'INC-5', end, demo: true, reading });
+  sherlogFetch = async () => { throw new Error('socket hang up'); };
+  const { fixCheck, reading: kept } = await call('verifyFix', {}, 'INC-4');
+  assert.deepEqual([fixCheck.cleared, fixCheck.method, fixCheck.service], [true, 'replay', 'email']);
+  assert.deepEqual(kept, reading); // the chart's line after a rollback comes from a team's own store only
 });
 
 test("a team's fix is checked on their own store: the incident's minutes and the last ten, read with their token", async (t) => {

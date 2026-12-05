@@ -225,26 +225,21 @@ test("a new incident's run starts from the store's own firing alert, and the pan
   assert.ok(JSON.stringify(posted[0].body).includes(said));
 });
 
-test('verifying the fix asks Sherlog, keeps the answer, and says so on the incident and the rollback request', async () => {
-  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, rollbackKey: 'INC-5',
-    verdict: { answer: 'checkout', causes: [] } });
+test('verifying the fix replays the demo outage in the app, keeps the answer, and says so on the incident and the rollback request', async () => {
+  // the demo store's outage at 1765000000 is email failing (src/demo-store.js)
+  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', demo: true, end: 1765000000, updatedAt: 1, rollbackKey: 'INC-5',
+    verdict: { answer: 'email', causes: [] } });
   store.set('source', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true, auto: true });
-  let asked;
-  sherlogFetch = async (url, init) => {
-    asked = { url, body: JSON.parse(init.body) };
-    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared: true, still_abnormal: [], demo: true, method: 'replay' }) };
-  };
-  const commentedOn = [];
+  const commented = [];
   jira = async (path, opts = {}) => {
-    if (String(path).endsWith('/comment') && opts.method === 'POST') commentedOn.push(String(path).split('/')[5]);
+    if (String(path).endsWith('/comment') && opts.method === 'POST') commented.push([String(path).split('/')[5], opts.body]);
     return ok({}, 201);
   };
   const { fixCheck } = await call('verifyFix', {}, 'INC-4');
-  assert.match(asked.url, /\/api\/sources\/verify-fix$/);
-  assert.deepEqual(asked.body, { source: { url: 'https://sherlog-jade.vercel.app/demo/prometheus' }, end: 1700, rolled_back: 'checkout' });
-  assert.equal(fixCheck.cleared, true);
+  assert.deepEqual([fixCheck.cleared, fixCheck.method, fixCheck.stillAbnormal], [true, 'replay', []]);
   assert.equal(store.get('run:INC-4').fixCheck.cleared, true);
-  assert.deepEqual(commentedOn, ['INC-4', 'INC-5']);
+  assert.deepEqual(commented.map(([key]) => key), ['INC-4', 'INC-5']);
+  assert.ok(commented.every(([, body]) => body.includes('replayed with email rolled back, stopped. The fix is proven.')));
   store.set('run:INC-6', { phase: 'done', kind: 'sample', verdict: { answer: 'cache', causes: [] }, rollbackKey: 'INC-7' });
   assert.match((await call('verifyFix', {}, 'INC-6')).error, /monitoring/);
   store.set('run:INC-8', { phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] }, rollbackKey: 'INC-9' });
@@ -261,12 +256,14 @@ test('asked through Rovo when the incident started, Sherlog reads from 5 minutes
 });
 
 test('a fix check never writes over a run that started while it was checking', async () => {
-  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', end: 1700, updatedAt: 1, rollbackKey: 'INC-5', requestId: 'old',
+  const { demoGet } = await import('../src/demo-store.js');
+  const { QUERIES } = await import('./store-fakes.js');
+  store.set('run:INC-4', { phase: 'done', kind: 'monitoring', end: 1765000000, updatedAt: 1, rollbackKey: 'INC-5', requestId: 'old',
     verdict: { answer: 'checkout', causes: [] } });
-  store.set('source', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true, auto: true });
-  sherlogFetch = async () => {
+  store.set('source', { url: 'https://prom.example.com', config: { queries: QUERIES }, demo: false, auto: true });
+  sherlogFetch = async (url) => { // a team's store, answering as the demo shop does
     store.set('run:INC-4', { phase: 'queued', kind: 'monitoring', requestId: 'new', updatedAt: Date.now() }); // clicked meanwhile
-    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared: true, still_abnormal: [], method: 'replay' }) };
+    return { ok: true, status: 200, text: async () => JSON.stringify(await demoGet(1765000000)(url)) };
   };
   assert.match((await call('verifyFix', {}, 'INC-4')).error, /new run started/);
   assert.equal(store.get('run:INC-4').requestId, 'new');
@@ -455,15 +452,14 @@ test("an Incident type with required fields of its own falls back to a Task labe
   assert.equal(asked.as, 'user');
 });
 
-test("a demo incident's run reads Sherlog's demo store, with no token, when no store is connected", async () => {
+test("a demo incident's run reads the demo store bundled in the app when no store is connected: nothing is fetched", async () => {
   const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
-  const demo = fixtures.stores['demo-store'];
+  const demo = fixtures.stores['demo-store']; // the engine's demo store at that moment: email failing
   store.set('run:OPS-1', { phase: 'queued', kind: 'monitoring', requestId: 'D', by: 'automation', demo: true, updatedAt: Date.now() });
   const asked = [];
-  sherlogFetch = async (url, init) => {
-    asked.push({ url, auth: init?.headers?.Authorization });
-    const answer = url.includes('/truth?') ? { root: 'email', fault: 'errors' } : demo.answers[new URL(url).searchParams.get('query')];
-    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  sherlogFetch = async (url) => {
+    asked.push(url);
+    throw new Error('no network in tests');
   };
   const script = [
     [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"email","metric":"error_rate"}' } }],
@@ -476,24 +472,28 @@ test("a demo incident's run reads Sherlog's demo store, with no token, when no s
   assert.equal(run.phase, 'done', run.error);
   assert.equal(run.demo, true);
   assert.equal(run.verdict.answer, 'email');
-  assert.equal(run.truth.root, 'email');
+  assert.deepEqual(run.truth, { root: 'email', fault: 'errors', decoy: null, aiRight: true });
   assert.equal(run.commented, true);
-  const reads = asked.filter((a) => a.url.includes('/api/v1/query_range?'));
-  assert.equal(reads.length, 4);
-  assert.ok(reads.every((a) => a.url.startsWith(`${DEMO_URL}/api/v1/query_range?`) && a.auth === undefined));
+  assert.deepEqual(asked, []);
 });
 
-test("a demo incident's fix is checked on the demo store, with no store connected", async () => {
-  store.set('run:OPS-1', { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, rollbackKey: 'OPS-2',
-    verdict: { answer: 'email', causes: [] } });
-  let asked;
-  sherlogFetch = async (url, init) => {
-    asked = { url, body: JSON.parse(init.body) };
-    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared: true, still_abnormal: [], method: 'replay' }) };
+test("a demo incident's fix is checked on the demo store in the app, with no store connected: only the cause's rollback stops it", async () => {
+  const asked = [];
+  sherlogFetch = async (url) => {
+    asked.push(url);
+    throw new Error('no network in tests');
   };
-  const { fixCheck } = await call('verifyFix', {}, 'OPS-1');
-  assert.equal(fixCheck.cleared, true);
-  assert.deepEqual(asked.body, { source: { url: DEMO_URL }, end: 1700, rolled_back: 'email' });
+  const checked = async (answer) => {
+    store.set('run:OPS-1', { phase: 'done', kind: 'monitoring', demo: true, end: 1765000000, updatedAt: 1, rollbackKey: 'OPS-2',
+      verdict: { answer, causes: [] } });
+    return (await call('verifyFix', {}, 'OPS-1')).fixCheck;
+  };
+  const cause = await checked('email');
+  assert.deepEqual([cause.cleared, cause.service, cause.method, cause.stillAbnormal], [true, 'email', 'replay', []]);
+  const victim = await checked('checkout'); // it calls email, so its errors rose too, but it had nothing of its own to roll back
+  assert.equal(victim.cleared, false);
+  assert.ok(victim.stillAbnormal.includes('email error_rate'), `${victim.stillAbnormal}`);
+  assert.deepEqual(asked, []);
 });
 
 test('the new-incident trigger leaves a demo incident alone, which starts its own run', async () => {
@@ -606,16 +606,12 @@ test('"Find who calls whom" is for an admin: the approved store is read with its
 });
 
 test('a demo incident says its call graph was found and which deploy to roll back: in the comment, to Rovo and in the rollback request', async () => {
-  const { DEMO, SHOP_EDGES, vector } = await import('./store-fakes.js');
+  const { DEMO } = await import('./store-fakes.js');
   store.set('run:OPS-2', { phase: 'queued', kind: 'monitoring', requestId: 'D', by: 'automation', demo: true, updatedAt: Date.now() });
-  const sets = [[{ namespace: 'shop', replicaset: 'email-5d4f8c7b9d' }, DEMO.end - 3 * 86400], [{ namespace: 'shop', replicaset: 'email-7c9d8f6b5d' }, DEMO.end - 420]];
-  sherlogFetch = async (url) => {
-    const { pathname, searchParams } = new URL(url);
-    const query = searchParams.get('query') || '';
-    const answer = pathname.endsWith('/truth') ? { root: 'email', fault: 'errors' }
-      : pathname.endsWith('/query_range') ? DEMO.answers[query]
-        : vector(query.includes('traces_service_graph') ? SHOP_EDGES : query.includes('owner_name="email"') ? sets : []);
-    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  const asked = [];
+  sherlogFetch = async (url) => { // the demo store is bundled in the app: the whole loop asks no host
+    asked.push(url);
+    throw new Error('no network in tests');
   };
   const script = [
     [{ id: 'a', type: 'function', function: { name: 'get_metric', arguments: '{"service":"email","metric":"error_rate"}' } }],
@@ -640,14 +636,17 @@ test('a demo incident says its call graph was found and which deploy to roll bac
   assert.equal(run.phase, 'done', run.error);
   assert.equal(run.verdict.answer, 'email');
   assert.deepEqual(run.graph, { source: 'found', metric: 'traces_service_graph_request_total', edges: 13, services: 11 });
-  assert.deepEqual(run.deploy, { service: 'email', began: DEMO.end - 170, at: DEMO.end - 420, replicaset: 'email-7c9d8f6b5d', namespace: 'shop' });
-  const deployed = 'email was deployed at 05:39 UTC, 4 minutes before the outage began (ReplicaSet email-7c9d8f6b5d, namespace shop): roll back that deploy.';
+  // the engine's demo store at that moment: email deployed 240 s before its fault began (demoprom.instant)
+  assert.deepEqual(run.deploy, { service: 'email', began: DEMO.end - 170, at: DEMO.end - 410, replicaset: 'email-xljqzn26qq', namespace: 'shop' });
+  const deployed = 'email was deployed at 05:39 UTC, 4 minutes before the outage began (ReplicaSet email-xljqzn26qq, namespace shop): roll back that deploy.';
   const graph = "Call graph found by itself from the store's service-graph metrics (traces_service_graph_request_total): 13 calls between 11 services.";
   assert.ok(comments[0].includes(deployed) && comments[0].includes(graph));
   const rovo = await index.getVerdict({ issueKey: 'OPS-2' });
   assert.ok(rovo.includes(deployed) && rovo.includes(graph));
   assert.equal((await call('rollback', {}, 'OPS-2')).key, 'OPS-3');
   assert.ok(filed[0].includes(deployed));
+  assert.equal((await call('verifyFix', {}, 'OPS-2')).fixCheck.cleared, true);
+  assert.deepEqual(asked, []);
 });
 
 // --- the loop closes itself: the rollback request Sherlog filed, moved to a done status ----------------------------
@@ -663,15 +662,25 @@ const movedTo = (key, to, { summary = ROLLBACK_SUMMARY, id = '10154' } = {}) => 
   associatedStatuses: [DOING_STATUS, to],
 });
 const SITE = { installContext: 'ari:cloud:jira::site/c1' };
-const AWAITING = { phase: 'done', kind: 'monitoring', demo: true, end: 1700, updatedAt: 1, requestId: 'R', rollbackKey: 'INC-5',
+const { DEMO: RECORDED, QUERIES } = await import('./store-fakes.js'); // a recorded outage: email failing
+const AWAITING = { phase: 'done', kind: 'monitoring', end: RECORDED.end, updatedAt: 1, requestId: 'R', rollbackKey: 'INC-5',
   verdict: { answer: 'checkout', causes: [{ service: 'checkout', confidence: 0.9, verified: true }] } };
 
-/** Sherlog's replay answering `cleared`, and a Jira that records every comment and every verdict property written. */
+/** A team's store holding the recorded outage, every reading now back at its healthy level when `cleared` (else still
+    where the outage left it), and a Jira that records every comment and every verdict property written. `checks`
+    counts the fix checks: each reads the last 10 minutes of latency once. */
 function loopFakes(cleared = true) {
   const seen = { checks: 0, comments: [], properties: [], asked: [] };
-  sherlogFetch = async () => {
-    seen.checks += 1;
-    return { ok: true, status: 200, text: async () => JSON.stringify({ cleared, still_abnormal: cleared ? [] : ['checkout error_rate'], method: 'replay' }) };
+  store.set('source', { url: 'https://prom.example.com', config: { queries: QUERIES }, auto: true, demo: false });
+  sherlogFetch = async (url) => {
+    const params = new URL(url).searchParams;
+    const answer = RECORDED.answers[params.get('query')];
+    const start = Number(params.get('start'));
+    if (start < RECORDED.end) return ok(answer); // the incident's own 10 minutes
+    if (params.get('query') === QUERIES.latency_ms) seen.checks += 1;
+    const level = (values) => (cleared ? values.slice(0, 60).reduce((sum, [, v]) => sum + Number(v), 0) / 60 : values.at(-1)[1]);
+    return ok({ ...answer, data: { ...answer.data, result: answer.data.result.map((r) => ({ ...r,
+      values: Array.from({ length: 123 }, (_, i) => [start + 5 * i, String(level(r.values))]) })) } });
   };
   jira = async (path, opts = {}, as) => {
     const p = String(path);
@@ -695,8 +704,8 @@ test('when the rollback request is moved to a done status the fix is checked by 
   assert.equal(fixCheck.cleared, true);
   assert.equal(fixCheck.auto, 'INC-5');
   assert.deepEqual(seen.comments.map((c) => [c.on, c.as, c.internal]), [['INC-4', 'app', true], ['INC-5', 'app', true]]);
-  assert.equal(seen.comments[0].text, 'Checked by itself when INC-5 was resolved. Demo store: the outage Sherlog investigated, '
-    + 'replayed with checkout rolled back, stopped. The fix is proven.');
+  assert.equal(seen.comments[0].text, 'Checked by itself when INC-5 was resolved. After the team rolled back checkout, '
+    + 'every reading is back to its healthy baseline: the fix worked.');
   assert.equal(seen.properties.at(-1).proof, 'fix_verified');
   assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
   assert.deepEqual(await index.fixGate(transition('INC-4')), { result: true }); // the incident can now be resolved
@@ -738,7 +747,7 @@ test('a request filed before its record was kept is found through its summary; a
   await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE);
   assert.equal(store.get('run:INC-4').fixCheck.cleared, false);
   assert.equal(store.get('run:INC-4').fixCheck.auto, 'INC-5');
-  assert.match(seen.comments[1].text, /^Checked by itself when INC-5 was resolved\. .*The fix did not work\. Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident\.$/);
+  assert.match(seen.comments[1].text, /^Checked by itself when INC-5 was resolved\. .*The fix did not clear it\. Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident\.$/);
   assert.equal(seen.properties.at(-1).proof, 'fix_failed');
   assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
   // reopened, rolled back properly and done again: a new move, so it is checked again
@@ -749,7 +758,7 @@ test('a request filed before its record was kept is found through its summary; a
   store.set('run:INC-4', AWAITING);
   const again = loopFakes(false);
   await call('verifyFix', {}, 'INC-4');
-  assert.ok(again.comments[0].text.endsWith('The fix did not work.'));
+  assert.ok(again.comments[0].text.endsWith('The fix did not clear it.'));
   assert.ok(!again.comments[0].text.includes('by itself'));
 });
 
@@ -814,7 +823,11 @@ test('a check that could not run by itself is said on the incident, once, with t
   store.set('run:INC-4', AWAITING);
   store.set('rollback:INC-5', { issueKey: 'INC-4' });
   const seen = loopFakes();
-  sherlogFetch = async () => { throw new Error('network'); }; // Sherlog's server cannot be reached
+  const keep = store.set.bind(store);
+  const refusing = t.mock.method(store, 'set', (k, v) => { // the app's storage refuses the check's result
+    if (k === 'run:INC-4') throw new Error('storage unavailable');
+    return keep(k, v);
+  });
   assert.equal(await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE), undefined);
   assert.equal(store.get('run:INC-4').fixCheck, undefined);
   assert.deepEqual(seen.comments.map((c) => [c.on, c.as, c.internal]), [['INC-4', 'app', true]]);
@@ -822,11 +835,12 @@ test('a check that could not run by itself is said on the incident, once, with t
     + 'The fix could not be checked. Click Verify the fix in the Sherlog panel on this incident to check it.');
   await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE); // the same event again: not said twice
   assert.equal(seen.comments.length, 1);
+  refusing.mock.restore();
   // a run that cannot be checked says why, in the words the button would use
   store.set('run:INC-4', { ...AWAITING, end: undefined });
   await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10155' }), SITE);
   assert.match(seen.comments[1].text, /could not: This run is older than the fix check\. Investigate from monitoring again, then check the fix\. Click Verify the fix/);
-  assert.equal(logged.mock.callCount(), 1); // the unreachable server; a check refused with a reason is no error
+  assert.equal(logged.mock.callCount(), 1); // the refused result; a check refused with a reason is no error
 });
 
 test('the automatic fix check never throws, whatever fails: Jira, its own comment, or storage', async (t) => {
@@ -897,8 +911,7 @@ test("a fix check on the team's own store keeps the charted reading's outline af
   assert.equal('after' in store.get('run:INC-4').reading, false);
   assert.deepEqual(later.reading.before, reading.before);
   // the demo store's replay returns no readings, so a demo run's reading stays as it was
-  store.set('run:INC-4', { ...AWAITING, reading });
-  loopFakes();
+  store.set('run:INC-4', { ...AWAITING, demo: true, reading });
   const demo = await call('verifyFix', {}, 'INC-4');
   assert.deepEqual(demo.reading, reading);
   assert.deepEqual(store.get('run:INC-4').reading, reading);

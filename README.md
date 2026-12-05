@@ -143,8 +143,8 @@ service through the call graph?) and, in drills and fix checks, the rollback.
 
 | Run | Where it runs | What leaves Atlassian |
 |---|---|---|
-| Your monitoring, an attached file, the sample | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store is read from Atlassian's servers after your Jira admin approves its address in Atlassian's own dialog. Its token is a Forge secret and is never sent back to a page |
-| Drills, Moriarty, the demo store | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
+| Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store is read from Atlassian's servers after your Jira admin approves its address in Atlassian's own dialog. Its token is a Forge secret and is never sent back to a page |
+| Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
@@ -172,7 +172,7 @@ flowchart LR
         S[(App storage<br/>run summaries)]
     end
     M[(Your Prometheus-compatible store<br/>the one address your admin approved)]
-    X[Sherlog's lab<br/>demos only: drills, Moriarty, demo store]
+    X[Sherlog's lab<br/>demos only: drills, Moriarty]
 
     P --> Q
     R --> Q
@@ -272,7 +272,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,905 tests with no login, in about 9 seconds: 3,903 pass, and 2 are marked todo because they record
+`npm test` runs 3,910 tests with no login, in about 9 seconds: 3,908 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -280,7 +280,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 687 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 692 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -317,7 +317,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,905 tests, no login
+npm test                                            # 3,910 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

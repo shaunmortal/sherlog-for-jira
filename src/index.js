@@ -22,6 +22,7 @@ import { canRequestRollback, incidentInSummary, isDoneStatus, moveId, movedToDon
 import { withAfter } from './evidence.js';
 import { DEMO_URL, authHeader, cleanSettings, windowEnd } from './settings.js';
 import { DEMO_SUMMARY, demoFields, demoWorkType, isDemoRun, isProjectKey, isRealIncident } from './demo.js';
+import { demoGet, demoTruth, verifyDemoFix } from './demo-store.js';
 import { MIN_REASON, checkResolve, cleanReason, needsFixCheck, signedOff, signoffKey } from './gate.js';
 
 const MAX_MINUTES_AGO = 23 * 60; // Sherlog reads a store back at most a day
@@ -118,6 +119,8 @@ const DEMO_STORE = { store: { url: DEMO_URL, demo: true }, token: null };
 
 /** GET one query_range URL from the store, straight from Atlassian, with the store's token if it has one. */
 const storeGet = (token) => async (url) => {
+  // the demo store is bundled in the app (src/demo-store.js): answered here, its outage in progress now
+  if (url.startsWith(`${DEMO_URL}/`)) return demoGet(Date.now() / 1000)(url);
   let res;
   try {
     res = await fetch(url, { headers: { Accept: 'application/json', ...authHeader(token) } });
@@ -468,7 +471,7 @@ async function requestRollback(issueKey) {
 /** After the team's rollback: ask Sherlog whether the outage stopped, keep the answer, and say so on the incident and
     on the rollback request. Only for an incident investigated from monitoring, the store being what is read again.
     `auto` is the rollback request whose move to a done status ran the check by itself (onIssueUpdated). */
-async function verifyFix(issueKey, cloudId, auto = null) {
+async function verifyFix(issueKey, auto = null) {
   const run = await readRun(issueKey);
   if (!run?.rollbackKey) return { error: 'Request the rollback first, then check the fix once it is done.' };
   if (run.kind !== 'monitoring') return { error: 'The fix can be checked for an incident investigated from monitoring.' };
@@ -479,8 +482,8 @@ async function verifyFix(issueKey, cloudId, auto = null) {
   if (run.end == null) return { error: 'This run is older than the fix check. Investigate from monitoring again, then check the fix.' };
   const { end } = run;
   const { store, token } = connected;
-  // the demo store has no "now" of its own: Sherlog replays its outage with the service rolled back
-  const found = store.demo ? await sherlog(cloudId).verifyFix({ url: store.url }, end, run.verdict.answer)
+  // the demo store has no "now" of its own: its outage is replayed with the service rolled back, in the app
+  const found = store.demo ? await verifyDemoFix(end, run.verdict.answer)
     : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard, run.reading);
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
@@ -536,7 +539,7 @@ export async function onIssueUpdated(event, context) {
     if (done === null && !(await inDoneStatus(changeKey))) return;
     // ponytail: read-then-write, so two deliveries in the same instant can both check; a transaction if that shows
     await kvs.set(rollbackRecordKey(changeKey), { issueKey, checked: move });
-    const found = await verifyFix(issueKey, cloudIdOf(context), changeKey).catch((err) => {
+    const found = await verifyFix(issueKey, changeKey).catch((err) => {
       console.error('sherlog automatic fix check failed', issueKey, changeKey, err instanceof SherlogError ? err.message : err);
       return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked.' };
     });
@@ -553,7 +556,7 @@ export async function onIssueUpdated(event, context) {
 
 resolver.define('verifyFix', async ({ context }) => {
   try {
-    return await verifyFix(issueKeyOf(context), context.cloudId);
+    return await verifyFix(issueKeyOf(context));
   } catch (err) {
     console.error('sherlog fix check failed', err);
     return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked. Try again in a minute.' };
@@ -603,18 +606,19 @@ export async function runJob(event) {
   };
   let final;
   try {
-    const client = sherlog(cloudId);
     if (request.kind === 'monitoring') {
       const connected = request.demoStore ? DEMO_STORE : await connectedStore();
       if (!connected) throw new SherlogError(NOT_CONNECTED);
+      const { store, token } = connected;
+      // the demo store is bundled in the app: read, and its truth told, at the run's moment with no request to any host
+      const get = store.demo ? demoGet(request.end) : storeGet(token);
       // started by automation from monitoring: a new incident, so its start is found from the store's alerts
-      final = await runStore(connected.store, request.end, chat, storeGet(connected.token), (at) => client.demoTruth(at), save, clock,
-        current.by === 'automation');
+      final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation');
     } else if (LOCAL_KINDS.has(request.kind)) {
       const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
       final = await runLocal(doc, chat, save, clock, request.kind);
     } else {
-      final = await runDrill(client, { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
+      final = await runDrill(sherlog(cloudId), { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
     }
   } catch (err) {
     if (err instanceof Superseded) return console.log('sherlog run superseded', issueKey);

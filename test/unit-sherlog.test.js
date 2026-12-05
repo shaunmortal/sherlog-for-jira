@@ -104,25 +104,6 @@ test('a lab is judged by a POST of the lab to /api/chaos/judge', async () => {
   assert.deepEqual([calls[0].method, calls[0].url, calls[0].body], ['POST', `${BASE}/api/chaos/judge`, '{"lab":"lab-1"}']);
 });
 
-test("the demo store's truth is read for a time with a GET of /demo/prometheus/truth", async () => {
-  const { fetch, calls } = answering(200, '{"root":"cache"}');
-
-  const answer = await makeClient({ fetch, base: BASE }).demoTruth(1700000000);
-
-  assert.deepEqual(answer, { root: 'cache' });
-  assert.deepEqual([calls[0].method, calls[0].url], ['GET', `${BASE}/demo/prometheus/truth?at=1700000000`]);
-});
-
-test('a fix is verified by a POST of the source, the end time and the service rolled back', async () => {
-  const { fetch, calls } = answering(200, '{"cleared":true}');
-
-  const answer = await makeClient({ fetch, base: BASE }).verifyFix({ url: 'https://prom.example' }, 1700000000, 'cache');
-
-  assert.deepEqual(answer, { cleared: true });
-  assert.deepEqual([calls[0].method, calls[0].url], ['POST', `${BASE}/api/sources/verify-fix`]);
-  assert.deepEqual(JSON.parse(calls[0].body), { source: { url: 'https://prom.example' }, end: 1700000000, rolled_back: 'cache' });
-});
-
 // --- every way an answer comes back ---------------------------------------------------------------------------
 
 test('an empty answer is null, not an error', async () => {
