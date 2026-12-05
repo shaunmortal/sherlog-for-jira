@@ -24,6 +24,20 @@ test('the README accuracy table is what the records give', () => {
   assert.equal(f.rcabench.sherlog.n, 152);
 });
 
+// the six published methods re-run on RE2, as the README names them
+const BASELINES = { nsigma: 'n-sigma', mmnsigma: 'multi-source n-sigma', baro: 'BARO', mmbaro: 'multi-source BARO',
+  circa: 'CIRCA', e_diagnosis: 'epsilon-Diagnosis' };
+
+test('the README comparison on RE2 names the best of the six published methods, as their records give', () => {
+  const b = f.re2.baselines;
+  assert.deepEqual(Object.keys(b).sort(), Object.keys(BASELINES).sort());
+  for (const [method, { n }] of Object.entries(b)) assert.equal(n, method === 'circa' ? 168 : 252, method);
+  const [first, second] = Object.entries(b).sort(([, x], [, y]) => y.right / y.n - x.right / x.n);
+  says(`Best of six published methods we re-ran on the same cases (CIRCA on ${b.circa.n} of them): `
+    + `${BASELINES[first[0]]} ${first[1].pct.toFixed(1)}%, then ${BASELINES[second[0]]} ${second[1].pct.toFixed(1)}%.`);
+  says(`n-sigma ${b.nsigma.pct.toFixed(1)}%`);
+});
+
 test('the README claims about answers, hand-overs and the general agent are what the records give', () => {
   says(`it answered ${f.re2.answered}, and ${f.re2.rightWhenAnswered} were right`);
   says(`handed the other ${f.re2.sherlog.n - f.re2.answered} to a person`);

@@ -131,7 +131,7 @@ run.
 
 | Held-out test set | Sherlog: the true cause ranked first | For comparison |
 |---|---:|---|
-| RCAEval RE2: 252 real outages on three microservice systems | **92.5%** | n-sigma 80.2%, the best of six published methods we re-ran on the same cases. Sherlog's own no-AI rule, same inputs: 82.9% |
+| RCAEval RE2: 252 real outages on three microservice systems | **92.5%** | Best of six published methods we re-ran on the same cases (CIRCA on 168 of them): multi-source n-sigma 81.0%, then n-sigma 80.2%. Sherlog's own no-AI rule, same inputs: 82.9% |
 | OPS-Lite: Kubernetes, 261 test cases | **84.3%** | Best published 35.0%. n-sigma on the same inputs: 45.7% |
 | RCABench (FSE 2026): Kubernetes, 152 test cases | **79.6%** | Best published 37% in its paper (52.6% in a later re-run). n-sigma on the same inputs: 23.4% |
 | A bank's production telemetry: 158 faults (DejaVu, FSE 2022) | **79.1%** | No-AI rule 65.8%. A random forest trained on the bank's own labelled faults: 84% |
@@ -361,7 +361,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,002 tests with no login, in under half a minute: 4,000 pass, and 2 are marked todo because they record
+`npm test` runs 4,003 tests with no login, in under half a minute: 4,001 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -369,7 +369,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 738 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 739 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -410,7 +410,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,002 tests, no login
+npm test                                            # 4,003 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

@@ -148,6 +148,9 @@ export function figures() {
       noAiRule: ac1(folded(load('re2-no-ai-rule.jsonl')), re2),
       generalAgent: ac1(folded(load('re2-general-agent.jsonl')), re2),
       vsGeneralAgent: paired(sherlog, folded(load('re2-general-agent.jsonl')), re2),
+      // the six published methods, re-run with the benchmark's own runner, each over the cases it ran
+      baselines: Object.fromEntries(Object.entries(Object.groupBy(folded(load('re2-baselines.jsonl')), (r) => r.method))
+        .map(([method, rows]) => [method, ac1(rows, re2)])),
       bands: bands(sherlog, re2),
       cost: costs(load('re2-sherlog.jsonl')),
       appPath: Object.fromEntries([['graph', true], ['noGraph', false]].map(([k, g]) =>

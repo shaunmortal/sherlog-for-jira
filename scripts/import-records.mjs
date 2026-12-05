@@ -31,6 +31,11 @@ const graphRanks = new Map(lines('real-benchmark/test/graph.jsonl').map((r) => [
 write('re2-rankings.jsonl', lines('real-benchmark/test/zscore.jsonl').filter((r) => re2.has(r.case_id))
   .map((r) => ({ case_id: r.case_id, alarm: r.alarm, zscore: r.ranks, graph: graphRanks.get(r.case_id) })));
 write('re2-general-agent.jsonl', tops('real-benchmark/test/general-haiku.jsonl', re2));
+// the six published methods, re-run with the benchmark's own runner: each one's first suspect, one line per case and
+// method (CIRCA ran on systems A and B only; a run that failed on a case ranked nothing, so its top is null)
+const BASELINES = ['nsigma', 'mmnsigma', 'baro', 'mmbaro', 'circa', 'e_diagnosis'];
+write('re2-baselines.jsonl', BASELINES.flatMap((method) => tops(`real-benchmark/baselines/${method}.jsonl`, re2)
+  .map(({ case_id, top }) => ({ case_id, method, top }))));
 
 // OPS-Lite and RCABench: a case can have several root services; a hit on any counts
 for (const [suite, dir] of [['ops-lite', 'ops-lite'], ['rcabench', 'rcabench-fse']]) {
