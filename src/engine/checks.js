@@ -135,7 +135,10 @@ export function whyNot(inc, answer, causes) {
 const WORD = '[\\p{L}\\p{N}_]';
 const SYSTEM_WORDS = '(?:service|server|api|backend|database|db|cache|queue|pod|cluster|microservice)s?';
 const LINK = /https?:\/\/|www\./i;
-const EMAIL = new RegExp(`[${WORD.slice(1, -1)}.+\\-]+@[${WORD.slice(1, -1)}\\-]+\\.[${WORD.slice(1, -1)}.]+`, 'u');
+// an address is matched only from where a run of its first part's characters starts: tried from inside the run too, a
+// long word with no "@" took time growing with the square of its length (20 s for 100,000 letters)
+const LOCAL = `[${WORD.slice(1, -1)}.+\\-]`;
+const EMAIL = new RegExp(`(?<!${LOCAL})${LOCAL}+@[${WORD.slice(1, -1)}\\-]+\\.[${WORD.slice(1, -1)}.]+`, 'u');
 
 /** The service named as a system: a code-like name anywhere; an ordinary word only before a word like "service". */
 function asSystemName(service) {
@@ -144,6 +147,8 @@ function asSystemName(service) {
 }
 
 export function updateFlags(update, services) {
+  // each pattern below takes time linear in the text: escaped names, and the email pattern anchored as above
+  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos
   const text = update ?? '';
   const named = services.filter((s) => new RegExp(asSystemName(s), 'iu').test(text));
   const flags = named.length ? [`mentions ${named.join(', ')}, also an internal service name`] : [];

@@ -436,7 +436,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,026 tests with no login, in under half a minute: 4,024 pass, and 2 are marked todo because they record
+`npm test` runs 4,031 tests with no login, in under half a minute: 4,029 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -444,12 +444,12 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 762 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 767 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 569 of 574 changes caught (99.1%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 570 of 575 changes caught (99.1%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
 - **Coverage** of `src/` but the pages' `.jsx`: 99.8% of lines, 97.1% of branches, 99.5% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
@@ -464,6 +464,7 @@ How we know the tests would catch a mistake:
 - mutation testing, failing under a score of 98%;
 - `npm audit` on what ships, failing on any high or critical advisory;
 - gitleaks, for secrets in what was pushed;
+- [Semgrep](https://semgrep.dev)'s JavaScript, React, Node.js and secrets rules over the code, failing on any finding;
 - every page bundles, and every function the manifest names is exported.
 
 ## Accessibility
@@ -485,7 +486,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,026 tests, no login
+npm test                                            # 4,031 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

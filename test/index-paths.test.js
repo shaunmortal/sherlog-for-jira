@@ -4,7 +4,7 @@
 // the store says no, and the triggers when Jira cannot be asked.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mypermissions, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
 import { readFileSync } from 'node:fs';
 import SAMPLE from '../src/samples/checkout-outage.js';
 import { presetOf } from '../src/presets.js';
@@ -25,6 +25,7 @@ mock.module('@forge/kvs', {
     kvs: {
       get: async (k) => store.get(k),
       set: setIn(store),
+      ...entityStore(store),
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
       deleteSecret: async (k) => { secrets.delete(k); },
@@ -39,6 +40,8 @@ mock.module('@forge/kvs', {
       }),
     },
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
+    Filter,
+    FilterConditions,
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });

@@ -303,6 +303,22 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
+  storage:
+    entities:
+      # the site's count of investigations on Atlassian-hosted Claude (src/limits.js), one row: replaced only if its
+      # version is still the one read (src/start.js), so starts at the same moment each count
+      - name: usage
+        attributes:
+          hour:
+            type: string
+          hourRuns:
+            type: integer
+          day:
+            type: string
+          dayRuns:
+            type: integer
+          version:
+            type: integer
   id: ari:cloud:ecosystem::app/27e5047a-9679-46af-8c99-575af9dc9a53
 permissions:
   scopes:

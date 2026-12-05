@@ -1,6 +1,10 @@
 // Fakes of Forge's API shared by the tests of src/index.js (index.test.js, index-actions.test.js,
 // index-paths.test.js). Not a test file itself.
 
+// Forge storage's own condition builders, imported before the tests mock '@forge/kvs', so the code under test builds
+// its conditions as it does on Forge
+export { Filter, FilterConditions } from '@forge/kvs';
+
 /** Forge's `route`: each value URL-encoded, and URLSearchParams kept as they are, as Forge keeps them in a query. */
 export const route = (strings, ...values) => strings.reduce((out, s, i) => out + s
   + (i < values.length ? (values[i] instanceof URLSearchParams ? String(values[i]) : encodeURIComponent(values[i])) : ''), '');
@@ -24,3 +28,38 @@ export const setIn = (store) => async (key, value, options) => {
   store.set(key, structuredClone(value));
   return options?.returnValue === 'PREVIOUS' && before !== undefined ? { key, value: before } : undefined;
 };
+
+/** Forge's custom entity store over a Map, each row kept as `<entity>/<key>`, failing as Forge does: a set with
+    keyPolicy FAIL_IF_EXISTS on a row that exists, and a transaction any of whose conditions does not hold on the rows
+    as stored, which then writes nothing. Each failure is noted in `failed`. */
+export function entityStore(store, failed = []) {
+  const at = (entityName, key) => `${entityName}/${key}`;
+  const fail = (why) => { failed.push(why); throw new Error(why); };
+  const holds = (row, { property, condition, values }) => {
+    if (condition !== 'EQUAL_TO') throw new Error(`this fake knows EQUAL_TO only, not ${condition}`);
+    return row !== undefined && row[property] === values[0];
+  };
+  const transact = () => {
+    const sets = [];
+    const builder = {
+      set(key, value, { entityName, conditions }) { sets.push({ key, value, entityName, conditions }); return builder; },
+      async execute() {
+        for (const { key, entityName, conditions } of sets) {
+          if (conditions && !conditions.filters().every((c) => holds(store.get(at(entityName, key)), c))) {
+            fail(`a condition on ${entityName}/${key} does not hold`);
+          }
+        }
+        for (const { key, value, entityName } of sets) store.set(at(entityName, key), structuredClone(value));
+      },
+    };
+    return builder;
+  };
+  const entity = (entityName) => ({
+    get: async (key) => structuredClone(store.get(at(entityName, key))),
+    async set(key, value, options) {
+      if (options?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(at(entityName, key))) fail(`${entityName}/${key} exists`);
+      store.set(at(entityName, key), structuredClone(value));
+    },
+  });
+  return { entity, transact };
+}

@@ -3,9 +3,11 @@
 // the dashboard showing only issues the viewer can see, the rollback request's fallback, the incident trigger.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mypermissions, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
+import { RUNS_PER_DAY, RUNS_PER_HOUR } from '../src/limits.js';
 
 const store = new Map();
+const conflicts = []; // the writes Forge's entity store refused: races a start lost
 const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
 const secrets = new Map();
 const pushed = [];
@@ -19,6 +21,7 @@ mock.module('@forge/kvs', {
     kvs: {
       get: async (k) => store.get(k),
       set: setIn(store),
+      ...entityStore(store, conflicts),
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
       deleteSecret: async (k) => { secrets.delete(k); },
@@ -36,6 +39,8 @@ mock.module('@forge/kvs', {
       },
     },
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
+    Filter,
+    FilterConditions,
   },
 });
 mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
@@ -64,7 +69,7 @@ const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, cont
 const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 beforeEach(() => {
-  store.clear(); secrets.clear(); lacking.clear(); pushed.length = 0;
+  store.clear(); secrets.clear(); lacking.clear(); pushed.length = 0; conflicts.length = 0;
   jira = async () => ok({});
   sherlogFetch = async () => { throw new Error('no network in tests'); };
   llm = async () => { throw new Error('no model in tests'); };
@@ -331,6 +336,62 @@ test("each site's share of investigations on Atlassian-hosted Claude is enforced
   assert.ok((await call('start', { kind: 'drill', service: 'payments', fault: 'latency' })).phase === 'queued'); // drills run in the lab
 });
 
+// --- the site's count, one row of Forge's custom entity store written on a condition -------------------------------
+
+const NOW = Date.parse('2026-12-05T10:30:00Z');
+const ROW = 'usage/site'; // the `usage` entity's one row, as the fake keeps it
+const usageAt = (hourRuns, dayRuns, version) => ({ hour: '2026-12-05T10', hourRuns, day: '2026-12-05', dayRuns, version });
+/** `n` starts at the same moment, each on its own work item, and what each answered. */
+const startsAtOnce = (n) => Promise.all(Array.from({ length: n }, (_, i) => call('start', { kind: 'sample' }, `DEV-${i + 1}`)));
+
+test('starts at the same moment each count: a write that lost the race fails, as on Forge, and counts again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const answers = await startsAtOnce(5);
+  assert.deepEqual(answers.map((a) => a.phase), Array(5).fill('queued'));
+  assert.deepEqual(store.get(ROW), usageAt(5, 5, 5));
+  // both races were run and lost: creating the row, and replacing it on the condition that its version is unchanged
+  assert.ok(conflicts.some((c) => /exists/.test(c)) && conflicts.some((c) => /condition/.test(c)), conflicts.join('; '));
+});
+
+test("at the limit's edge, starts at the same moment get exactly what is left of the hour and of the day", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  store.set(ROW, usageAt(RUNS_PER_HOUR - 2, 40, 9));
+  let answers = await startsAtOnce(6);
+  assert.equal(answers.filter((a) => a.phase === 'queued').length, 2);
+  assert.ok(answers.filter((a) => !a.phase).every((a) => /20 Sherlog investigations for this hour/.test(a.refused)));
+  assert.deepEqual(store.get(ROW), usageAt(RUNS_PER_HOUR, 42, 11));
+  assert.ok(conflicts.length > 0);
+  store.clear(); pushed.length = 0;
+  store.set(ROW, usageAt(0, RUNS_PER_DAY - 1, 3));
+  answers = await startsAtOnce(4);
+  assert.equal(answers.filter((a) => a.phase === 'queued').length, 1);
+  assert.ok(answers.filter((a) => !a.phase).every((a) => /100 Sherlog investigations for today/.test(a.refused)));
+  assert.deepEqual(store.get(ROW), usageAt(1, RUNS_PER_DAY, 4));
+  assert.equal(pushed.length, 1);
+});
+
+test('the count kept before the entity carries over until the first write to the row, which then decides alone', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  store.set('usage', { hour: '2026-12-05T10', hourRuns: 3, day: '2026-12-05', dayRuns: 41 }); // the plain record of before
+  assert.equal((await call('start', { kind: 'sample' }, 'DEV-1')).phase, 'queued');
+  assert.deepEqual(store.get(ROW), usageAt(4, 42, 1));
+  store.set('usage', { hour: '2026-12-05T10', hourRuns: RUNS_PER_HOUR, day: '2026-12-05', dayRuns: 99 }); // never read again
+  assert.equal((await call('start', { kind: 'sample' }, 'DEV-2')).phase, 'queued');
+  assert.deepEqual(store.get(ROW), usageAt(5, 43, 2));
+});
+
+test('a start whose count cannot be written tries a bounded number of times, then says why, counting and queueing nothing', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: NOW });
+  const { kvs } = await import('@forge/kvs');
+  const execute = t.mock.fn(async () => { throw new Error('Forge storage is unavailable.'); });
+  t.mock.method(kvs, 'transact', () => ({ set() { return this; }, execute }));
+  store.set(ROW, usageAt(1, 1, 1));
+  assert.deepEqual(await call('start', { kind: 'sample' }), { refused: 'Forge storage is unavailable.' });
+  assert.equal(execute.mock.callCount(), RUNS_PER_HOUR + 1); // one more than the races it could lose in an hour
+  assert.deepEqual(store.get(ROW), usageAt(1, 1, 1));
+  assert.equal(pushed.length, 0);
+});
+
 test("testing a team's store reads it straight from Atlassian, with its token, says what it found, and lists the labels on its series", async () => {
   jira = async (path) => (String(path).includes('mypermissions') ? ok({ permissions: { ADMINISTER: { havePermission: true } } }) : ok({}));
   const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
@@ -407,7 +468,7 @@ test('a demo never runs on a real incident, from the panel or Rovo, so its own r
   assert.match(await index.sampleAction({ issueKey: 'INC-1' }, { cloudId: 'c1' }), /Create a demo incident/);
   assert.equal(pushed.length, 0);
   assert.equal(store.get('run:INC-1').verdict.answer, 'cache');
-  assert.equal(store.get('usage'), undefined); // a refusal costs none of the site's share
+  assert.equal(store.get('usage/site'), undefined); // a refusal costs none of the site's share
   assert.equal((await call('realIncident', {}, 'INC-1')).real, true);
   assert.equal((await call('start', { kind: 'monitoring', end: Date.now() / 1000 }, 'INC-1')).phase, 'queued'); // its own investigation still runs
 });

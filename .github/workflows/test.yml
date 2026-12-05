@@ -55,3 +55,17 @@ jobs:
       - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Semgrep's own image, pinned to its digest
+    container:
+      image: semgrep/semgrep:1.188.0@sha256:6b9720fe4840fd9469f9189ce61a8cfa5ff6200c786e7ef5a822c3ec58f880c8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # no time limit per rule and file (`--timeout 0`): a rule that ran out of time would pass in silence
+      - name: static analysis of the code (JavaScript, React, Node.js and secrets rules), failing on any finding
+        run: >-
+          semgrep scan --error --metrics=off --timeout 0
+          --config p/javascript --config p/react --config p/nodejsscan --config p/secrets
+          --exclude eval/fixtures --exclude node_modules

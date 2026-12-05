@@ -41,6 +41,8 @@ export async function startDrillAction(payload, context) {
   let request = { kind: 'moriarty' };
   if (!payload?.moriarty) {
     const meta = await sherlog(cloudId).meta();
+    // which service and fault a drill breaks in Sherlog's own lab: nothing guessable hangs on it
+    // nosemgrep: ajinabraham.njsscan.crypto.crypto_node.node_insecure_random_generator
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     request = { kind: 'drill', service: pick(meta?.real?.services || []), fault: pick(Object.keys(meta?.faults || {})) };
   }
