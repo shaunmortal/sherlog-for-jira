@@ -14,7 +14,7 @@ export const BANDS = [
 // The same bands on the app's own monitoring path, which reads metrics only: 60 of those outages (20 per system),
 // each served from a Prometheus-shaped store with the call graph and without (eval/live.mjs, its records in
 // eval/records/re2-app-path.jsonl; a test keeps these equal to them).
-export const METRICS_ONLY = [{ right: 61, of: 62 }, { right: 24, of: 27 }, { right: 8, of: 18 }];
+export const METRICS_ONLY = [{ right: 267, of: 268 }, { right: 116, of: 124 }, { right: 54, of: 112 }];
 
 /** The band a stated confidence falls in. */
 export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.min);

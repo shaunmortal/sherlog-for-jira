@@ -156,7 +156,7 @@ test('a fix check that ran by itself says so first, naming the request whose res
 test('a verdict from monitoring quotes the calibration of runs that read metrics alone, as monitoring does', () => {
   const fromStore = { ...DONE, kind: 'monitoring' };
   const howSure = texts(toAdf(fromStore)).join('');
-  assert.match(howSure, /When Sherlog was this sure, it was right 61 times in 62 \(real outages, read from metrics alone\)\./);
+  assert.match(howSure, /When Sherlog was this sure, it was right 267 times in 268 \(real outages, read from metrics alone\)\./);
   assert.doesNotMatch(howSure, /252 real outages/);
   assert.doesNotMatch(texts(toAdf({ ...DONE, kind: 'upload' })).join(''), /metrics alone/);
 });

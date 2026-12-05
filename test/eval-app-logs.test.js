@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readDoc } from '../src/engine/incident.js';
 import { runTool } from '../src/engine/tools.js';
-import { appDocument, frozenSample, logsChange } from '../eval/app-path.mjs';
+import { appDocument, failedRun, frozenSample, logsChange, setAsideFailed } from '../eval/app-path.mjs';
 import { re2Docs } from '../eval/re2-docs.mjs';
 import { load } from '../eval/score.mjs';
 
@@ -54,4 +54,19 @@ test('reading the logs moves nothing decided without AI on the 60 outages, and i
   assert.deepEqual(rows.filter((r) => r.moved), []);
   assert.deepEqual([rows.filter((r) => r.causeWrote).length, rows.filter((r) => r.causeShown).length], [8, 7]);
   assert.equal(rows.reduce((n, r) => n + r.lines, 0), 7480);
+});
+
+test('a run that failed with no answer is set aside to run again, never scored as a verdict', () => {
+  const answered = { case_id: 'a', top: 'x', answer: 'x', escalation: null };
+  const handed = { case_id: 'b', top: 'y', answer: null, escalation: 'confidence 60% is below 80%' };
+  const lost = { case_id: 'c', top: null, answer: null, escalation: 'investigation failed: The investigation hit an unexpected error.' };
+  const crashed = { case_id: 'd', error: 'no such file' };
+  assert.deepEqual([answered, handed, lost, crashed].map(failedRun), [false, false, true, true]);
+  assert.deepEqual(setAsideFailed([answered, lost, handed, crashed]), { kept: [answered, handed], failed: [lost, crashed] });
+});
+
+test('the committed records of the app path hold answers and hand-overs only: failed runs are kept apart and ran again', () => {
+  for (const name of ['re2-app-path.jsonl', 're2-app-path-logs.jsonl']) {
+    assert.deepEqual(load(name).filter(failedRun).map((r) => r.case_id), [], name);
+  }
 });

@@ -1,7 +1,9 @@
 // The live eval of this app's own monitoring path: RCAEval RE2 test cases served by a fake Prometheus store, read by
 // the app's fetchDocument (four metrics, no logs), investigated by the app's engine on Claude through the Anthropic
 // API (eval/anthropic-chat.mjs), with the case's call graph and without. One line per case and condition in
-// eval/records/re2-app-path.jsonl; finished ones are skipped on a re-run. Stops starting cases near the budget.
+// eval/records/re2-app-path.jsonl; finished ones are skipped on a re-run. Stops starting cases near the budget. A run
+// that failed with no answer (failedRun) is not a verdict: the next run moves it to the matching -failed.jsonl, kept as
+// a record, and runs that case again.
 // With --logs, one condition instead: the call graph and the case's own log lines, served by a fake Loki and read as
 // a run reads them (eval/app-path.mjs lokiOf, src/run.js withLogs), one line per case in
 // eval/records/re2-app-path-logs.jsonl. --plan calls nothing: it counts the runs and estimates their cost
@@ -9,12 +11,12 @@
 //
 //   node --env-file=PATH/.env eval/live.mjs RE2_DOCS_DIR --budget-usd 8 [--per-system 30] [--workers 4] [--logs]
 //   node eval/live.mjs RE2_DOCS_DIR --plan [--per-system 30] [--logs]
-import { existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { zscoreRanking } from '../src/engine/incident.js';
 import { graphRanking } from '../src/engine/checks.js';
 import { runBudgeted } from './anthropic-chat.mjs';
-import { appIncident, frozenSample, investigateApp, logsChange } from './app-path.mjs';
+import { appIncident, failedRun, frozenSample, investigateApp, logsChange, setAsideFailed } from './app-path.mjs';
 import { estimateOf } from './controls.mjs';
 import { re2Docs } from './re2-docs.mjs';
 import { load } from './score.mjs';
@@ -27,12 +29,20 @@ const BUDGET = Number(values['budget-usd']);
 if (!DOCS || !(values.plan || BUDGET > 0)) throw new Error('usage: live.mjs RE2_DOCS_DIR --budget-usd N [--logs], or --plan');
 const LOGS = !!values.logs;
 const OUT = new URL(LOGS ? './records/re2-app-path-logs.jsonl' : './records/re2-app-path.jsonl', import.meta.url);
+const FAILED = new URL(LOGS ? './records/re2-app-path-logs-failed.jsonl' : './records/re2-app-path-failed.jsonl', import.meta.url);
 const CONDITIONS = LOGS ? [{ graph: true, logs: true }] : [{ graph: true }, { graph: false }];
 const keyOf = (r) => `${r.case_id ?? r.id}|${r.graph}`;
 
 const truth = load('re2-truth.jsonl');
 const sample = frozenSample(truth.map((r) => r.case_id), Number(values['per-system']));
-const done = new Set(existsSync(OUT) ? readFileSync(OUT, 'utf8').trim().split('\n').filter(Boolean).map((l) => keyOf(JSON.parse(l))) : []);
+const lines = (rows) => rows.map((r) => `${JSON.stringify(r)}\n`).join('');
+const { kept, failed } = setAsideFailed(existsSync(OUT) ? readFileSync(OUT, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+if (failed.length && !values.plan) {
+  appendFileSync(FAILED, lines(failed));
+  writeFileSync(OUT, lines(kept));
+  console.log(`${failed.length} failed runs set aside in ${FAILED.pathname.split('/').pop()}, to run again.`);
+}
+const done = new Set(kept.map(keyOf));
 const todo = sample.flatMap((id) => CONDITIONS.map((c) => ({ id, ...c }))).filter((t) => !done.has(keyOf(t)));
 const docOf = (id) => JSON.parse(readFileSync(`${DOCS}/${id}.json`, 'utf8'));
 
@@ -60,6 +70,7 @@ if (values.plan) {
       row.rule_top = graphRanking(inc)[0] ?? null;
       if (LOGS) row.log_lines = inc.logs.length;
       Object.assign(row, await investigateApp(inc, chat));
+      if (failedRun(row)) row.error = row.escalation;
     } catch (err) {
       row.error = err.message;
     }

@@ -65,6 +65,7 @@ function appPath(rows, truth) {
     ruleWhenAnswered: ac1(answered, truth, rule).right,
     wrongAlone: answered.filter((r) => !truth.get(r.case_id).has(r.answer)).length,
     ruleWrong: rows.length - ac1(rows, truth, rule).right,
+    vsRule: paired(rows, rows.map((r) => ({ case_id: r.case_id, top: rule(r) })), truth),
   };
 }
 
@@ -120,7 +121,8 @@ export function nothingFigures(truth = truthOf(folded(load('re2-truth.jsonl'))))
     const of = (list) => [list.filter((r) => gone.has(r.case_id)).length, list.length];
     return { fired: of(fired), answered: of(answered), veryLikely: of(veryLikely), handedOver: of(fired.filter((r) => !r.answer)) };
   };
-  const app = folded(load('re2-app-path.jsonl'));
+  const designed = new Set(records.real.filter((r) => r.design).map((r) => r.case_id));
+  const app = folded(load('re2-app-path.jsonl')).filter((r) => designed.has(r.case_id)); // the design 60, as measured then
   const rightAlone = app.filter((r) => r.graph && r.answer && right(r));
   const logs = folded(load('re2-sherlog.jsonl'));
   const firstLook = new Map(load('controls-root-hidden.jsonl').map((r) => [r.case_id, fold(r.visible.rule_top)]));
@@ -255,9 +257,11 @@ export function capFigures(truth = truthOf(folded(load('re2-truth.jsonl')))) {
     return [of.filter((r) => fires(variant, set, r, graph)).length, of.length];
   };
   const ai = load('controls-ai.jsonl').filter((r) => !r.error && r.alarm !== null);
-  const app = load('re2-app-path.jsonl');
-  const ways = { graph: app.filter((r) => r.graph), noGraph: app.filter((r) => !r.graph), logs: load('re2-app-path-logs.jsonl') };
-  const design = new Set(app.map((r) => r.case_id));
+  // the design 60 the protocol named (the app path's first 20 a system); its held-out set is the engine of record's
+  const design = new Set(load('nothing-stands-out-real.jsonl').filter((r) => r.design).map((r) => r.case_id));
+  const app = load('re2-app-path.jsonl').filter((r) => design.has(r.case_id));
+  const ways = { graph: app.filter((r) => r.graph), noGraph: app.filter((r) => !r.graph),
+    logs: load('re2-app-path-logs.jsonl').filter((r) => design.has(r.case_id)) };
   const held = load('re2-sherlog.jsonl').filter((r) => !design.has(r.case_id)).map((r) => ({ ...r, confidence: r.causes[0]?.confidence }));
   const variants = Object.fromEntries(Object.keys(CAP_VARIANTS).map((v) => {
     const byWay = Object.fromEntries(Object.entries(ways).map(([way, runs]) => [way, tally(v, 'real', runs.filter(right), way !== 'noGraph')]));
@@ -302,6 +306,8 @@ export function figures() {
         [k, appPath(folded(load('re2-app-path.jsonl')).filter((r) => r.graph === g), re2)])),
       appPathBands: appPathBands(folded(load('re2-app-path.jsonl')), re2),
       appPathLogs: appPathLogs(re2),
+      // runs that failed with no answer, set aside by eval/live.mjs and run again (never scored)
+      appPathFailed: { metrics: load('re2-app-path-failed.jsonl').length, logs: load('re2-app-path-logs-failed.jsonl').length },
       controls: controls(re2),
       controlsAi: aiControls(),
       nothingStandsOut: nothingFigures(re2),

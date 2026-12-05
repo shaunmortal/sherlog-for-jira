@@ -196,7 +196,7 @@ test('above the fold: the line with how sure and its one button, what the step d
     'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.',
     '✓ Evidence checked by code', '✓ Explains all 3 abnormal services', '✓ Re-checked by Claude Opus',
   ]);
-  const calibration = 'Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone).';
+  const calibration = 'Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone).';
   const provenance = 'Sherlog investigation from your monitoring. Investigated by itself when the incident was created, from your monitoring.';
   const closed = () => !panel.text().includes(calibration) && !panel.text().includes(provenance);
   const [disclosure] = panel.rowOf(HOW_SURE);

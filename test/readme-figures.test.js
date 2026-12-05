@@ -57,9 +57,12 @@ test('the calibration the verdicts quote is what the records give', () => {
 
 test('the README figures for the app\'s own monitoring path are what its records give', () => {
   const { graph, noGraph } = f.re2.appPath;
-  assert.equal(graph.sherlog.n, 60);
-  assert.equal(noGraph.sherlog.n, 60);
-  says(`with the call graph Sherlog named the cause first in ${graph.sherlog.pct}% (the no-AI rule ${graph.noAiRule.pct}%), and without it ${noGraph.sherlog.pct}% (the rule ${noGraph.noAiRule.pct}%)`);
+  assert.equal(graph.sherlog.n, 252);
+  assert.equal(noGraph.sherlog.n, 252);
+  const p = (x) => (x < 0.001 ? x.toFixed(4) : x.toFixed(3)).replace(/0+$/, '');
+  says(`With the call graph Sherlog named the cause first in ${graph.sherlog.pct}% (the no-AI rule ${graph.noAiRule.pct}%), and without it ${noGraph.sherlog.pct}% (the rule ${noGraph.noAiRule.pct}%).`);
+  says(`Case by case against the rule, ${graph.vsRule.onlyA} to ${graph.vsRule.onlyB} with the call graph (p = ${p(graph.vsRule.p)}, so not shown beyond chance) and ${noGraph.vsRule.onlyA} to ${noGraph.vsRule.onlyB} without (p = ${p(noGraph.vsRule.p)})`);
+  assert.ok(graph.vsRule.p > 0.05 && noGraph.vsRule.p < 0.05, 'the README says which is beyond chance');
   says(`Sherlog named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n} with the call graph, and ${noGraph.wrongAlone} without; the rule, which always names one, was wrong ${graph.ruleWrong} and ${noGraph.ruleWrong} times.`);
   says(`With the call graph it answered ${graph.answered} on its own and ${graph.rightWhenAnswered} were right (the rule was right on ${graph.ruleWhenAnswered} of those ${graph.answered}); without, it answered ${noGraph.answered} and ${noGraph.rightWhenAnswered} were right (the rule ${noGraph.ruleWhenAnswered})`);
   const { high, mid } = f.re2.appPathBands;
@@ -69,18 +72,24 @@ test('the README figures for the app\'s own monitoring path are what its records
 test("the README figures for the app's path with Loki's logs are what its records give", () => {
   const l = f.re2.appPathLogs;
   const { graph } = f.re2.appPath;
-  assert.equal(l.sherlog.n, 60);
+  assert.equal(l.sherlog.n, 252);
   assert.deepEqual(load('re2-app-path-logs.jsonl').map((r) => r.case_id).sort(),
-    load('re2-app-path.jsonl').filter((r) => r.graph === true).map((r) => r.case_id).sort(), 'the same 60 outages');
-  const p = (x) => x.toFixed(3).replace(/0+$/, '');
-  says(`Sherlog named the cause first in ${l.sherlog.pct}% (${l.sherlog.right} of ${l.sherlog.n}), against ${graph.sherlog.pct}% from metrics alone and the no-AI rule's ${l.noAiRule.pct}%.`);
-  says(`logs made it right ${l.vsMetrics.onlyA} times where metrics alone were wrong, and the reverse ${l.vsMetrics.onlyB} times (exact McNemar, p = ${p(l.vsMetrics.p)})`);
-  says(`against the rule, ${l.vsRule.onlyA} and ${l.vsRule.onlyB} (p = ${p(l.vsRule.p)}, so not shown beyond chance on 60)`);
-  says(`It answered ${l.answered} on its own and ${l.rightWhenAnswered} were right (the rule was right on ${l.ruleWhenAnswered} of those ${l.answered}): a wrong service on its own ${l.wrongAlone} times in 60, the rule ${l.ruleWrong}.`);
+    load('re2-app-path.jsonl').filter((r) => r.graph === true).map((r) => r.case_id).sort(), 'the same 252 outages');
+  const p = (x) => x.toFixed(4).replace(/0+$/, '');
+  says(`Sherlog named the cause first in ${l.sherlog.pct}% (${l.sherlog.right} of ${l.sherlog.n}), against the no-AI rule's ${l.noAiRule.pct}%: right where the rule was wrong ${l.vsRule.onlyA} times, and the reverse ${l.vsRule.onlyB} (exact McNemar, p = ${p(l.vsRule.p)}).`);
+  says(`Against the same runs from metrics alone, logs made it right ${l.vsMetrics.onlyA} more times and wrong none (p = ${p(l.vsMetrics.p)}, so not shown beyond chance).`);
+  assert.equal(l.vsMetrics.onlyB, 0);
+  assert.ok(l.vsMetrics.p > 0.05 && l.vsRule.p < 0.05);
+  says(`It answered ${l.answered} on its own and ${l.rightWhenAnswered} were right (the rule was right on ${l.ruleWhenAnswered} of those ${l.answered}): a wrong service on its own ${l.wrongAlone} times in 252, the rule ${l.ruleWrong}.`);
   const { high, mid, low } = l.bands;
   says(`right ${high[0]} times in ${high[1]} at "very likely", ${mid[0]} in ${mid[1]} at "likely" and ${low[0]} in ${low[1]} below`);
-  says(`Logs came back for ${l.withLines} of the 60, and the 60 cost a mean $${l.cost.mean.toFixed(3)} each.`);
-  says(`from metrics alone with the call graph, as this app reads your monitoring without Loki, ${l.sherlog.pct}% with Loki's logs`);
+  says(`Logs came back for ${l.withLines} of the 252, and the runs cost a mean $${l.cost.mean.toFixed(3)} each.`);
+  says(`as this app reads your monitoring, ${graph.sherlog.pct}% from metrics alone with the call graph and ${l.sherlog.pct}% with Loki's logs, against ${l.noAiRule.pct}% for a no-AI rule.`);
+});
+
+test('the README says how many runs failed with no answer, and that they were run again rather than scored', () => {
+  const { metrics, logs } = f.re2.appPathFailed;
+  says(`${metrics} runs from metrics alone and ${logs} with logs failed with no answer`);
 });
 
 test('the README says where the hand-overs came from, as the records do', () => {
@@ -101,8 +110,8 @@ test('the cost per investigation the README quotes is what the records metered',
 test("the README's at-a-glance table quotes only figures the records give", () => {
   const { graph } = f.re2.appPath;
   says(`an investigation's model calls cost a mean $${f.re2.cost.mean.toFixed(3)}.`);
-  says(`the true cause first in ${f.re2.sherlog.pct}% of ${f.re2.sherlog.n} with logs, and in ${graph.sherlog.pct}% of ${graph.sherlog.n} from metrics alone with the call graph`);
-  says(`it named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n}, a no-AI rule ${graph.ruleWrong}.`);
+  says(`On ${f.re2.sherlog.n} held-out benchmark outages (faults injected into running microservice systems), the true cause first in ${f.re2.sherlog.pct}% with logs`);
+  says(`From metrics alone it named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n}, the rule ${graph.ruleWrong}.`);
 });
 
 test('the README figures for the controls with nothing to find are what their records give', () => {

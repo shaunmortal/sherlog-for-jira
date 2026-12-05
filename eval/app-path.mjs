@@ -104,6 +104,15 @@ export function withoutServices(doc, hidden) {
 
 const hash = (id) => createHash('sha256').update(id).digest('hex');
 
+/** A run that gave no answer because it failed (a lost connection or an error with no status: the agent's own
+    "investigation failed" hand-over, or an error before it): not a verdict, so never scored as one. */
+export const failedRun = (r) => !!r.error || String(r.escalation ?? '').startsWith('investigation failed');
+
+/** The records split into the runs that answered or handed over, and those that failed, to set aside and run again. */
+export function setAsideFailed(rows) {
+  return { kept: rows.filter((r) => !failedRun(r)), failed: rows.filter(failedRun) };
+}
+
 /** The frozen sample: per system, the `perSystem` case ids that hash lowest, the systems taken in turn, so a run a
     budget stops early is still balanced across them. */
 export function frozenSample(ids, perSystem) {

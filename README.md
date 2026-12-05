@@ -9,7 +9,7 @@ explains why not the others, and checks your fix after the rollback.**
 |---|---|
 | **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
 | **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
-| **What is measured** | On held-out real outages, the true cause first in 92.5% of 252 with logs, and in 80% of 60 from metrics alone with the call graph, as this app reads your monitoring without Loki, 90% with Loki's logs; from metrics alone it named a wrong service on its own 2 times in 60, a no-AI rule 11. CI recomputes every figure from the committed records. |
+| **What is measured** | On 252 held-out benchmark outages (faults injected into running microservice systems), the true cause first in 92.5% with logs; as this app reads your monitoring, 88.1% from metrics alone with the call graph and 89.7% with Loki's logs, against 84.5% for a no-AI rule. From metrics alone it named a wrong service on its own 6 times in 252, the rule 39. CI recomputes every figure from the committed records. |
 
 An outage starts and an Incident is opened in Jira. Before anyone opens it, Sherlog reads the team's monitoring, and
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
@@ -36,7 +36,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 | 1. Install from the link above on any Jira site. Add Confluence if you want the review in step 6. | **Sherlog** in Jira's **Apps** menu. |
 | 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as you (labelled `sherlog-demo`) and investigates it from its demo shop's monitoring: no admin setup, and nothing of yours is touched. | **Created INC-n**: "Sherlog is investigating it from its demo store; the verdict is there in about a minute", with a link, **Open INC-n**. |
 | 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause too. |
-| 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
+| 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
 | 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
 | 6. Pick a **Confluence space** and click **Write the review**. | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
 | 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
@@ -139,31 +139,38 @@ run.
 - **When it answers on its own, it is usually right.** On the 252 outages it answered 214, and 208 were right. It
   handed the other 38 to a person.
 - **From your monitoring, on metrics alone.** The runs above read logs too (the RE2 runs made 639 log calls),
-  so the app's own path was measured on its own: 60 of the RE2 outages (20 per system), each served from a
-  Prometheus-shaped store and read by this app's JavaScript engine on Claude, with the call graph and without
+  so the app's own path was measured on its own: all 252 RE2 outages, each served from a Prometheus-shaped store and
+  read by this app's JavaScript engine on Claude, with the call graph and without
   ([`eval/live.mjs`](eval/live.mjs), records in [`eval/records/re2-app-path.jsonl`](eval/records/re2-app-path.jsonl)).
-  On metrics alone the AI names the cause first no more often than the no-AI rule: with the call graph Sherlog named
-  the cause first in 80% (the no-AI rule 81.7%), and without it 75% (the rule 78.3%). What it changes is how often a
-  team is sent the wrong way. **Sherlog named a wrong service on its own 2 times in 60 with the call graph, and 2
-  without; the rule, which always names one, was wrong 11 and 13 times.** The rest it was unsure of went to a person,
-  with its first suspect. With the call graph it answered 48 on its own and 46 were right (the rule was right on 43 of
-  those 48); without, it answered 41 and 39 were right (the rule 38). Its suspects were right 61 times in 62 at "very
-  likely" and 24 in 27 at "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs
-  with logs.
-- **From your monitoring with Loki's logs: the AI pulls ahead.** Settings can add Grafana Loki beside the store
+  **With the call graph Sherlog named the cause first in 88.1% (the no-AI rule 84.5%), and without it 85.3% (the rule
+  76.6%).** Case by case against the rule, 14 to 5 with the call graph (p = 0.064, so not shown beyond chance) and 29
+  to 7 without (p = 0.0003). What it changes most is how often a team is sent the wrong way. **Sherlog named a wrong
+  service on its own 6 times in 252 with the call graph, and 3 without; the rule, which always names one, was wrong
+  39 and 59 times.** The rest it was unsure of went to a person, with its first suspect. With the call graph it
+  answered 212 on its own and 206 were right (the rule was right on 199 of those 212); without, it answered 180 and
+  177 were right (the rule 169). Its suspects were right 267 times in 268 at "very likely" and 116 in 124 at
+  "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs with logs.
+- **From your monitoring with Loki's logs.** Settings can add Grafana Loki beside the store
   ([below](#connect-your-monitoring)), so a run from your monitoring reads the services' warning and error lines too.
-  Measured on the same 60 outages with the call graph, each case's own log lines served by a fake Loki and read as
-  the app reads them ([`eval/live.mjs`](eval/live.mjs) `--logs`, records in
+  Measured on the same 252 with the call graph, each case's own log lines served by a fake Loki and read as the app
+  reads them ([`eval/live.mjs`](eval/live.mjs) `--logs`, records in
   [`eval/records/re2-app-path-logs.jsonl`](eval/records/re2-app-path-logs.jsonl)): **Sherlog named the cause first in
-  90% (54 of 60), against 80% from metrics alone and the no-AI rule's 81.7%.** Case by case, logs made it right 6
-  times where metrics alone were wrong, and the reverse 0 times (exact McNemar, p = 0.031); against the rule, 5 and 0
-  (p = 0.063, so not shown beyond chance on 60). It answered 53 on its own and 50 were right (the rule was right on 48
-  of those 53): a wrong service on its own 3 times in 60, the rule 11. Its suspects were right 37 times in 38 at "very
-  likely", 13 in 15 at "likely" and 4 in 7 below; a verdict that read logs still quotes the metrics-only numbers
-  above, the more cautious of the two. Logs came back for 25 of the 60, and the 60 cost a mean $0.027 each. Nothing
-  decided without AI moves: the no-AI rankings, the first look and "nothing stands out" read metrics only. Checked
-  with no model too ([`test/eval-app-logs.test.js`](test/eval-app-logs.test.js)): the app reads the engine's own log
-  lines up to the moment Claude's tools read to, so its logs tool answers as on the engine's documents.
+  89.7% (226 of 252), against the no-AI rule's 84.5%: right where the rule was wrong 16 times, and the reverse 3
+  (exact McNemar, p = 0.0044).** Against the same runs from metrics alone, logs made it right 4 more times and wrong
+  none (p = 0.125, so not shown beyond chance). It answered 213 on its own and 207 were right (the rule was right on
+  200 of those 213): a wrong service on its own 6 times in 252, the rule 39. Its suspects were right 156 times in 157
+  at "very likely", 51 in 56 at "likely" and 19 in 39 below; a verdict that read logs quotes the metrics-only numbers
+  above. Logs came back for 103 of the 252, and the runs cost a mean $0.038 each. Nothing decided without AI moves:
+  the no-AI rankings, the first look and "nothing stands out" read metrics only. Checked with no model too
+  ([`test/eval-app-logs.test.js`](test/eval-app-logs.test.js)): the app reads the engine's own log lines up to the
+  moment Claude's tools read to, so its logs tool answers as on the engine's documents.
+- **A failed run is not an answer.** 13 runs from metrics alone and 45 with logs failed with no answer: the call to
+  the strong model was lost with no status, and the run said "investigation failed". An earlier version of this README
+  counted such runs as misses, and so reported logs ahead of metrics alone on a 60-outage sample, 6 to 0; on the
+  outages both had answered, they were level. A failed run is now set aside in
+  [`re2-app-path-failed.jsonl`](eval/records/re2-app-path-failed.jsonl) and
+  [`re2-app-path-logs-failed.jsonl`](eval/records/re2-app-path-logs-failed.jsonl) and run again, and a test checks
+  that none is left in the records scored above.
 - **The design matters, not just the model.** The same model, given a code sandbox and the same telemetry, scored
   85.7% on the 252 outages. Case by case, Sherlog was right where that agent was wrong 22 times, and the reverse 5
   times (p = 0.0015).
@@ -221,7 +228,7 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
     the 60 quiet windows and 60 hidden-cause outages Claude ran above and those 60 outages as the app's path ran them
     (the design data); then the rule was frozen and run once on the rest. No input from the verdict: on the design
     data, answering only at "very likely" would still have named 13 of the 28 services Claude named on quiet windows
-    and 13 of the 27 with the cause out of sight, and lost 8 of the 46 right answers given alone.
+    and 13 of the 27 with the cause out of sight, and lost 9 of the 50 right answers given alone.
 
     | Where the alarm fired, it said nothing stands out on | Design | Held out |
     |---|---:|---:|
@@ -231,8 +238,8 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
 
   - **What it would change in Claude's answers.** On the design quiet windows it stops 23 of the 28 services Claude
     named on its own (12 of the 13 said "very likely"); with the cause out of sight, 9 of 27 (4 of 13). On the app
-    path's 60 real outages it stops none of the 46 right answers given alone, only 2 hand-overs; without the call
-    graph, 1 of the 2 wrong answers and none of the 39 right ones. Held out, the engine of record's runs with logs
+    path's 60 real outages it stops none of the 50 right answers given alone, only 2 hand-overs; without the call
+    graph, 1 of the 2 wrong answers and none of the 43 right ones. Held out, the engine of record's runs with logs
     would lose 5 of their 157 right answers alone (5 of 208 on all 252), and on the 13 outages it stops the no-AI
     first look still shows the cause first in 5. Claude on this app's path on held-out cases is not measured yet:
     [`eval/nothing-stands-out-ai.mjs`](eval/nothing-stands-out-ai.mjs) would run it, and plans about $9.78 at what the
@@ -256,26 +263,27 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
 
   | If no service's latency or error rate is abnormal… | Quiet windows | Cause out of sight | Real outages, design | Real outages, held out |
   |---|---:|---:|---:|---:|
-  | in the last minute read: "likely" at most | 12 of 13 | 3 of 13 | 4 of 98 | **10 of 123 (8.1%)** |
-  | in the window Claude read: "likely" at most | 12 of 13 | 2 of 13 | 16 of 98 | 18 of 123 |
-  | at an entry point, in that window: "likely" at most | 13 of 13 | 10 of 13 | 60 of 98 | 106 of 123 |
-  | in the service named, in that window: "likely" at most | 10 of 13 | 1 of 13 | 19 of 98 | 33 of 123 |
-  | in the last minute read: hand over | 22 of 28 | 5 of 27 | 6 of 135 | 12 of 157 |
-  | in the window Claude read: hand over | 23 of 28 | 3 of 27 | 18 of 135 | 19 of 157 |
+  | in the last minute read: "likely" at most | 12 of 13 | 3 of 13 | 4 of 105 | **10 of 123 (8.1%)** |
+  | in the window Claude read: "likely" at most | 12 of 13 | 2 of 13 | 16 of 105 | 18 of 123 |
+  | at an entry point, in that window: "likely" at most | 13 of 13 | 10 of 13 | 62 of 105 | 106 of 123 |
+  | in the service named, in that window: "likely" at most | 10 of 13 | 1 of 13 | 19 of 105 | 33 of 123 |
+  | in the last minute read: hand over | 22 of 28 | 5 of 27 | 6 of 143 | 12 of 157 |
+  | in the window Claude read: hand over | 23 of 28 | 3 of 27 | 18 of 143 | 19 of 157 |
 
   - **What it counts.** "Likely" at most: of the services Claude named on its own at "very likely" (each wrong, on a
     quiet window or with the cause out of sight), and of its right answers given alone at "very likely" on real
     outages, how many it would have said "likely". Hand over: the same, of every service named and every right answer
     given alone. Design: the 60 cases Claude ran on this app's path, the real outages counted over metrics with the
     call graph, without it, and with Loki's logs. Held out: the other 192 outages, with the engine of record's
-    verdicts, as Claude has not run this app's path on them.
+    verdicts, as the protocol fixed when Claude had not run this app's path on them. The design column counts the
+    13 runs that had failed with no answer as they ran again ([above](#how-accurate-is-it)).
   - **The bar.** "Likely" at most had to change at least 7 of the 13 on quiet windows and at most 5% of the right
     answers in each real-outage column; a hand-over, at least 14 of the 28 and at most 2%.
   - **The closest, and why it failed.** The last minute read is the reading "nothing stands out" uses. It shows no
     latency or error rate abnormal on most quiet windows (37 of the 46 where the alarm fired, 122 of the 148 held
     out), and on 15 of the 252 outages, 14 of them disk or socket faults, where Claude was mostly right and sure. That
     cost failed it, on the held-out outages alone. Applied, it would have kept the bands a verdict quotes in order
-    (from metrics alone, "very likely" right 59 times in 60, "likely" 26 in 29).
+    (from metrics alone, "very likely" right 66 times in 67, "likely" 27 in 30).
   - So a verdict on a quiet window can still say "very likely". What stands against that is still "nothing stands
     out", off unless an admin turns it on, and that an incident is opened by a person or an alert, not by Sherlog's
     alarm.
@@ -760,7 +768,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,260 tests with no login, in about half a minute: 4,258 pass, and 2 are marked todo because they record
+`npm test` runs 4,263 tests with no login, in about half a minute: 4,261 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -768,7 +776,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 953 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
+| Unit and integration | 956 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
 | Rendered UI | 87 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
@@ -778,7 +786,7 @@ How we know the tests would catch a mistake:
   Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
   410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
   reads the same.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.0% of branches, 99.6% of functions. The pages are
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.1% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -830,7 +838,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,260 tests, no login
+npm test                                            # 4,263 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
