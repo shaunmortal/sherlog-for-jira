@@ -557,7 +557,7 @@ reaches. Here is what they are, so the number means something:
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
   at a time, and checks that some test fails: 622 of 627 changes caught (99.2%) in the gate, the verifier and verdict,
-  the checks, the start from alerts, the limits and the calibration. The 4 left change nothing a run can see.
+  the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
 - **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.6% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
