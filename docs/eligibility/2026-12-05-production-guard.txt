@@ -1,0 +1,9 @@
+$ cd editions/forge-only && forge deploy -e production --non-interactive --approve MAJOR_VERSION_RULE && forge eligibility -e production
+Deployed Sherlog for Jira, Forge-only to the production environment with 1 approval acknowledged.
+
+ℹ The version of your app [2.4.0] that was just deployed to [production] is eligible for the Runs on Atlassian program.
+✔ Checking eligibility...
+
+ℹ The version of your app [2.4.0] that's deployed to [production] is eligible for the Runs on Atlassian program.
+
+2.4.0 has both static web triggers (the alert intake and the deploy guard) and the hourly sweep.

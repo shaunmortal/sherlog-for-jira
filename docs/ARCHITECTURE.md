@@ -272,8 +272,8 @@ Jira calls anything.
   Atlassian program." ([`docs/eligibility/2026-12-05-production.txt`](eligibility/2026-12-05-production.txt)).
   Those versions had no web trigger or scheduled trigger. Production 2.2.0, with the alert intake and the sweep, is
   eligible too ([`docs/eligibility/2026-12-05-production-intake.txt`](eligibility/2026-12-05-production-intake.txt)).
-  The deploy guard, a second static web trigger, came after that record: `forge eligibility` has not yet been run on
-  a version with it.
+  Production 2.4.0, with the deploy guard as a second static web trigger, is eligible as well
+  ([`docs/eligibility/2026-12-05-production-guard.txt`](eligibility/2026-12-05-production-guard.txt)).
 - **What is checked without registering.** [`test/edition.test.js`](../test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
