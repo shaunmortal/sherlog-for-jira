@@ -68,6 +68,14 @@ export function routeLine(run) {
   return `Checked twice: ${modelName(h.from)}'s first answer did not stand${why}, so ${modelName(h.to)} investigated afresh.`;
 }
 
+/** Whether the verdict is outside what "how sure" was measured on, and says so (src/calibration.js OUTSIDE_RECORD)
+    in place of quoting it: its run's last minute read showed no service's latency or error rate abnormal
+    (src/run.js runLocal), and it names a suspect whose record it would quote. */
+export const outsideRecord = (run) => !!run.quietLastMinute && !!run.verdict?.causes?.length;
+
+/** That, in the side glance's one short line; the panel says why. */
+export const OUTSIDE_GLANCE = "Outside Sherlog's measured record: check before acting.";
+
 /** While Claude investigates, from the trail saved so far: "3 read-only calls so far · Claude Opus is re-checking". */
 export function progressLine(run) {
   const calls = run.phase === 'investigating' ? run.trail?.length : 0;

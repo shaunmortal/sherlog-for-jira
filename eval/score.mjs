@@ -280,6 +280,35 @@ export function capFigures(truth = truthOf(folded(load('re2-truth.jsonl')))) {
       all: bands(engine, truth) } };
 }
 
+/** Where a verdict says it is outside its measured record (src/calibration.js OUTSIDE_RECORD), measured with no model
+    call: a run whose last minute read shows no service's latency or error rate abnormal, the guard's signal L
+    (requests_hurt 0 in nothing-stands-out-*.jsonl, which the app computes as src/nothing-stands-out.js
+    quietLastMinute). On the 252 outages, each way the app's path read them (metrics with the call graph, without, with
+    Loki's logs): on how many runs it shows, and of those how many answered right alone, wrong alone, or handed over.
+    On the quiet windows and hidden causes Claude ran (controls-ai.jsonl, alarm fired), [shown, of] of the windows, of
+    the services named alone (each wrong) and of those said "very likely". */
+export function outsideFigures(truth = truthOf(folded(load('re2-truth.jsonl')))) {
+  const shownOn = (set) => new Set(load(`nothing-stands-out-${set}.jsonl`).filter((r) => r.requests_hurt === 0).map((r) => r.case_id));
+  const real = shownOn('real');
+  const right = (r) => truth.get(r.case_id).has(fold(r.answer));
+  const way = (runs) => {
+    const shown = runs.filter((r) => real.has(r.case_id));
+    return { n: runs.length, shown: shown.length, rightAlone: shown.filter((r) => r.answer && right(r)).length,
+      wrongAlone: shown.filter((r) => r.answer && !right(r)).length, handedOver: shown.filter((r) => !r.answer).length };
+  };
+  const ai = load('controls-ai.jsonl').filter((r) => !r.error && r.alarm !== null);
+  const control = (name, set) => {
+    const shown = shownOn(set);
+    const of = (runs) => [runs.filter((r) => shown.has(r.case_id)).length, runs.length];
+    const fired = ai.filter((r) => r.control === name);
+    const named = fired.filter((r) => r.answer);
+    return { fired: of(fired), named: of(named), veryLikely: of(named.filter((r) => r.confidence >= VERY_LIKELY)) };
+  };
+  const app = load('re2-app-path.jsonl');
+  return { real: { graph: way(app.filter((r) => r.graph)), noGraph: way(app.filter((r) => !r.graph)), logs: way(load('re2-app-path-logs.jsonl')) },
+    quiet: control('no-fault', 'quiet'), hidden: control('root-hidden', 'hidden') };
+}
+
 export function figures() {
   const re2 = truthOf(folded(load('re2-truth.jsonl')));
   const sherlog = folded(load('re2-sherlog.jsonl'));
@@ -311,6 +340,7 @@ export function figures() {
       controls: controls(re2),
       controlsAi: aiControls(),
       nothingStandsOut: nothingFigures(re2),
+      outsideRecord: outsideFigures(re2),
     },
     opsLite: {
       sherlog: ac1(load('ops-lite-sherlog.jsonl'), ops),

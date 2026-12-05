@@ -339,6 +339,15 @@ test('a person can have Claude investigate anyway, and that run says so; with th
   assert.equal(file.verdict.answer, 'db'); // a file is never stopped: the setting is the store's
 });
 
+test("a run whose last minute read shows no service's latency or error rate abnormal is marked so from its start; the verdict is Claude's as ever", async () => {
+  const saved = [];
+  const file = await runLocal(await readStore(small, END, answersFrom(SMALL, END)), answering('db', 'memory'), async (s) => { saved.push(s); }, clock(), 'upload');
+  assert.deepEqual(saved.map((s) => [s.phase, s.quietLastMinute]), [['investigating', true], ['done', true]]);
+  assert.deepEqual([file.verdict.answer, file.verdict.causes[0].confidence], ['db', 0.9]);
+  const outage = await runLocal(structuredClone(SAMPLE), answering('cache'), async () => {}, clock(), 'sample');
+  assert.equal('quietLastMinute' in outage, false); // its latency is abnormal to the end
+});
+
 test('a store with no series at all is refused; a reading no longer reported keeps a fix from clearing', async () => {
   await assert.rejects(readStore(small, END, answersFrom({ series: {} }, END)), /no data: none of the queries returned a series/);
   const now = END + 1800;

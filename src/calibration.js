@@ -16,6 +16,17 @@ export const BANDS = [
 // eval/records/re2-app-path.jsonl; a test keeps these equal to them).
 export const METRICS_ONLY = [{ right: 267, of: 268 }, { right: 116, of: 124 }, { right: 54, of: 112 }];
 
+// Where those records do not reach: a run whose last minute read shows no service's latency or error rate abnormal
+// (src/nothing-stands-out.js quietLastMinute). Of the quiet windows, with no fault, that Claude ran on the app's path
+// whose alarm fired and that read so, how many it named a service in on its own (eval/records/controls-ai.jsonl,
+// eval/score.mjs outsideFigures; a test keeps these equal to them).
+export const QUIET_WINDOWS = { named: 22, of: 37 };
+
+/** Said in place of what "how sure" has meant, on such a run: its answer and how sure stay as they are. */
+export const OUTSIDE_RECORD = "No service's latency or error rate was abnormal in the last minute read. Sherlog's measured record covers "
+  + `outages that show there; on quiet windows like this it named a service on its own ${QUIET_WINDOWS.named} times in ${QUIET_WINDOWS.of}. `
+  + 'Check before acting.';
+
 /** The band a stated confidence falls in. */
 export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.min);
 

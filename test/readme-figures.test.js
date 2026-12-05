@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CAP_BAR, CAP_VARIANTS, capFigures, figures, load, STABILITY_RUNS } from '../eval/score.mjs';
-import { BANDS, METRICS_ONLY } from '../src/calibration.js';
+import { CAP_BAR, CAP_VARIANTS, capFigures, figures, load, outsideFigures, STABILITY_RUNS } from '../eval/score.mjs';
+import { BANDS, METRICS_ONLY, OUTSIDE_RECORD, QUIET_WINDOWS } from '../src/calibration.js';
 import { MEASURED } from '../src/nothing-stands-out.js';
 import { measuredCost, plan as aiPlan } from '../eval/nothing-stands-out-ai.mjs';
 
@@ -251,6 +251,27 @@ test('the README figures for the guard on "very likely" are what its records giv
     + `${faults.disk + faults.socket} of them disk or socket faults`);
   const { high, mid } = c.bands.metricsOnly;
   says(`"very likely" right ${high[0]} times in ${high[1]}, "likely" ${mid[0]} in ${mid[1]})`);
+});
+
+test('what a verdict says outside its measured record is what the records give, word for word, and where it shows', () => {
+  const o = outsideFigures();
+  const { quiet, hidden } = o;
+  assert.deepEqual(QUIET_WINDOWS, { named: quiet.named[0], of: quiet.fired[0] });
+  assert.equal(OUTSIDE_RECORD, "No service's latency or error rate was abnormal in the last minute read. Sherlog's measured record "
+    + `covers outages that show there; on quiet windows like this it named a service on its own ${quiet.named[0]} times in ${quiet.fired[0]}. `
+    + 'Check before acting.');
+  says(`it says instead: "${OUTSIDE_RECORD}"`);
+  const ways = Object.values(o.real);
+  assert.deepEqual(ways.map((w) => w.n), [252, 252, 252]);
+  const [graph] = ways;
+  for (const w of ways) assert.deepEqual(w, graph, 'the README says the same whichever way they are read');
+  assert.equal(graph.wrongAlone, 0, 'the README says none wrong');
+  says(`it shows on **${graph.shown} of the 252 real outages (${graph.rightAlone} of them right answers given alone, none wrong`
+    + ` and ${graph.handedOver} handed over)**, the same whether read from metrics with the call graph, without it or with Loki's logs`);
+  assert.deepEqual([quiet.named[1], quiet.veryLikely[1], hidden.named[1]],
+    [f.re2.controlsAi.noFault.answered, f.re2.controlsAi.noFault.veryLikely, f.re2.controlsAi.rootHidden.answered]);
+  says(`on **${quiet.named[0]} of the ${quiet.named[1]} wrong names on quiet windows** (${quiet.veryLikely[0]} of the ${quiet.veryLikely[1]}`
+    + ` said "very likely"), and on ${hidden.named[0]} of the ${hidden.named[1]} with the cause out of sight`);
 });
 
 test('what the panel and the settings page say "nothing stands out" has meant is what its records give', () => {

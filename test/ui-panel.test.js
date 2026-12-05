@@ -5,6 +5,7 @@ import { test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING, answer, calls, openPage, settle, textOf } from './ui-render.js';
 import { LATE_RECORD, QUIET_RECORD } from '../src/frontend/verdict-words.js';
+import { OUTSIDE_RECORD } from '../src/calibration.js';
 import { cleanFeedback } from '../src/feedback.js';
 import { slim } from '../src/dashboard.js';
 import { windowEnd } from '../src/settings.js';
@@ -90,6 +91,20 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
   assert.deepEqual(ruledOut.all('Row'), []);
   assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /m);
+});
+
+test("a verdict whose last minute read showed no latency or error rate abnormal says, under its lozenge, that it is outside its measured record", async () => {
+  const { panel, line } = await verdictOf({ ...FROM_MONITORING, quietLastMinute: true });
+  assert.deepEqual(line, ['Root cause: payment', 'Very likely', 'Request a rollback']); // the answer and how sure, unchanged
+  assert.equal(panel.text().split('\n')[line.length], OUTSIDE_RECORD);
+  assert.deepEqual(panel.messages().filter((m) => m.appearance === 'warning'), [{ title: undefined, appearance: 'warning', text: OUTSIDE_RECORD }]);
+  await panel.click(HOW_SURE);
+  assert.ok(!panel.text().includes('when Sherlog was this sure'));
+  assert.equal(panel.text().split('\n').filter((l) => l === OUTSIDE_RECORD).length, 2); // and in place of the record
+  const { panel: handed } = await verdictOf({ ...HANDED, quietLastMinute: true });
+  assert.ok(handed.text().includes(OUTSIDE_RECORD));
+  const { panel: measured } = await verdictOf(FROM_MONITORING);
+  assert.ok(!measured.text().includes(OUTSIDE_RECORD));
 });
 
 test("Claude Opus out of reach: a hand-over of Claude Haiku's suspect, saying why, and the re-check shown as not made", async () => {

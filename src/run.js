@@ -12,7 +12,7 @@ import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
 import { readLogs } from './loki.js';
-import { REQUESTS, nothingStandsOut } from './nothing-stands-out.js';
+import { REQUESTS, nothingStandsOut, quietLastMinute } from './nothing-stands-out.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
@@ -210,7 +210,9 @@ function deployFor(store, verdict, began, end, get) {
     looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine.
     With `quiet` (the site's setting, off unless an admin turns it on), a run where nothing stands out
     (src/nothing-stands-out.js) ends there, naming no root cause, with Claude not asked; unless `anyway`, a person's
-    request to investigate anyway, which such a run then keeps. */
+    request to investigate anyway, which such a run then keeps. A run whose last minute read shows no service's
+    latency or error rate abnormal is marked `quietLastMinute` from its start: what "how sure" has meant was measured
+    on outages that show there, so its verdict says it is outside that record (src/calibration.js OUTSIDE_RECORD). */
 export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet = false, anyway = false } = {}) {
   const inc = incidentOf(doc, extra.onset?.guard);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
@@ -218,7 +220,8 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
   // the no-AI first look is saved with the first progress, so the panel shows it while Claude works, and it stays
   // on the finished run beside the verdict that agreed with it or overruled it (what is kept: src/evidence.js)
   /** @type {Record<string, any>} the run as it is saved: fields are added as it goes */
-  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc), ...(nothing && anyway ? { anyway } : {}) };
+  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc), ...(quietLastMinute(inc) ? { quietLastMinute: true } : {}),
+    ...(nothing && anyway ? { anyway } : {}) };
   if (nothing && !anyway) {
     state = { ...state, phase: 'done', verdict: { causes: [], nothing } };
     await save(state);

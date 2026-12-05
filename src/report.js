@@ -2,14 +2,14 @@
 // (src/frontend/verdict-words.js). Drafts are marked as drafts; nothing here is sent to customers.
 
 import { feedbackLine } from './feedback.js';
-import { sureRecord, sureWords } from './calibration.js';
+import { OUTSIDE_RECORD, sureRecord, sureWords } from './calibration.js';
 import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { deployLine, graphDeployParts } from './deploys.js';
 import { logsLine } from './loki.js';
 import {
-  ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, quietWhy, readOf, sawOf, sentence,
-  truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, sawOf,
+  sentence, truthWords,
 } from './frontend/verdict-words.js';
 
 /** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
@@ -41,8 +41,12 @@ function answerWords(v) {
   return `, ${sureWords(v.causes?.[0]?.confidence)}. Plain code checked its evidence${explains ? `, and it explains ${explains}` : ''}.`;
 }
 
-/** How sure, in words, with the model's own number, then what that has meant on real outages. */
-const howSure = (top, kind) => `${sureWords(top?.confidence)} (the model said ${pct(top?.confidence)}). ${sentence(sureRecord(top?.confidence, kind))}`;
+/** How sure, in words, with the model's own number, then what that has meant on real outages; for a run outside what
+    that was measured on, nothing more: the verdict says so on its own line (OUTSIDE_RECORD). */
+function howSure(top, state) {
+  const said = `${sureWords(top?.confidence)} (the model said ${pct(top?.confidence)})`;
+  return outsideRecord(state) ? said : `${said}. ${sentence(sureRecord(top?.confidence, state.kind))}`;
+}
 
 /** One line on what Sherlog concluded. */
 export function headline(state) {
@@ -51,7 +55,7 @@ export function headline(state) {
   if (!v) return 'No verdict.';
   if (v.answer) return `Root cause: ${v.answer}${answerWords(v)}`;
   if (v.nothing) return `Nothing stands out: ${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`;
-  const first = top ? ` Look at ${top.service} first: ${howSure(top, state.kind)}.` : '';
+  const first = top ? ` Look at ${top.service} first: ${howSure(top, state)}.` : '';
   return `Handed to a person: ${handoverWhy(v.escalation)}.${first}`;
 }
 
@@ -142,7 +146,7 @@ export function toAdf(state) {
   if (v.answer) {
     // a root cause is a finding, not good news: an info panel, never the green of a fix that worked
     content.push(panel('info', para(strong('Root cause: '), code(v.answer), text(answerWords(v)))));
-    content.push(para(strong('How sure: '), text(`${howSure(top, state.kind)}.`)));
+    content.push(para(strong('How sure: '), text(`${howSure(top, state)}.`)));
   } else if (v.nothing) {
     content.push(panel('note', para(strong('Nothing stands out: '), text(`${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`))),
       ...firstLook(state.firstLook), para(text(QUIET_RECORD)),
@@ -150,8 +154,9 @@ export function toAdf(state) {
         + 'Sherlog read, investigate again there with the time it started.')));
   } else {
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${handoverWhy(v.escalation)}.`)),
-      ...(top ? [para(text('Look at '), code(top.service), text(` first: ${howSure(top, state.kind)}.`))] : [])));
+      ...(top ? [para(text('Look at '), code(top.service), text(` first: ${howSure(top, state)}.`))] : [])));
   }
+  if (outsideRecord(state)) content.push(panel('warning', para(text(OUTSIDE_RECORD))));
   if (state.anyway) content.push(para(text(ANYWAY_NOTE)));
   const deployed = deployLine(state); // which deploy to roll back, when the store could say
   if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
@@ -180,7 +185,8 @@ export function toText(state, seen = null) {
   if (state.phase === 'failed') return `Sherlog's last run on this issue failed: ${state.error}`;
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
-  const lines = [title(state), headline(state), ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
+  const lines = [title(state), headline(state), outsideRecord(state) ? OUTSIDE_RECORD : null,
+    ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
     state.anyway ? ANYWAY_NOTE : null, deployLine(state), state.logs ? `Logs: ${logsLine(state.logs)}` : null, graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
@@ -258,7 +264,8 @@ export function toRollbackAdf(state, issue, graph = null) {
   const content = [
     para(strong('Proposed change: '), text('roll back '), code(v.answer), text(' to its last good version.')),
     para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}). How sure: `
-      + `${howSure(top, state.kind)}. Plain code checked every call cited for it.`)),
+      + `${howSure(top, state)}. Plain code checked every call cited for it.`)),
+    ...(outsideRecord(state) ? [para(text(OUTSIDE_RECORD))] : []),
   ];
   const deployed = deployLine(state); // the deploy this request is about, or that the store saw none
   if (graph) content.push(para(strong('Deployed: '), ...graphDeployParts(graph).map((p) => (p.href ? link(p.text, p.href) : text(p.text)))));

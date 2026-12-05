@@ -47,6 +47,10 @@ export function quietSigns(inc) {
   return { strongest: strongestOf(inc), requestsHurt: measured ? hurt : null };
 }
 
+/** Whether no service's latency or error rate is abnormal in the last minute read: the calm clause's reading, signal
+    L of docs/very-likely-cap-protocol.md. False with no alarm, or when no service reports either. */
+export const quietLastMinute = (inc) => quietSigns(inc)?.requestsHurt?.length === 0;
+
 /** Whether nothing stands out: which clause held ('weak' or 'calm') and the strongest reading, its z-score to one
     decimal, as a run keeps them; null when something stands out. */
 export function nothingStandsOut(inc) {

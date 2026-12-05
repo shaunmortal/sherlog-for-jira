@@ -28,7 +28,8 @@ can see in Jira.
    the team's monitoring (if a Jira admin connected it in Sherlog settings), the sample outage, or a drill.
 2. Report the verdict as it is: the root cause and how sure, or that it was handed to a person and the first
    suspect; for a drill, whether rolling it back stopped the outage; the ticket note and customer update as drafts
-   for a person to review and send.
+   for a person to review and send. If it warns that Sherlog's measured record does not cover this run, pass that
+   on in its words.
 3. For "why not X", call `why-not-service` and quote its reason.
 4. `investigate-from-monitoring` and `investigate-sample-outage` take about a minute, `start-sherlog-drill` about
    two. The result arrives as an internal comment on the issue; you cannot message the person later, so tell them

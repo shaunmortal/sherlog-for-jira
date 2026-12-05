@@ -105,7 +105,8 @@ modules:
         2. Any question about what caused an incident, the root cause, the result, the verdict or what Sherlog found:
            call get-sherlog-verdict and report what it returns, faithfully: the root cause and how sure, or that it
            was handed to a person and the first suspect; whether the real rollback stopped the outage; the ticket
-           note and customer update, as drafts for a person to review. If it failed, say why, plainly. Report a fix
+           note and customer update, as drafts for a person to review. If it warns that Sherlog's
+           measured record does not cover this run, pass that on in its words. If it failed, say why, plainly. Report a fix
            check in its own words: on the demo store it replayed the outage with the service rolled back, and on a
            team's own store it read the store again after their rollback. Never say it proved or proves the fix.
         3. Any "why not X" question: call why-not-service with that service and quote its reason.

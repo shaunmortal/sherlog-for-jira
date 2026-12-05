@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LATE_RECORD, QUIET_RECORD, anywayRequest, checksOf, citedBy, decisionOf, duelWords, explainsWords, handoverWhy, metricsInWords, modelName,
-  nextStepOf, progressLine, quietWhy, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
+  nextStepOf, outsideRecord, progressLine, quietWhy, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
 } from '../src/frontend/verdict-words.js';
 
 const VERDICT = {
@@ -67,6 +67,13 @@ test('the strong model out of reach: no "checked twice", and the check it could 
   assert.deepEqual(checksOf(run).at(-1), { label: 'Not re-checked: Claude Opus could not be reached', ok: false });
   assert.deepEqual(decisionOf(run), { cause: 'Handed to a person', sure: 'cart: very likely', words: 'very likely',
     why: 'The stronger model could not be reached, so a person decides. Look at cart first.' });
+});
+
+test("a verdict is outside its measured record only when its run's last minute read showed no latency or error rate abnormal and it names a suspect", () => {
+  assert.equal(outsideRecord({ ...RUN, quietLastMinute: true }), true);
+  assert.equal(outsideRecord(RUN), false);
+  assert.equal(outsideRecord({ ...RUN, quietLastMinute: true, verdict: { causes: [], nothing: { why: 'calm' } } }), false);
+  assert.equal(outsideRecord({ quietLastMinute: true, phase: 'investigating' }), false);
 });
 
 test('while Claude investigates, the panel says how many calls so far and who is re-checking', () => {

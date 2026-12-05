@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAdf, toText, whyNot, headline, title, toPirAdf, fixLine } from '../src/report.js';
+import { toAdf, toText, whyNot, headline, title, toPirAdf, toRollbackAdf, fixLine } from '../src/report.js';
+import { OUTSIDE_RECORD } from '../src/calibration.js';
 
 const DONE = {
   kind: 'drill', phase: 'done', service: 'payments', fault: 'latency',
@@ -53,6 +54,25 @@ test('a hand-over says why in plain words, and which suspect to look at first, h
   const unchecked = { ...handed, verdict: { ...handed.verdict, escalation: 'top suspect failed verification (none of c3 shows payments abnormal)' } };
   assert.match(headline(unchecked), /^Handed to a person: the code check of the first suspect's evidence failed \(none of c3 shows payments abnormal\)\. Look at payments first/);
   assert.equal(headline({ ...DONE, verdict: { answer: null, escalation: 'no suspects submitted', causes: [] } }), 'Handed to a person: Claude named no suspect.');
+});
+
+test('a verdict outside its measured record quotes no record: the comment, Rovo and the rollback request say so instead', () => {
+  const quiet = { ...DONE, kind: 'monitoring', rollback: null, truth: null, quietLastMinute: true };
+  const comment = toAdf(quiet);
+  assert.ok(texts(comment).includes('very likely (the model said 90%).'));
+  assert.deepEqual(comment.content.filter((n) => n.type === 'panel').map((n) => [n.attrs.panelType, texts(n).join('')]),
+    [['info', 'Root cause: payments, very likely. Plain code checked its evidence, and it explains both abnormal services.'], ['warning', OUTSIDE_RECORD]]);
+  const words = [texts(comment).join(''), toText(quiet), texts(toRollbackAdf(quiet, { key: 'INC-1', summary: 's' })).join('')];
+  for (const said of words) {
+    assert.ok(said.includes(OUTSIDE_RECORD));
+    assert.ok(!said.includes('when Sherlog was this sure'), said);
+  }
+  const handed = { ...quiet, verdict: { ...quiet.verdict, answer: null, escalation: 'confidence 70% is below 80%',
+    causes: [{ ...quiet.verdict.causes[0], confidence: 0.7 }] } };
+  assert.equal(headline(handed), 'Handed to a person: the model was under 80% sure, so Sherlog names no cause. Look at payments first: unsure (the model said 70%).');
+  assert.equal(toText(handed).split('\n').filter((l) => l === OUTSIDE_RECORD).length, 1);
+  const nothing = { ...quiet, verdict: { causes: [], nothing: { why: 'calm', service: 'db', metric: 'memory', z: 20 } } };
+  assert.ok(!toText(nothing).includes(OUTSIDE_RECORD)); // no suspect named, so no record to quote
 });
 
 test('Rovo gets text, and why-not answers from the run', () => {
