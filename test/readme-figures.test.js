@@ -266,3 +266,11 @@ test('the cost the README plans for "nothing stands out" on Claude is what the A
   const ids = load('re2-truth.jsonl').map((r) => r.case_id);
   says(`plans about $${measuredCost(aiPlan(ids)).toFixed(2)} at what the design runs cost`);
 });
+
+test('the README quotes no figure the records have since replaced', () => {
+  // each was true of an earlier, smaller or flawed run; the current figures are checked above
+  for (const old of ['60 outages, not all 252', '80% of 60', '54 of 60', '61 times in 62', '24 in 27 at "likely"',
+    'p = 0.031', 'the AI pulls ahead']) {
+    assert.ok(!readme.includes(old), `the README still says "${old}"`);
+  }
+});

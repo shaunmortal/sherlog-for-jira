@@ -81,7 +81,7 @@ function appPathBands(rows, truth) {
   return bands(rows.map((r) => ({ case_id: r.case_id, causes: r.confidence == null ? [] : [{ service: r.top, confidence: r.confidence }] })), truth);
 }
 
-/** The app's path with each case's own logs served by a fake Loki (eval/live.mjs --logs): the same 60 outages as the
+/** The app's path with each case's own logs served by a fake Loki (eval/live.mjs --logs): the same 252 outages as the
     metrics-only runs with the call graph, against those runs and against the no-AI rule on the same cases. */
 function appPathLogs(truth) {
   const rows = folded(load('re2-app-path-logs.jsonl'));
