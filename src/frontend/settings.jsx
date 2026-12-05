@@ -9,13 +9,15 @@ import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 import { MAX_LINES, PER_SERVICE_LINES } from '../loki.js';
 import { MAX_LOG_CHARS } from '../engine/incident.js';
 import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
+import { GateSetup } from './gate-setup.jsx';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
     @typedef {{ issueKey?: string, at: number, result: boolean }} GateSeen
     @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean,
       lokiUrl?: string, lokiQuery?: string, hasLokiToken?: boolean,
-      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null, noEgress?: boolean }} SettingsAnswer
+      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null, noEgress?: boolean,
+      gate?: import('./gate-setup.jsx').Gate | null }} SettingsAnswer
     @typedef {{ error?: string, lines?: number, services?: string[] }} LogsAnswer
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[], logs?: LogsAnswer }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
@@ -32,8 +34,6 @@ const CUSTOM_ABOUT = 'Write the four queries yourself in the JSON below. Setting
 const option = (name) => ({ label: name, value: name });
 /** @type {[Intl.RelativeTimeFormatUnit, number][]} */
 const SPANS = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]];
-const ADD_GATE = 'add it to your incident workflow: edit the workflow your incidents use, select the transition that '
-  + 'resolves them, add a validator, pick Sherlog fix check, and publish the workflow.';
 
 /** "2 hours ago", or "just now" under a minute. */
 function ago(at) {
@@ -42,10 +42,8 @@ function ago(at) {
   return unit ? new Intl.RelativeTimeFormat('en').format(-Math.floor(gap / size), unit) : 'just now';
 }
 
-/** When the resolve gate last ran (src/resolve-gate.js fixGate notes it), or how to add it if it never has.
-    @param {GateSeen | null | undefined} seen */
+/** When the resolve gate last ran (src/resolve-gate.js fixGate notes it). @param {GateSeen} seen */
 function gateSeenWords(seen) {
-  if (!seen) return `Resolve gate: not seen yet. To keep incidents open until the fix is verified, ${ADD_GATE}`;
   const on = seen.issueKey ? ` on ${seen.issueKey}` : '';
   return `Resolve gate: seen working${on}, ${ago(seen.at)}. It ${seen.result ? 'let the transition through' : 'kept the work item open'}.`;
 }
@@ -228,6 +226,7 @@ function App() {
     setToken('');
     setLokiToken('');
     setFormKey((k) => k + 1);
+    if (r?.saved) setLoaded({ ...loaded, gateFailsClosed: failsClosed }); // the gate's state line says what is saved
     setNote(r?.saved
       ? { appearance: 'success', title: 'Saved', text: auto ? 'New incidents will be investigated from this store as they are created.' : 'Saved. Investigations start from the Sherlog panel.' }
       : { appearance: 'error', title: 'Not saved', text: r?.error || 'Try again.' });
@@ -378,7 +377,8 @@ function App() {
         <Text size="small">{`Off unless you turn it on. ${QUIET_RECORD} ${LATE_RECORD} Turn it on only where your incidents' start times are exact. On any run it stops, a person can still have Claude investigate anyway.`}</Text>
       </Stack>
       <Stack space="space.050">
-        <Text>{gateSeenWords(loaded.gateSeen)}</Text>
+        <GateSetup saved={loaded.gate ?? null} failsClosed={loaded.gateFailsClosed === true} />
+        {loaded.gateSeen && <Text>{gateSeenWords(loaded.gateSeen)}</Text>}
         <Inline space="space.100" alignBlock="center">
           <Toggle id="sherlog-gate-closed" isChecked={failsClosed} onChange={() => setFailsClosed(!failsClosed)} />
           <Label labelFor="sherlog-gate-closed">Resolve gate: fail closed</Label>
