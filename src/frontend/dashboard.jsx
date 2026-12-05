@@ -49,9 +49,9 @@ function Totals({ runs }) {
   );
 }
 
-// Seven columns cannot reflow into 320 px, so the table keeps 960 px and scrolls in its own box (wide-table.jsx). Each
+// Seven columns cannot reflow into 320 px, so the table keeps 1000 px and scrolls in its own box (wide-table.jsx). Each
 // column's share is sized to its words; the verdict's to its widest lozenge, a hand-over with its first suspect.
-const WIDTHS = { Issue: 12, 'What ran': 11, Verdict: 28, Proof: 14, Team: 11, Review: 9, When: 15 };
+const WIDTHS = { Issue: 12, 'What ran': 10, Verdict: 30, Proof: 14, Team: 10, Review: 9, When: 15 };
 const HEAD = { cells: Object.entries(WIDTHS).map(([c, width]) => ({ key: c, content: c, width })) };
 const LOZENGE_MAX = 320; // UI Kit's default of 200 px cuts "Handed to a person · first suspect cache"
 
@@ -100,7 +100,7 @@ function Runs({ data }) {
   return (
     <>
       <Totals runs={data.runs} />
-      <WideTable minWidth="960px" label="Sherlog investigations on this site" head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
+      <WideTable minWidth="1000px" label="Sherlog investigations on this site" head={HEAD} rows={data.runs.map(rowOf)} rowsPerPage={20} />
     </>
   );
 }

@@ -225,7 +225,7 @@ test("the dashboard's table keeps a width its words fit and scrolls in a box of 
   answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
   assert.deepEqual(page.wideTables(), [{ label: 'Sherlog investigations on this site', scroll: { overflowX: 'auto', position: 'relative' },
-    minWidth: '960px', widths: [12, 11, 28, 14, 11, 9, 15] }]);
+    minWidth: '1000px', widths: [12, 10, 30, 14, 10, 9, 15] }]);
   const [table] = page.all('DynamicTable');
   const lozenges = page.within(table).all('Lozenge');
   assert.ok(lozenges.length >= 4);
