@@ -30,7 +30,7 @@ site.
 | 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
 | 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
 | 6. Click **Write the review**. The **Confluence space** the site's last review went to, or the only one you can see, is picked already; otherwise pick one ("Pick a space above to write the review" says why the button waits). | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
-| 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
+| 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo**, then **Investigate a sample outage** (about a minute). | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
 | 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
 | 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
 | 10. Go back to **Apps → Sherlog**. | How Sherlog has done on the site, in four tiles: **Accuracy here** (right of the verdicts judged by the team's word, a fix check or a lab rollback; under 10 judged it says too few to say yet, from 10 on it gives a Wilson 95% interval), **Incident to verdict** (the median from the incident's creation in Jira, and the slowest), **Handed to a person** and **Fixes verified** (with the rollbacks requested). Then the services named as root cause more than once, and every run on the site, one row each, each cell in words: what ran, the verdict, the proof or why there is none yet (**No rollback yet**, **Handed to a person**), the team's word (**Not judged yet**), the review. |
@@ -83,6 +83,7 @@ site.
 | The resolve gate keeps an incident open until the fix is verified, and fails open by default | [`test/gate.test.js`](../test/gate.test.js), "the gate refuses only an answer from monitoring whose fix has not cleared and nobody signed off"; checked on a live site: [`live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md) |
 | Each site is capped at 20 investigations an hour and 100 a day | [`src/limits.js`](../src/limits.js), [`test/limits.test.js`](../test/limits.test.js) |
 | Every control has a label, every image alt text, no status by colour alone | [`test/a11y.test.js`](../test/a11y.test.js); axe-core on the published app: [`a11y/2026-12-05.json`](a11y/2026-12-05.json) |
+| 0 axe-core violations (WCAG 2.0, 2.1, 2.2 A and AA) on every page and state, in light and dark, and nothing cut off or off the page at 320 px | [`test/e2e/pages.spec.mjs`](../test/e2e/pages.spec.mjs) and [`journey.spec.mjs`](../test/e2e/journey.spec.mjs), run in CI by the `e2e` job, whose `e2e-report` artifact holds axe's results for each state |
 
 ## Check the figures yourself
 
@@ -124,20 +125,68 @@ How we know the tests would catch a mistake:
 - `npm audit` on what ships, failing on any high or critical advisory;
 - gitleaks, for secrets in what was pushed;
 - [Semgrep](https://semgrep.dev)'s JavaScript, React, Node.js and secrets rules over the code, failing on any finding;
-- every page bundles, and every function either edition's manifest names is exported.
+- every page bundles, and every function either edition's manifest names is exported;
+- the browser checks (`npm run test:e2e`, in [`test/e2e/`](../test/e2e/)), failing on any axe-core violation, any
+  layout fault at 320 px or a broken journey; the Playwright report and axe's results are kept as the `e2e-report`
+  artifact. How they work: [Accessibility](#accessibility).
 
 ## Accessibility
 
-Sherlog is built from Atlassian UI Kit components. A static check in CI, [`test/a11y.test.js`](../test/a11y.test.js),
-reads every page's source and fails if:
+Sherlog is built from Atlassian UI Kit components, which draw only inside Jira: the app sends a tree of components,
+and Jira draws each with Atlassian's own code. Three checks, each with its limit.
+
+**In a browser, in CI on every push** ([`test/e2e/`](../test/e2e/), `npm run test:e2e`, Playwright and axe-core 4.14.1):
+- *How a page is drawn.* Each real page of `src/frontend` is bundled and run in Chromium on `@forge/react`'s own
+  reconciler, as Forge runs it; each resolver call is answered from the rendered UI tests' fixtures
+  ([`test/ui-fixtures.js`](../test/ui-fixtures.js)), shaped as `src/index.js` answers it. Each tree the reconciler sends
+  is drawn by [`harness/forge-html.js`](../test/e2e/harness/forge-html.js) with React DOM, as the HTML and ARIA that
+  Atlassian's own component renders, read from each component's code as installed (cited beside each mapping) and its
+  page on atlassian.design: a Heading is the h1 to h6 its `as` names; a Button a button, disabled when it is, its name
+  on one line and cut with an ellipsis when it does not fit, as Atlassian's is; a Lozenge a span of words; a
+  SectionMessage a section with its icon named by its appearance and its title as an h2; Tabs a tablist of tabs with
+  `aria-selected` and `aria-controls`, each panel a tabpanel labelled by its tab; a DynamicTable a table named by its
+  label, with th and td; Select, Textfield, TextArea and Toggle the native controls their Label points at; a Spinner
+  an image named by its label; a ProgressTracker a list named by its label, the current stage `aria-current="step"`;
+  a Link an a, saying "opens new window" to screen readers when it does; a LineChart a figure named by its title
+  (UI Kit documents no markup for its charts). Colours, type and spacing are Atlassian's design tokens
+  (`@atlaskit/tokens` 20.15.0, as `@forge/react`'s component types use them), in its light and dark themes; the colour
+  mode follows the system's, as Atlassian's `colorMode: 'auto'` does. A component the harness has no mapping for fails
+  the check, so a new one cannot go unchecked; the harness's own tests show it fails then, that axe's contrast rule
+  fails on a token colour too faint, and that the layout audit fails a page that does not fit.
+- *What is drawn.* The issue panel in 8 states (running; a verdict very likely with its fix verified; handed to a
+  person; nothing stands out; a verdict outside its measured record; a run that failed; not investigated yet, with
+  monitoring connected; and a real incident), with its how sure, each tab, **Investigate again** with the earlier runs,
+  the demos and the sign-off form opened; the side glance in 3 states; the dashboard with investigations and with none;
+  and the settings page for a store to connect, the demo store and the Forge-only edition, each with the resolve gate
+  and the alert intake, a preset picked, the queries as JSON and a new intake secret shown: 27 states, and the
+  journey's 6 below.
+- *What is checked.* axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on each of
+  the 33 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
+  code on the settings page, whose background axe reports partly covered (Atlassian's text on its neutral background:
+  12.7:1 in light and 9.0:1 in dark by the token values), and the toggles, each with two labels as Atlassian's Toggle
+  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 27 of the states, a layout
+  audit of every element and line of text: nothing makes the page scroll sideways or runs past its edge, nothing is cut
+  off, and no words or controls lie over each other. A table may scroll sideways in a box of its own, as WCAG 1.4.10
+  allows for data tables. And a journey clicks the real buttons, found by their accessible names, from **Create a
+  demo incident** on the dashboard to the incident's panel, its run in progress, then its verdict, **Request a
+  rollback**, **Verify the fix** and **Write the review**, with axe on each of its 6 states.
+- *What it found, now fixed:* at 320 px the verdict's tab names were cut (they no longer carry counts), three button
+  names were cut by Atlassian's Button (now shorter), the row of **Add the resolve gate for me** and **Remove the
+  gate** ran off the page (it wraps), and the dashboard's and the verdict's tables squeezed their columns until
+  lozenges were cut and words overlapped (each keeps a width its words fit and scrolls in a box of its own; the
+  dashboard's lozenges no longer stop at UI Kit's default 200 px, which cut a hand-over's on any screen).
+- *What it cannot see:* Atlassian's real components inside Jira. The harness draws Sherlog's own structure, words,
+  roles and token colours as Atlassian's components draw them, from their code; it is not that code, and it does not
+  load Atlassian's font. The live check below covers the real thing, once.
+
+**A static check in CI**, [`test/a11y.test.js`](../test/a11y.test.js), reads every page's source and fails if:
 - a `Select`, `Textfield`, `TextArea` or `Toggle` has no `Label` pointing at it;
 - an image has no alt text;
 - a lozenge has no words in it, so a status would be shown by colour alone (each check on a verdict reads, for
   example, "✓ Citations checked by code");
 - a spinner, progress tracker or set of tabs has no accessible name.
 
-It reads the source as text, so it can miss a shape it does not know. So on 5 Dec 2026 we also checked the published
-app's issue panel on a live Jira site in Chrome, after a demo incident's fix was verified:
+**On the published app**, on a live Jira site in Chrome on 5 Dec 2026, after a demo incident's fix was verified:
 - **What a screen reader is given** (Chrome's accessibility tree, which screen readers read): all 12 controls in the
   panel had a name, the tabs are tabs, and the chart has a text alternative in the sentence under it (healthy level,
   just after the alarm, end of the window). One fault: the "How sure, and from what" toggle was named "How sure, and
@@ -151,7 +200,9 @@ app's issue panel on a live Jira site in Chrome, after a demo incident's fix was
   0 violations on the issue panel (27 rules passed), the side glance (2), Apps → Sherlog (21) and the settings page
   (17). Left for a person to check, as axe could not decide: colour contrast on all three pages, links inside text on
   the panel, and a field with more than one label on the settings page. To run it again:
-  [`scripts/a11y-live.mjs`](../scripts/a11y-live.mjs), which also tries a narrow width.
-- **Not done:** listening with a screen reader (VoiceOver or NVDA), dark mode, the narrow width, and a check in CI on
-  every push (it needs a signed-in site); and the panel's verdict heading comes before Atlassian's section-message
-  headings in a lower level than they use. We claim no WCAG conformance.
+  [`scripts/a11y-live.mjs`](../scripts/a11y-live.mjs), which also tries a narrow width. That run was before the
+  fixes above, which reach the published app with its next deploy.
+- **Not done:** listening with a screen reader (VoiceOver or NVDA); dark mode and the narrow width inside Jira itself
+  (the browser checks cover them for Sherlog's own part); and the panel's verdict heading comes before Atlassian's
+  section-message headings in a lower level than they use (axe's heading-order rule is a best practice, not a WCAG
+  rule, so the browser checks do not fail on it). We claim no WCAG conformance.

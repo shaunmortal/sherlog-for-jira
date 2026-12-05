@@ -180,21 +180,24 @@ monitoring waits on its fix check, unless a person signs off with a reason. It i
 
 ## Tests and CI
 
-**1,204 tests written by hand** (1,022 unit and integration, 98 rendered UI, 84 properties), **beside 3,136 recorded
-cases** each checked against the Python engine of record. `npm test` runs all 4,340 with no login: 4,338 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
+**1,206 tests written by hand** (1,022 unit and integration, 100 rendered UI, 84 properties), **beside 3,136 recorded
+cases** each checked against the Python engine of record. `npm test` runs all 4,342 with no login: 4,340 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
 values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
 | Unit and integration | 1,022 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
-| Rendered UI | 98 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
+| Rendered UI | 100 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) on the code that decides a verdict catches 99.2% of the
   changes it makes; CI fails under 98%.
+- **Browser checks** (`npm run test:e2e`, [Playwright](https://playwright.dev), counted apart from `npm test`): 24
+  tests, each run in light and in dark, so 48 runs. axe-core on every page and state, a layout audit at 320 px, and
+  the loop from a demo incident to its review clicked through ([Accessibility](#accessibility)).
 - [CI](.github/workflows/test.yml) runs on every push: the tests under a coverage floor, `tsc` type checking, ESLint,
-  mutation testing, `npm audit`, gitleaks and Semgrep. In full: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#tests-and-ci-in-full).
+  mutation testing, the browser checks, `npm audit`, gitleaks and Semgrep. In full: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#tests-and-ci-in-full).
 
 ## Limits
 
@@ -210,10 +213,24 @@ values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 ## Accessibility
 
-Built from Atlassian UI Kit components. A static check in CI ([`test/a11y.test.js`](test/a11y.test.js)) fails on a
-field with no label, an image with no alt text or a status shown by colour alone, and axe-core found 0 violations on
-the published app's pages on 5 Dec 2026. We claim no WCAG conformance. What was checked by hand, and what was not:
-[docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#accessibility).
+Built from Atlassian UI Kit components, which draw only inside Jira. So CI checks Sherlog's own part of each page in
+a browser on every push ([`test/e2e/`](test/e2e/)): each page of `src/frontend` runs on `@forge/react`'s own
+reconciler outside Jira, its resolvers answered from the rendered UI tests' fixtures, and each UI Kit component is drawn
+as the HTML and ARIA Atlassian's own component renders, in Atlassian's design-token colours; a component the harness
+cannot draw fails the check. On the issue panel in 8 states (with its tabs, the sign-off form and the demos opened),
+the side glance, the dashboard and the settings page (with the resolve gate and the alert intake):
+- axe-core, with the WCAG 2.0, 2.1 and 2.2 A and AA rules, on 33 states: 0 violations, in light and in dark;
+- at 320 px wide, and at desktop width, on 27 of them: nothing scrolls the page sideways, is cut off or lies over
+  something else;
+- a journey that clicks from **Create a demo incident** to the verdict, **Request a rollback**, **Verify the fix** and
+  **Write the review**.
+
+Building them found four faults at 320 px, now fixed: the verdict's tab names were cut, three button names were cut,
+a row of buttons ran off the page, and the tables squeezed their columns until lozenges were cut and words
+overlapped. What they cannot see is Atlassian's real components inside Jira: that is what axe-core checked on the
+published app on 5 Dec 2026 (0 violations). A static check ([`test/a11y.test.js`](test/a11y.test.js)) also fails on a
+field with no label, an image with no alt text or a status shown by colour alone. We claim no WCAG conformance. In
+full, with what was checked by hand: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#accessibility).
 
 ## Develop
 
@@ -221,7 +238,8 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,340 tests, no login
+npm test                                            # 4,342 tests, no login
+npx playwright install chromium && npm run test:e2e # the browser checks: axe-core, light and dark, 320 px
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
