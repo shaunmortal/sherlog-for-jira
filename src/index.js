@@ -81,7 +81,8 @@ async function postInternal(issueKey, body) {
   if (!res.ok) throw new Error(`Jira refused the comment (${res.status}).`);
 }
 
-/** Check a request from the panel or Rovo before it is queued: only known kinds and plain values go through. */
+/** Check a request from the panel or Rovo before it is queued: only known kinds and plain values go through.
+    @returns {{ kind: string, end?: number, demoStore?: boolean, service?: string, fault?: string, attachmentId?: string }} */
 function cleanRequest(request) {
   const kind = request?.kind;
   if (!KINDS.has(kind)) throw new SherlogError('Unknown kind of run.');
@@ -526,7 +527,7 @@ async function inDoneStatus(issueKey) {
     and indexed for JQL. Any other update is left alone without reading anything, and a work item Sherlog did not
     file after one storage read (two when its summary looks like a request's); the same move delivered again is
     skipped; nothing is thrown. A check that could not run is said on the incident, so nobody waits on it. */
-export async function onIssueUpdated(event, context) {
+export async function onIssueUpdated(event) {
   const changeKey = event?.issue?.key;
   try {
     const done = changeKey ? movedToDone(event) : false;
@@ -544,10 +545,10 @@ export async function onIssueUpdated(event, context) {
     if (done === null && !(await inDoneStatus(changeKey))) return;
     // ponytail: read-then-write, so two deliveries in the same instant can both check; a transaction if that shows
     await kvs.set(rollbackRecordKey(changeKey), { issueKey, checked: move });
-    const found = await verifyFix(issueKey, changeKey).catch((err) => {
+    const found = /** @type {{ error?: string, fixCheck?: { cleared: boolean } }} */ (await verifyFix(issueKey, changeKey).catch((err) => {
       console.error('sherlog automatic fix check failed', issueKey, changeKey, err instanceof SherlogError ? err.message : err);
       return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked.' };
-    });
+    }));
     console.log('sherlog automatic fix check', issueKey, changeKey, found.error || (found.fixCheck.cleared ? 'cleared' : 'not cleared'));
     // the move is marked as checked above, so this is said once, however often the event comes
     if (found.error) {

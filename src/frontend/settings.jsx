@@ -6,6 +6,12 @@ import { invoke, permissions } from '@forge/bridge';
 import { DEMO_URL, TEMPLATE, problemsOf } from '../settings.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 
+/** What the settings resolvers in src/index.js answer: settings:get and settings:save, then settings:test (the store's
+    services now) and settings:graph (how many services its call graph joins).
+    @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, saved?: boolean }} SettingsAnswer
+    @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[] }} TestAnswer
+    @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
+
 const PRETTY = (config) => JSON.stringify(config, null, 2);
 const EGRESS_KEY = 'monitoring-store';
 const PRESET_OPTIONS = [...PRESETS.map((p) => ({ label: p.name, value: p.id })),
@@ -31,7 +37,7 @@ async function allowStore(url) {
   await permissions.egress.set({ egresses: [{
     key: EGRESS_KEY,
     description: 'Your monitoring store: Sherlog reads 10 minutes of metrics from it when it investigates an incident.',
-    configured: [{ domain: origin, type: ['FETCH_BACKEND_SIDE'] }],
+    configured: [{ domain: origin, type: [/** @type {import('@forge/egress').EgressType} */ ('FETCH_BACKEND_SIDE')] }],
   }] });
 }
 
@@ -55,7 +61,7 @@ function App() {
   const [labelKey, setLabelKey] = useState(0);
 
   useEffect(() => {
-    invoke('settings:get').then((r) => {
+    invoke('settings:get').then((/** @type {SettingsAnswer} */ r) => {
       if (r?.error) setNote({ appearance: 'error', title: 'Not allowed', text: r.error });
       else {
         setUrl(r.url || '');
@@ -124,7 +130,7 @@ function App() {
     if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
-    const r = await invoke('settings:test', payload());
+    const r = /** @type {TestAnswer} */ (await invoke('settings:test', payload()));
     setBusy(false);
     if (r?.labels?.length) setLabels(r.labels);
     if (r?.error || !r?.services) {
@@ -142,7 +148,7 @@ function App() {
     if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
-    const r = await invoke('settings:graph', payload());
+    const r = /** @type {GraphAnswer} */ (await invoke('settings:graph', payload()));
     setBusy(false);
     if (!r?.config) {
       setNote({ appearance: r?.why ? 'warning' : 'error', title: 'No call graph found', text: r?.why || r?.error || 'No answer from the store.' });
@@ -160,7 +166,7 @@ function App() {
     if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
-    const r = await invoke('settings:save', payload());
+    const r = /** @type {SettingsAnswer} */ (await invoke('settings:save', payload()));
     setBusy(false);
     setToken('');
     setFormKey((k) => k + 1);

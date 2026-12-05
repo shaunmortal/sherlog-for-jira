@@ -197,7 +197,7 @@ test('a review Confluence refuses is not recorded; one whose link Jira refuses s
   // the issue's summary cannot be read and the link is refused: the page is written all the same
   const asked = answering(PAGE, ['fields=summary', () => ok({}, 403)], ['/remotelink', () => ok({}, 403)]);
   assert.deepEqual(await call('pir', { spaceId: '100' }), { url: PAGE_URL });
-  assert.match(asked.find((a) => a.path === '/wiki/api/v2/pages').body.title, /^Post-incident review: INC-1  \(/);
+  assert.match(asked.find((a) => a.path === '/wiki/api/v2/pages').body.title, /^Post-incident review: INC-1 {2}\(/);
   assert.equal(store.get('run:INC-1').pirUrl, PAGE_URL);
 });
 

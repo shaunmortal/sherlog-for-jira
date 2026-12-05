@@ -14,9 +14,9 @@ export function CreateDemo({ pickProject = false }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!pickProject) return;
-    invoke('demo:projects').then((r) => (r?.projects ? setProjects(r.projects) : setError(r?.error)))
+    invoke('demo:projects').then((/** @type {{ projects?: { label: string, value: string }[], error?: string }} */ r) => (r?.projects ? setProjects(r.projects) : setError(r?.error)))
       .catch(() => setError('Your projects could not be read. Try again in a minute.'));
-  }, []);
+  }, [pickProject]);
   const create = async () => {
     setBusy(true);
     setError(null);

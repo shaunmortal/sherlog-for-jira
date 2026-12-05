@@ -85,7 +85,8 @@ function sqrtOfFrac(n, m) {
   return Number(sqrtRto(n << BigInt(-2 * q), m)) / 2 ** -q;
 }
 
-/** statistics.pstdev: exact sums of x and x², then a correctly rounded square root. */
+/** statistics.pstdev: exact sums of x and x², then a correctly rounded square root.
+    @param {number[]} values */
 export function pstdev(values) {
   const count = BigInt(values.length);
   const parts = values.map(exact);

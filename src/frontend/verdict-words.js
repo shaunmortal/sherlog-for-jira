@@ -84,6 +84,7 @@ function sinceWords(t) {
   return s < 0 ? `${-s} s before the alarm` : `${s} s after the alarm`;
 }
 
+/** @type {[RegExp, (m: RegExpExecArray) => string][]} */
 const SAW = [
   // get_metric: "normal 67 ± 5; now 116; z over the alarm window +28.8; abnormal since t-30s"
   [/^normal (\S+) ± \S+; now (\S+); z over the alarm window \S+; (?:abnormal since t([+-]?\d+)s|(not abnormal now))/,
@@ -115,7 +116,8 @@ export function citedBy(causes) {
   return by;
 }
 
-/** A ruled-out service's place in the outage: affected by the answer, abnormal on its own, or normal. */
+/** A ruled-out service's place in the outage: affected by the answer, abnormal on its own, or normal.
+    @returns {{ label: string, appearance: 'moved' | 'removed' | 'default' }} */
 export function roleOf(verdict, service) {
   if (verdict.blast?.explained?.includes(service)) return { label: `Affected by ${verdict.answer}`, appearance: 'moved' };
   if (verdict.blast?.abnormal?.includes(service)) return { label: 'Abnormal, not explained', appearance: 'removed' };

@@ -63,7 +63,7 @@ function Review({ run, onChange }) {
   const [error, setError] = useState(null);
   const { busy, note, call } = useCall(run, onChange, 'The review could not be written.');
   useEffect(() => {
-    invoke('spaces').then((r) => (r?.spaces ? setSpaces(r.spaces) : setError(r?.error))).catch(() => setError('Confluence could not be reached.'));
+    invoke('spaces').then((/** @type {{ spaces?: { id: string, key: string, name: string }[], error?: string }} */ r) => (r?.spaces ? setSpaces(r.spaces) : setError(r?.error))).catch(() => setError('Confluence could not be reached.'));
   }, []);
   const write = () => call('pir', { spaceId }, (r) => (r.url ? { pirUrl: r.url } : null));
   return (

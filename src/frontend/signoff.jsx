@@ -13,7 +13,7 @@ export function SignOff({ run }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   useEffect(() => {
-    if (waiting) invoke('signoff:get').then((r) => setSignoff(r?.signoff ?? null)).catch(() => setSignoff(null));
+    if (waiting) invoke('signoff:get').then((/** @type {{ signoff: { by: string | null, at: number, reason: string } | null }} */ r) => setSignoff(r?.signoff ?? null)).catch(() => setSignoff(null));
   }, [waiting, run.requestId]);
   if (!waiting) return null;
   if (signoff) {

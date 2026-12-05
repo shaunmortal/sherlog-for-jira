@@ -194,6 +194,7 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
   // the no-AI first look is saved with the first progress, so the panel shows it while Claude works, and it stays
   // on the finished run beside the verdict that agreed with it or overruled it (what is kept: src/evidence.js)
+  /** @type {Record<string, any>} the run as it is saved: fields are added as it goes */
   let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc) };
   await save(state);
   const until = clock.now() + RUN_DEADLINE_MS;

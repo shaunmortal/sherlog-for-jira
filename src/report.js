@@ -7,6 +7,8 @@ import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { deployLine } from './deploys.js';
 
+/** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
+
 const pct = (x) => `${Math.round(100 * (x || 0))}%`;
 const text = (t, marks) => ({ type: 'text', text: String(t), ...(marks ? { marks } : {}) });
 const strong = (t) => text(t, [{ type: 'strong' }]);
@@ -96,6 +98,7 @@ export function whereLine(state) {
 export function toAdf(state) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
+  /** @type {AdfNode[]} */
   const content = [{ type: 'heading', attrs: { level: 3 }, content: [text(title(state))] }];
   if (v.answer) {
     content.push(panel('success', para(strong('Root cause: '), code(v.answer),
