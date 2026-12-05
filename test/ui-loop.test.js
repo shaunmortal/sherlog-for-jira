@@ -89,6 +89,19 @@ test('a fix that did not clear it is a warning, and the fix can be checked again
   assert.deepEqual(step.decision(), [...LINE, 'Check again']);
 });
 
+test("a fix check that finds the outage's symptoms stopped says so, names what is still abnormal elsewhere, and can be checked again", async () => {
+  const partly = { ...fixCheck(false), partly: true, stillAbnormal: ['cache memory', 'cache cpu'] };
+  answer({ ...NO_SIGNOFF, verifyFix: { fixCheck: partly, reading: FROM_MONITORING.reading } });
+  const step = await show(NextStep, REQUESTED);
+  await step.click('Verify the fix');
+  assert.deepEqual(step.messages(), [{ title: "The outage's symptoms stopped", appearance: 'information',
+    text: "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or "
+      + 'error rate is abnormal. Still abnormal elsewhere: cache memory, cache CPU. Check those before resolving.' }]);
+  // not a verified fix: the step stays the fix check, and resolving without it is still offered
+  assert.deepEqual(step.decision(), [...LINE, 'Check again']);
+  assert.deepEqual(step.buttons(), ['Check again', HOW_SURE, ...QUIET]);
+});
+
 test('the review is written in the Confluence space the person picks, then linked', async () => {
   const url = 'https://acme.atlassian.net/wiki/spaces/OPS/pages/98411';
   answer({ spaces: SPACES, pir: { url } });

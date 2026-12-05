@@ -108,6 +108,21 @@ test('what the fix check found reads plainly, for a team store and for the demo 
     fixCheck: { cleared: true, service: 'db', method: 'replay' } }), /stopped/);
 });
 
+// the comment on the incident and its rollback request is this line (src/fix-check.js keepFix; test/fix-from-file.test.js)
+test("a fix check whose symptoms stopped says so and names what is still abnormal elsewhere, to Rovo and in the review", () => {
+  const fixCheck = { cleared: false, partly: true, service: 'payment', method: 'monitoring', stillAbnormal: ['cache memory', 'cache cpu'] };
+  const said = "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or "
+    + 'error rate is abnormal. Still abnormal elsewhere: cache memory, cache CPU. Check those before resolving.';
+  assert.equal(fixLine(fixCheck), said);
+  assert.equal(fixLine({ ...fixCheck, auto: 'OPS-2' }), `Checked by itself when OPS-2 was resolved. ${said}`);
+  const run = { ...DONE, kind: 'monitoring', rollback: null, rollbackKey: 'OPS-2', fixCheck };
+  assert.ok(toText(run).includes(said)); // Rovo
+  assert.ok(texts(toPirAdf(run, { key: 'INC-1', summary: 'Checkout slow' })).join('').includes(said));
+  // without `partly` the same readings are a fix that did not clear
+  assert.equal(fixLine({ ...fixCheck, partly: undefined }),
+    'After the team rolled back payment, still abnormal: cache memory, cache CPU. The fix did not clear it.');
+});
+
 test('the report says where the investigation ran: inside Atlassian for the team\'s telemetry, the lab for a drill', () => {
   const done = (kind) => JSON.stringify(toAdf({ phase: 'done', kind, verdict: { answer: 'cache', causes: [] } }));
   for (const kind of ['upload', 'sample', 'monitoring']) assert.match(done(kind), /inside Atlassian on Atlassian-hosted Claude/);

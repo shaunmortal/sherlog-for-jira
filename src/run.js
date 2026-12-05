@@ -11,7 +11,7 @@ import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
-import { nothingStandsOut } from './nothing-stands-out.js';
+import { REQUESTS, nothingStandsOut } from './nothing-stands-out.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
@@ -262,20 +262,21 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
 
 /** After the team's rollback: the incident's 10 minutes and the last 10, read again; every reading's last minute
     against the incident's healthy baseline. No AI. With the run's charted `reading`, the same reading's outline now
-    comes back as `after`, for the chart's second line. `getNow` reads the last 10 minutes, the same store as `get`
-    unless told otherwise (the demo store's replay, src/demo-store.js). */
-export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, getNow = get) {
+    comes back as `after`, for the chart's second line. `service`, the one rolled back, lets a check that does not
+    clear say the outage's symptoms stopped (symptomsStopped). `getNow` reads the last 10 minutes, the same store as
+    `get` unless told otherwise (the demo store's replay, src/demo-store.js). */
+export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, service = null, getNow = get) {
   const before = baselineOf(await readStore(store, end, get), onsetGuard);
-  return fixFound(before, incidentOf(await readStore(store, now, getNow)), reading, 'monitoring');
+  return fixFound(before, incidentOf(await readStore(store, now, getNow)), reading, 'monitoring', service);
 }
 
 /** The same check on two sherlog-incident/1 documents instead of two reads of a store: the incident's own 10 minutes
     (the file its run investigated, read as it was: with no onset guard) and the 10 after the rollback
     (src/fix-check.js verifyAttachedFix). The file after is read first, so a malformed one is refused before the
     incident's is judged. */
-export function verifyFileFix(beforeDoc, afterDoc, reading = null) {
+export function verifyFileFix(beforeDoc, afterDoc, reading = null, service = null) {
   const after = incidentOf(afterDoc);
-  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload');
+  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload', service);
 }
 
 /** The incident's 10 minutes as the engine reads them, refused when their end is not abnormal against their start. */
@@ -288,9 +289,30 @@ function baselineOf(doc, onsetGuard) {
   return before;
 }
 
-/** Every reading's last minute after the rollback against the incident's healthy baseline; `method` names the source. */
-function fixFound(before, after, reading, method) {
+/** Every reading's last minute after the rollback against the incident's healthy baseline; `method` names the source.
+    `partly`: not cleared, but the outage's symptoms stopped (symptomsStopped), which is said and never verifies. */
+function fixFound(before, after, reading, method, service) {
   const still = stillAbnormal(before, after);
   const outline = outlineAfter(after, reading);
-  return { cleared: !still.length, still_abnormal: still, method, ...(outline ? { after: outline } : {}) };
+  return { cleared: !still.length, ...(symptomsStopped(before, still, service) ? { partly: true } : {}), still_abnormal: still,
+    method, ...(outline ? { after: outline } : {}) };
+}
+
+// what may still be abnormal when the symptoms stopped: CPU and memory, by a store's names and by the app's own
+const RESOURCES = ['cpu', 'memory', 'cpu_pct', 'memory_mb'];
+
+/** Whether the outage's symptoms stopped though readings are `still` abnormal after rolling back `service`: the
+    incident's own last minute had a latency or error rate abnormal; `service` is read and none of its readings is
+    still abnormal; and every reading still abnormal is the CPU or memory of another service that reports its latency
+    or error rate, neither abnormal in the incident's last minute: it slows nobody down (a batch job, a cache
+    warm-up). So no latency or error rate is abnormal now, and a reading with no data now rules it out. The engine of
+    record's rollback proves an answer once latency and errors end (testbed/outage.py rollback_decision); this asks
+    more, and it never clears: the resolve gate still waits. Measured in eval/fixcheck.mjs. */
+function symptomsStopped(before, still, service) {
+  if (!service || !still.length || !Object.hasOwn(before.measured, service)) return false; // every service read reports a metric
+  const hurt = new Set(stillAbnormal(before, before).map((r) => r.split(' ')).filter(([, m]) => REQUESTS.includes(m)).map(([s]) => s));
+  return hurt.size > 0 && still.every((r) => {
+    const [s, m, gone] = r.split(' ');
+    return !gone && s !== service && RESOURCES.includes(m) && !hurt.has(s) && before.measured[s].some((x) => REQUESTS.includes(x));
+  });
 }

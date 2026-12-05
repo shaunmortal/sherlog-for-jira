@@ -146,6 +146,34 @@ test('the README figures for the fix check are what its records give', () => {
   says(`It did say not stopped after ${lab.falseAlarms} of ${lab.stopped} real fixes`);
 });
 
+test('the README figures for "the outage\'s symptoms stopped" are what the fix check records give', () => {
+  const { re2, lab, demo } = f.fixcheck;
+  const cpuOrMemory = (x) => / (cpu|memory)$/.test(x);
+  const fixes = load('fixcheck-lab.jsonl').filter((r) => r.stopped);
+  const missed = fixes.filter((r) => r.cleared === false);
+  const partly = missed.filter((r) => r.partly);
+  assert.equal(partly.length, lab.symptomsStopped);
+  assert.ok(partly.every((r) => r.decoy && r.still_abnormal.every((x) => x.startsWith(`${r.decoy} `) && cpuOrMemory(x))), 'each a hard outage whose decoy was still running');
+  says(`it now says the symptoms stopped after ${lab.symptomsStopped} of the ${lab.falseAlarms} where it said not stopped, each a hard outage whose decoy was still running`);
+  says(`The ${fixes.filter((r) => r.cleared).length} it said stopped are unchanged`);
+  const rest = missed.filter((r) => !r.partly);
+  const own = rest.filter((r) => r.still_abnormal.some((x) => x.startsWith(`${r.rolled_back} `)));
+  assert.ok(own.every((r) => r.still_abnormal.filter((x) => x.startsWith(`${r.rolled_back} `)).every((x) => x.endsWith(' cpu'))));
+  // that the others showed no latency or error rise in the incident's last minute: test/eval-fixcheck.test.js
+  says(`The other ${rest.length} stay not stopped: in ${own.length} the rolled-back service's own CPU was still up (every service's CPU, above), and in ${rest.length - own.length} the incident's last minute showed no latency or error rise`);
+  says(`Wrongly: after **${lab.falseSymptoms} of the ${lab.notStopped}** real wrong rollbacks, and on **${re2.falseSymptoms} of the ${re2.notStopped}** RE2 windows, whichever service had been rolled back`);
+  assert.equal(demo.symptomsStopped + demo.falseSymptoms, 0, 'the demo replay never says it');
+  // where only the CPU or memory of services other than the one rolled back was still abnormal: what the rule held back
+  const onlyElsewhere = (r) => r.stopped === false && r.still_abnormal.length > 0
+    && r.still_abnormal.every((x) => cpuOrMemory(x) && !x.startsWith(`${r.rolled_back} `));
+  const labOnly = load('fixcheck-lab.jsonl').filter(onlyElsewhere);
+  const re2Only = load('fixcheck-re2.jsonl').filter(onlyElsewhere);
+  assert.ok([...labOnly, ...re2Only].every((r) => !r.partly));
+  says(`${labOnly.length} of those ${lab.notStopped} rollbacks and ${re2Only.length} of those ${re2.notStopped} windows had only CPU or memory still abnormal`);
+  says(`It said not stopped on all ${labOnly.length + re2Only.length}, because`);
+  says(`for windows like those ${labOnly.length + re2Only.length}.`);
+});
+
 test('the README figures for "nothing stands out" are what its records give, design and held out apart', () => {
   const n = f.re2.nothingStandsOut;
   for (const [set, all] of [['quiet', 252], ['hidden', 252], ['real', 252]]) {

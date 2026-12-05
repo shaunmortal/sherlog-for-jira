@@ -19,17 +19,17 @@ const RUNS = [
 test('the totals count only finished runs, and say what each number is out of', () => {
   assert.deepEqual(summarize(RUNS), {
     finished: 4, running: 1, answered: 3, handedOver: 1, nothingStoodOut: 0,
-    rolledBack: 2, proved: 1, fixChecked: 0, fixVerified: 0, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
+    rolledBack: 2, proved: 1, fixChecked: 0, fixVerified: 0, fixPartly: 0, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
   });
   assert.deepEqual(summarize([]), {
-    finished: 0, running: 0, answered: 0, handedOver: 0, nothingStoodOut: 0, rolledBack: 0, proved: 0, fixChecked: 0, fixVerified: 0, reviewed: 0, confirmed: 0, duel: null,
+    finished: 0, running: 0, answered: 0, handedOver: 0, nothingStoodOut: 0, rolledBack: 0, proved: 0, fixChecked: 0, fixVerified: 0, fixPartly: 0, reviewed: 0, confirmed: 0, duel: null,
     truthKnown: 0, truthRight: 0,
   });
 });
 
 test('a row says what was run, the verdict, the proof and what the team said', () => {
   assert.deepEqual(toRow(RUNS[0]), { issueKey: 'INC-1', what: 'Drill: payments · latency', verdict: 'payments · very likely',
-    answered: true, proof: 'Outage stopped', proved: true, team: 'n/a: the lab knows the truth', review: 'https://x/p', when: 3 });
+    answered: true, proof: 'Outage stopped', proved: true, partly: false, team: 'n/a: the lab knows the truth', review: 'https://x/p', when: 3 });
   assert.equal(toRow(RUNS[2]).verdict, 'Handed to a person · first suspect catalog');
   assert.equal(toRow(RUNS[2]).proof, 'Outage kept going');
   assert.equal(toRow(RUNS[3]).verdict, 'Working…');
@@ -52,6 +52,18 @@ test("a verified fix is the proof for a team's own incident", () => {
   assert.equal(toRow(run).proved, true);
   assert.equal(toRow({ ...run, fixCheck: { cleared: false, service: 'cart' } }).proof, 'Fix did not clear it');
   assert.deepEqual(slim('run:INC-4', run).fixCheck, run.fixCheck);
+});
+
+test("a fix check whose symptoms stopped is shown so, neither proved nor failed, and counted apart from fixes verified", () => {
+  const partly = { issueKey: 'INC-4', kind: 'monitoring', phase: 'done', updatedAt: 1, verdict: { answer: 'checkout', causes: [] },
+    fixCheck: { cleared: false, partly: true, service: 'checkout', method: 'monitoring', stillAbnormal: ['cache memory'] } };
+  assert.deepEqual([toRow(partly).proof, toRow(partly).proved, toRow(partly).partly], ['Symptoms stopped', false, true]);
+  assert.equal(propertyOf(partly).proof, 'symptoms_stopped');
+  const verified = { ...partly, fixCheck: { cleared: true, service: 'checkout', method: 'monitoring', stillAbnormal: [] } };
+  const t = summarize([partly, verified, { ...partly, fixCheck: { cleared: false } }]);
+  assert.deepEqual([t.fixChecked, t.fixVerified, t.fixPartly], [3, 1, 1]);
+  // a lab rollback is the proof shown first, and it is never partly
+  assert.equal(toRow({ ...partly, rollback: { service: 'checkout', proves: false } }).partly, false);
 });
 
 test("the team's fix checks are counted apart from the lab's rollbacks", () => {

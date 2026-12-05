@@ -3,7 +3,7 @@
 // progress and an error, and what their clicks send.
 import { test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
+import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING, answer, calls, openPage, settle, textOf } from './ui-render.js';
 import { LATE_RECORD, QUIET_RECORD } from '../src/frontend/verdict-words.js';
 import { cleanFeedback } from '../src/feedback.js';
 import { slim } from '../src/dashboard.js';
@@ -200,6 +200,18 @@ test("once the fix is verified, the one next step is Write the review, under the
   assert.equal(words.indexOf('Write the review'), words.indexOf('Confluence space') + 1, 'the button comes right under the picker');
   assert.deepEqual(panel.messages()[0], { title: 'The fix is verified', appearance: 'success',
     text: 'After the team rolled back payment, every reading is back to normal: the fix worked.' });
+});
+
+test("once the outage's symptoms stopped, the panel says what is still abnormal elsewhere, verifies nothing, and offers Check again", async () => {
+  const partly = { ...VERIFIED, cleared: false, partly: true, stillAbnormal: ['cache memory'] };
+  const { panel, line } = await verdictOf({ ...DEPLOYED, rollbackKey: 'OPS-42', fixCheck: partly });
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Check again']);
+  assert.deepEqual(panel.messages()[0], { title: "The outage's symptoms stopped", appearance: 'information',
+    text: "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving." });
+  // among the verdict's checks: a fact, with no tick or cross, never the green of a verified fix
+  const check = panel.all('Lozenge').find((l) => textOf(l).includes('Symptoms stopped'));
+  assert.deepEqual([textOf(check), check.props.appearance], ['Symptoms stopped, fix not verified', 'default']);
+  assert.ok(panel.buttons().includes('Resolve without the fix check'), 'the resolve gate still waits, so the sign-off stays');
 });
 
 test('while Sherlog works: where it is, what it is doing, and the no-AI first look, with no controls to start again', async () => {

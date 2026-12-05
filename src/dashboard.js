@@ -47,6 +47,7 @@ export function summarize(runs) {
     // on the team's own incidents: after their rollback, did the outage stop?
     fixChecked: done.filter((r) => r.fixCheck).length,
     fixVerified: done.filter((r) => r.fixCheck?.cleared).length,
+    fixPartly: done.filter((r) => r.fixCheck?.partly).length, // the symptoms stopped: said, never counted as verified
     reviewed: reviewed.length,
     confirmed: reviewed.filter((r) => r.feedback.right).length,
     duel: lastDuel ? lastDuel.duel.score : null,
@@ -81,18 +82,25 @@ function teamText(run) {
   return run.feedback.right ? 'Confirmed' : `Corrected${run.feedback.cause ? `: ${run.feedback.cause}` : ''}`;
 }
 
-/** One table row: what was run, the verdict, the proof, what the team said, the review. */
+function fixText(fix) {
+  if (fix.cleared) return 'Fix verified';
+  return fix.partly ? 'Symptoms stopped' : 'Fix did not clear it';
+}
+
+/** One table row: what was run, the verdict, the proof, what the team said, the review. `partly`: the proof is that
+    the outage's symptoms stopped after the team's rollback, which is not a proof. */
 export function toRow(run) {
   return {
     issueKey: run.issueKey, what: what(run), verdict: verdictText(run), answered: !!run.verdict?.answer,
-    proof: run.rollback ? (run.rollback.proves ? 'Outage stopped' : 'Outage kept going')
-      : run.fixCheck ? (run.fixCheck.cleared ? 'Fix verified' : 'Fix did not clear it') : 'n/a',
-    proved: !!(run.rollback?.proves || run.fixCheck?.cleared), team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
+    proof: run.rollback ? (run.rollback.proves ? 'Outage stopped' : 'Outage kept going') : run.fixCheck ? fixText(run.fixCheck) : 'n/a',
+    proved: !!(run.rollback?.proves || run.fixCheck?.cleared), partly: !run.rollback && !!run.fixCheck?.partly,
+    team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
   };
 }
 
 /** The verdict as the issue property `sherlog.verdict`, indexed for JQL: `sherlogState = answered` (or handed_over,
-    nothing_stands_out), `sherlogRoot = payments`, `sherlogProof = fix_failed`. Searchable, never trusted: app storage
+    nothing_stands_out), `sherlogRoot = payments`, `sherlogProof = fix_failed` (or fix_verified, symptoms_stopped,
+    rollback_stopped, rollback_failed, none). Searchable, never trusted: app storage
     is the record. */
 export function propertyOf(run) {
   const v = run?.verdict || {};
@@ -101,7 +109,7 @@ export function propertyOf(run) {
   if (run?.phase === 'failed') state = 'failed';
   else if (run?.phase === 'done') state = v.answer ? 'answered' : v.nothing ? 'nothing_stands_out' : 'handed_over';
   let proof = 'none';
-  if (run?.fixCheck) proof = run.fixCheck.cleared ? 'fix_verified' : 'fix_failed';
+  if (run?.fixCheck) proof = run.fixCheck.cleared ? 'fix_verified' : run.fixCheck.partly ? 'symptoms_stopped' : 'fix_failed';
   else if (run?.rollback) proof = run.rollback.proves ? 'rollback_stopped' : 'rollback_failed';
   return { state, root: v.answer || '', suspect: top?.service || '', confidence: Math.round(100 * (top?.confidence || 0)),
     proof, kind: run?.kind || '' };
