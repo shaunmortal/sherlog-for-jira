@@ -149,9 +149,8 @@ What is kept, logs, Teamwork Graph, the scopes and why each is asked for:
 
 For teams that want nothing to leave Atlassian. [`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog
 with a manifest of its own, registered as a separate app, that fetches nothing over the internet, and
-`forge eligibility` reported its production version eligible for Runs on Atlassian
-([record](docs/eligibility/2026-12-05-production.txt)); that version predates the alert intake (a static web trigger,
-which the program allows) and the hourly sweep, and the version with them is checked the same way once deployed. Both
+`forge eligibility` reports its production version eligible for Runs on Atlassian, with the alert intake (a static
+web trigger, which the program allows) and the hourly sweep ([record](docs/eligibility/2026-12-05-production-intake.txt)). Both
 editions run the same code. Incidents come in through the alert intake: Alertmanager or Grafana alerting POST their
 alert groups to its web trigger, and [`scripts/push-incident.mjs`](scripts/push-incident.mjs), run inside your
 network, sends each incident's 10 minutes and the 10 minutes after the rollback for the fix check. No Jira API token,

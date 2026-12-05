@@ -258,8 +258,8 @@ Jira calls anything.
   program." ([`docs/eligibility/2026-12-05-development.txt`](eligibility/2026-12-05-development.txt)), and after
   its production deploy, "The version of your app [2.1.0] that's deployed to [production] is eligible for the Runs on
   Atlassian program." ([`docs/eligibility/2026-12-05-production.txt`](eligibility/2026-12-05-production.txt)).
-  Those versions had no web trigger or scheduled trigger: the version with the alert intake and the sweep is put to
-  `forge eligibility` the same way once deployed.
+  Those versions had no web trigger or scheduled trigger. Production 2.2.0, with the alert intake and the sweep, is
+  eligible too ([`docs/eligibility/2026-12-05-production-intake.txt`](eligibility/2026-12-05-production-intake.txt)).
 - **What is checked without registering.** [`test/edition.test.js`](../test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
