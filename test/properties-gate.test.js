@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { MIN_REASON, checkResolve, cleanReason, gateDecision, needsFixCheck, signoffKey } from '../src/gate.js';
 import { RUNS_PER_DAY, RUNS_PER_HOUR, countRun } from '../src/limits.js';
-import { BANDS, SOURCE, bandOf, sureRecord, sureWords } from '../src/calibration.js';
+import { BANDS, METRICS_ONLY, SOURCE, bandOf, sureRecord, sureWords } from '../src/calibration.js';
 import { LOOK_BACK_SECONDS, ONSET_GUARD_TICKS, earliestAlert, onsetLine, onsetOf } from '../src/onset.js';
 import { ANSWER_CONFIDENCE, buildVerdict } from '../src/engine/tools.js';
 import { holds } from './arbitraries.js';
@@ -161,12 +161,15 @@ holds('every confidence from 0 to 1, and a missing one, falls in one band: the h
   assert.ok(BANDS.slice(0, BANDS.indexOf(band)).every((higher) => value < higher.min));
   assert.equal(sureWords(confidence), band.words);
   assert.equal(sureRecord(confidence), `suspects this sure were right ${band.right} times in ${band.of} on ${SOURCE}`);
+  const m = METRICS_ONLY[BANDS.indexOf(band)];
+  assert.equal(sureRecord(confidence, 'monitoring'), `suspects this sure were right ${m.right} times in ${m.of} when Sherlog read real outages from metrics alone`);
 });
 
-holds('a surer suspect never gets less sure words, nor a worse record', [probability, probability], (a, b) => {
+holds('a surer suspect never gets less sure words, nor a worse record, from logs or from metrics alone', [probability, probability], (a, b) => {
   const [low, high] = [Math.min(a, b), Math.max(a, b)];
-  assert.ok(BANDS.indexOf(bandOf(high)) <= BANDS.indexOf(bandOf(low)));
-  assert.ok(bandOf(high).right / bandOf(high).of >= bandOf(low).right / bandOf(low).of);
+  const [hi, lo] = [BANDS.indexOf(bandOf(high)), BANDS.indexOf(bandOf(low))];
+  assert.ok(hi <= lo);
+  for (const record of [BANDS, METRICS_ONLY]) assert.ok(record[hi].right / record[hi].of >= record[lo].right / record[lo].of);
 });
 
 holds('"unsure" is said exactly of the confidences the engine hands to a person: the words and the 80% rule agree', [probability], (confidence) => {
@@ -182,6 +185,8 @@ test('the bands start at 0, fall in order, and together count every one of the 2
   assert.equal(BANDS.reduce((sum, b) => sum + b.of, 0), 252);
   assert.equal(SOURCE, '252 real outages');
   assert.deepEqual(BANDS.map((b) => b.words), ['very likely', 'likely', 'unsure']);
+  assert.equal(METRICS_ONLY.length, BANDS.length);
+  assert.ok(METRICS_ONLY.every((b) => b.right >= 0 && b.right <= b.of));
 });
 
 // --- where a new incident's start is taken from ------------------------------------------------------------------

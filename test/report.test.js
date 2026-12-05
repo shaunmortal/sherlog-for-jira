@@ -117,9 +117,10 @@ test('a fix check that ran by itself says so first, naming the request whose res
   assert.ok(toText(run).includes('Checked by itself when INC-7 was resolved.')); // Rovo hears it too
 });
 
-test('a verdict from monitoring says its calibration was measured on runs that read logs, which monitoring does not', () => {
+test('a verdict from monitoring quotes the calibration of runs that read metrics alone, as monitoring does', () => {
   const fromStore = { ...DONE, kind: 'monitoring' };
   const howSure = texts(toAdf(fromStore)).join('');
-  assert.match(howSure, /right 165 times in 167 on 252 real outages, read with their logs \(from your monitoring Sherlog reads metrics only\)/);
-  assert.doesNotMatch(texts(toAdf({ ...DONE, kind: 'upload' })).join(''), /metrics only/);
+  assert.match(howSure, /right 61 times in 62 when Sherlog read real outages from metrics alone/);
+  assert.doesNotMatch(howSure, /252 real outages/);
+  assert.doesNotMatch(texts(toAdf({ ...DONE, kind: 'upload' })).join(''), /metrics alone/);
 });

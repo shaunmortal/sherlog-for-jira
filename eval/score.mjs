@@ -53,6 +53,24 @@ export function bands(records, truth) {
   return out;
 }
 
+/** The app's own monitoring path (eval/live.mjs): metrics only, with the call graph and without. */
+function appPath(rows, truth) {
+  const rule = (r) => fold(r.rule_top);
+  const answered = rows.filter((r) => r.answer);
+  return {
+    sherlog: ac1(rows, truth),
+    noAiRule: ac1(rows, truth, rule),
+    answered: answered.length,
+    rightWhenAnswered: answered.filter((r) => truth.get(r.case_id).has(r.answer)).length,
+    ruleWhenAnswered: ac1(answered, truth, rule).right,
+  };
+}
+
+/** The calibration bands on that path, over both conditions: the first suspect the verdict shows, by how sure. */
+function appPathBands(rows, truth) {
+  return bands(rows.map((r) => ({ case_id: r.case_id, causes: r.confidence == null ? [] : [{ service: r.top, confidence: r.confidence }] })), truth);
+}
+
 export function figures() {
   const re2 = truthOf(folded(load('re2-truth.jsonl')));
   const sherlog = folded(load('re2-sherlog.jsonl'));
@@ -71,6 +89,9 @@ export function figures() {
       generalAgent: ac1(folded(load('re2-general-agent.jsonl')), re2),
       vsGeneralAgent: paired(sherlog, folded(load('re2-general-agent.jsonl')), re2),
       bands: bands(sherlog, re2),
+      appPath: Object.fromEntries([['graph', true], ['noGraph', false]].map(([k, g]) =>
+        [k, appPath(folded(load('re2-app-path.jsonl')).filter((r) => r.graph === g), re2)])),
+      appPathBands: appPathBands(folded(load('re2-app-path.jsonl')), re2),
     },
     opsLite: {
       sherlog: ac1(load('ops-lite-sherlog.jsonl'), ops),

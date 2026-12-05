@@ -11,6 +11,7 @@ import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 import { graphRanking } from '../src/engine/checks.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
 import { investigateAuto, patient } from '../src/engine/agent.js';
+import Anthropic from '@anthropic-ai/sdk';
 import { meteredChat } from './anthropic-chat.mjs';
 import { load } from './score.mjs';
 
@@ -51,15 +52,21 @@ const doneKeys = existsSync(OUT) ? readFileSync(OUT, 'utf8').trim().split('\n').
 const done = new Set(doneKeys);
 const todo = sample.flatMap((id) => [true, false].map((graph) => ({ id, graph }))).filter((t) => !done.has(`${t.id}|${t.graph}`));
 
-const meter = meteredChat();
-const chat = patient(meter.chat, (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+// one meter per case on a shared client, so a case's cost is its own calls even with workers running side by side
+const client = new Anthropic();
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let spentBefore = 0; // dollars of finished cases
+const meters = new Set(); // cases in flight
+const spent = () => spentBefore + [...meters].reduce((a, m) => a + m.spent(), 0);
 const queries = Object.fromEntries(Object.keys(FROM).map((q) => [q, q]));
 let inFlight = 0;
 let finished = 0;
 
 async function one({ id, graph }) {
   const doc = JSON.parse(readFileSync(`${DOCS}/${id}.json`, 'utf8'));
-  const before = meter.spent();
+  const meter = meteredChat(client);
+  meters.add(meter);
+  const chat = patient(meter.chat, sleep);
   const row = { case_id: id, graph };
   try {
     const inc = readDoc(await fetchDocument({ url: 'https://prom.example', queries, ...(graph ? { calls: doc.calls } : {}) }, END, storeOf(doc)));
@@ -71,19 +78,21 @@ async function one({ id, graph }) {
   } catch (err) {
     row.error = err.message;
   }
-  row.cost_usd = Math.round((meter.spent() - before) * 1e6) / 1e6;
+  meters.delete(meter);
+  spentBefore += meter.spent();
+  row.cost_usd = Math.round(meter.spent() * 1e6) / 1e6;
   appendFileSync(OUT, JSON.stringify(row) + '\n');
   finished += 1;
-  console.log(`${finished}/${todo.length} ${id} graph=${graph} top=${row.top} answer=${row.answer} $${row.cost_usd} (total $${meter.spent().toFixed(2)})`);
+  console.log(`${finished}/${todo.length} ${id} graph=${graph} top=${row.top} answer=${row.answer} $${row.cost_usd} (total $${spent().toFixed(2)})`);
 }
 
 const queue = [...todo];
 await Promise.all(Array.from({ length: Number(values.workers) }, async () => {
-  while (queue.length && meter.spent() + (inFlight + 1) * RESERVE <= BUDGET) {
+  while (queue.length && spent() + (inFlight + 1) * RESERVE <= BUDGET) {
     const next = queue.shift();
     inFlight += 1;
     await one(next);
     inFlight -= 1;
   }
 }));
-console.log(`done: ${finished} runs, $${meter.spent().toFixed(2)}; ${queue.length} not started`);
+console.log(`done: ${finished} runs, $${spent().toFixed(2)}; ${queue.length} not started`);

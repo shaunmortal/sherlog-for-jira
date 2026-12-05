@@ -11,6 +11,11 @@ export const BANDS = [
   { min: 0, words: 'unsure', right: 24, of: 38 }, // under 80%: always handed to a person
 ];
 
+// The same bands on the app's own monitoring path, which reads metrics only: 60 of those outages (20 per system),
+// each served from a Prometheus-shaped store with the call graph and without (eval/live.mjs, its records in
+// eval/records/re2-app-path.jsonl; a test keeps these equal to them).
+export const METRICS_ONLY = [{ right: 61, of: 62 }, { right: 24, of: 27 }, { right: 8, of: 18 }];
+
 /** The band a stated confidence falls in. */
 export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.min);
 
@@ -18,9 +23,10 @@ export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.m
 export const sureWords = (confidence) => bandOf(confidence).words;
 
 /** What that band has meant: "suspects this sure were right 165 times in 167 on 252 real outages". Those runs read
-    the services' logs too; a run from a team's monitoring reads metrics only, so its sentence says so. */
+    the services' logs too; a run from a team's monitoring reads metrics only, so it quotes the metrics-only runs. */
 export function sureRecord(confidence, kind) {
   const b = bandOf(confidence);
-  const said = `suspects this sure were right ${b.right} times in ${b.of} on ${SOURCE}`;
-  return kind === 'monitoring' ? `${said}, read with their logs (from your monitoring Sherlog reads metrics only)` : said;
+  if (kind !== 'monitoring') return `suspects this sure were right ${b.right} times in ${b.of} on ${SOURCE}`;
+  const m = METRICS_ONLY[BANDS.indexOf(b)];
+  return `suspects this sure were right ${m.right} times in ${m.of} when Sherlog read real outages from metrics alone`;
 }

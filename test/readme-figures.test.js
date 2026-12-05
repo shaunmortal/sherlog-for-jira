@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { figures, load } from '../eval/score.mjs';
-import { BANDS } from '../src/calibration.js';
+import { BANDS, METRICS_ONLY } from '../src/calibration.js';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
 const f = figures();
@@ -35,6 +35,19 @@ test('the README claims about answers, hand-overs and the general agent are what
 test('the calibration the verdicts quote is what the records give', () => {
   const { high, mid, low } = f.re2.bands;
   assert.deepEqual(BANDS.map((b) => [b.right, b.of]), [high, mid, low]);
+  const app = f.re2.appPathBands;
+  assert.deepEqual(METRICS_ONLY.map((b) => [b.right, b.of]), [app.high, app.mid, app.low]);
+});
+
+test('the README figures for the app\'s own monitoring path are what its records give', () => {
+  const { graph, noGraph } = f.re2.appPath;
+  assert.equal(graph.sherlog.n, 60);
+  assert.equal(noGraph.sherlog.n, 60);
+  says(`With the call graph Sherlog named the cause first in ${graph.sherlog.pct}% (the no-AI rule ${graph.noAiRule.pct}%)`);
+  says(`it answered ${graph.answered} on its own and ${graph.rightWhenAnswered} were right; the rule was right on ${graph.ruleWhenAnswered} of those ${graph.answered}`);
+  says(`Without the call graph: ${noGraph.sherlog.pct}% (the rule ${noGraph.noAiRule.pct}%); it answered ${noGraph.answered} and ${noGraph.rightWhenAnswered} were right (the rule ${noGraph.ruleWhenAnswered})`);
+  const { high, mid } = f.re2.appPathBands;
+  says(`right ${high[0]} times in ${high[1]} at "very likely" and ${mid[0]} in ${mid[1]} at "likely"`);
 });
 
 test('the README says where the hand-overs came from, as the records do', () => {

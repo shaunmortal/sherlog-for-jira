@@ -102,16 +102,23 @@ run.
 
 - **When it answers on its own, it is usually right.** On the 252 outages it answered 214, and 208 were right. It
   handed the other 38 to a person.
+- **From your monitoring, which reads metrics only.** The runs above read logs too (the RE2 runs made 639 log calls),
+  so the app's own path was measured on its own: 60 of the RE2 outages (20 per system), each served from a
+  Prometheus-shaped store and read by this app's JavaScript engine on Claude, with the call graph and without
+  ([`eval/live.mjs`](eval/live.mjs), records in [`eval/records/re2-app-path.jsonl`](eval/records/re2-app-path.jsonl)).
+  With the call graph Sherlog named the cause first in 80% (the no-AI rule 81.7%), and it answered 48 on its own and
+  46 were right; the rule was right on 43 of those 48. Without the call graph: 75% (the rule 78.3%); it answered 41
+  and 39 were right (the rule 38). On metrics alone the AI does not name the cause first more often than the rule.
+  What it adds is knowing when it is unsure: its suspects were right 61 times in 62 at "very likely" and 24 in 27 at
+  "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs with logs.
 - **The design matters, not just the model.** The same model, given a code sandbox and the same telemetry, scored
   85.7% on the 252 outages. Case by case, Sherlog was right where that agent was wrong 22 times, and the reverse 5
   times (p = 0.0015).
 - **Limits.**
   - These are benchmark numbers, not numbers from your systems. **Was Sherlog right?** and the dashboard record how it
     does on yours.
-  - These runs read logs too (the RE2 runs made 639 log calls). Investigations from your monitoring read metrics only.
-    On that input, served from a Prometheus-shaped store, Sherlog's no-AI call-graph rule ranks the cause first in
-    84.5% of the 252 RE2 outages with a call graph and 76.6% without; the agent on this path is being measured with
-    [`eval/live.mjs`](eval/live.mjs).
+  - The metrics-only runs are 60 outages, not all 252, because of a fixed budget. On all 252, from metrics, the no-AI
+    rule ranks the cause first in 84.5% with a call graph and 76.6% without.
   - The OPS-Lite and RCABench rows ran the agent on a random part of each test set, because of a fixed budget.
   - Published numbers were computed on other inputs, so they are quoted and not paired.
   - On the bank's data, a random forest trained on its labelled faults does better (84% against 79.1%).
@@ -265,13 +272,15 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,903 tests with no login, in about 7 seconds. Here is what they are, so the number means something:
+`npm test` runs 3,905 tests with no login, in about 9 seconds: 3,903 pass, and 2 are marked todo because they record
+two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
+reaches. Here is what they are, so the number means something:
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 685 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 687 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -308,7 +317,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,903 tests, no login
+npm test                                            # 3,905 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
