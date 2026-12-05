@@ -48,7 +48,7 @@ async function countSiteRun() {
 }
 
 const queue = new Queue({ key: 'sherlog-runs' });
-const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
+export const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped (the panel's, and src/sweep.js)
 const KINDS = new Set(['drill', 'moriarty', 'upload', 'sample', 'monitoring']);
 // investigated inside Atlassian on Atlassian-hosted Claude, billed to the app's developer: each site has a share
 export const LOCAL_KINDS = new Set(['upload', 'sample', 'monitoring']);

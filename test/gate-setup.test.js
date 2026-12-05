@@ -91,7 +91,7 @@ async function jira(path, opts = {}, who) {
   if (method === 'POST' && where === '/rest/api/3/workflows') {
     const ids = body.workflowIds ?? [...new Set(body.projectAndIssueTypes.map((p) => site.byType[p.issueTypeId]))];
     // with a status no workflow sent back uses, as when another workflow read is left as it is
-    return res({ statuses: [...STATUSES, UNUSED], workflows: site.workflows.filter((w) => ids.includes(w.id)) });
+    return res({ statuses: [...STATUSES, ...site.statuses, UNUSED], workflows: site.workflows.filter((w) => ids.includes(w.id)) });
   }
   const usages = /^\/rest\/api\/3\/workflow\/([^/]+)\/projectUsages$/.exec(where);
   if (method === 'GET' && usages) {
@@ -126,7 +126,7 @@ beforeEach(() => {
     forgeRules: [{ id: OTHER_ARI, name: 'Linked issues', ruleKey: 'forge:expression-validator', ruleType: 'Validator' },
       { id: ARI, name: 'Sherlog fix check', ruleKey: 'forge:expression-validator', ruleType: 'Validator', description: 'An incident Sherlog answered' },
       { id: ARI.replace('sherlog-fix-gate', 'sherlog-fix-gate-condition'), name: 'Not ours', ruleKey: 'forge:expression-condition', ruleType: 'Condition' }],
-    projects: [], issues: {}, fail: {}, taskId: null,
+    projects: [], issues: {}, fail: {}, taskId: null, statuses: [],
   };
 });
 
@@ -244,12 +244,53 @@ test('a validator added by hand is left alone and not counted as Sherlog\'s: onl
 
 test('a transition into Done added later is gated on the next click, and Sherlog remembers both changes', async () => {
   await call('gate:add', { project: 'INC' });
-  site.workflows[0].transitions.push(transition('51', 'Cancel', 'GLOBAL', '10012'));
+  site.workflows[0].transitions.push(transition('51', 'Mitigated', 'GLOBAL', '10012'));
   const again = await call('gate:add', { project: 'INC' });
-  assert.deepEqual(without(again, 'gate'), { done: 'added', project: 'INC', changed: [{ workflow: 'Incident workflow', transitions: ['Cancel'] }],
+  assert.deepEqual(without(again, 'gate'), { done: 'added', project: 'INC', changed: [{ workflow: 'Incident workflow', transitions: ['Mitigated'] }],
     kept: [{ workflow: 'Incident workflow', transitions: ['Resolve', 'Close'] }] });
   assert.deepEqual(store.get(GATE_KEY).workflows, [{ id: 'wf-inc', name: 'Incident workflow',
-    transitions: [{ id: '21', name: 'Resolve' }, { id: '31', name: 'Close' }, { id: '51', name: 'Cancel' }] }]);
+    transitions: [{ id: '21', name: 'Resolve' }, { id: '31', name: 'Close' }, { id: '51', name: 'Mitigated' }] }]);
+});
+
+// statuses in the Done category that close an incident without resolving it, as Jira Service Management names them
+const closing = (id, name) => ({ id, name, statusCategory: 'DONE', statusReference: id, scope: { type: 'GLOBAL' }, description: '' });
+const FALSE_ALARM = [closing('10020', 'Canceled'), closing('10021', "Won't Do"), closing('10022', 'Declined'), closing('10023', 'Rejected'),
+  closing('10024', 'Duplicate'), closing('10025', 'Cancelled'), closing('10026', 'WON’T FIX')];
+
+test('a transition that closes a false alarm is never gated, by its own name or its status\'s, and the answer names each one left alone', async () => {
+  site.statuses = FALSE_ALARM;
+  site.workflows[0].statuses.push(...FALSE_ALARM.map((st) => ({ statusReference: st.statusReference, layout: { x: 0, y: 0 }, properties: {}, deprecated: false })));
+  site.workflows[0].transitions.push(
+    transition('51', 'Cancel', 'GLOBAL', '10013'), // into Closed, but named Cancel
+    transition('52', 'CLOSE AS DUPLICATE', 'GLOBAL', '10012'),
+    transition('53', 'Canceled by requester', 'GLOBAL', '10012'),
+    transition('54', 'Rejected', 'GLOBAL', '10013'),
+    ...FALSE_ALARM.map((s, i) => transition(String(60 + i), `Close ${i}`, 'GLOBAL', s.statusReference)), // by the status's name alone
+  );
+  const added = await call('gate:add', { project: 'INC' });
+  const leftAlone = [{ workflow: 'Incident workflow', transitions: ['Cancel', 'CLOSE AS DUPLICATE', 'Canceled by requester', 'Rejected',
+    ...FALSE_ALARM.map((_, i) => `Close ${i}`)] }];
+  assert.deepEqual(without(added, 'gate'), { done: 'added', project: 'INC',
+    changed: [{ workflow: 'Incident workflow', transitions: ['Resolve', 'Close'] }], kept: [], leftAlone });
+  const sentWorkflow = updates()[0].body.workflows[0];
+  assert.deepEqual(sentWorkflow.transitions.filter((t) => Number(t.id) > 50).map((t) => t.validators), Array(11).fill([]), 'not one of them gated');
+  assert.equal(sentWorkflow.changeSummary, 'Sherlog added its fix check validator to Resolve, Close.');
+  assert.deepEqual(store.get(GATE_KEY).workflows[0].transitions, [{ id: '21', name: 'Resolve' }, { id: '31', name: 'Close' }]);
+  assert.deepEqual(updates()[0].body.statuses.map((s) => s.name), ['Open', 'Work in progress', 'Resolved', 'Closed', ...FALSE_ALARM.map((s) => s.name)]);
+  // the next click says the same, and changes nothing
+  assert.deepEqual(without(await call('gate:add', { project: 'INC' }), 'gate'), { done: 'already', project: 'INC', changed: [],
+    kept: [{ workflow: 'Incident workflow', transitions: ['Resolve', 'Close'] }], leftAlone });
+  assert.equal(updates().length, 1);
+});
+
+test('a workflow whose every transition into Done closes a false alarm is refused: there is nothing to gate', async () => {
+  site.statuses = FALSE_ALARM.slice(0, 1);
+  site.workflows = [incidentWorkflow({ transitions: [transition('51', 'Cancel', 'GLOBAL', '10013'), transition('52', 'Withdraw', 'GLOBAL', '10020'),
+    transition('11', 'Start work', 'DIRECTED', '10011')] })];
+  assert.deepEqual(await call('gate:add', { project: 'INC' }), { refused: '"Incident workflow" has no transition that resolves an incident: '
+    + "its transitions into the Done category (Cancel, Withdraw) close it as cancelled, declined, rejected, won't do or a duplicate, "
+    + 'which the gate leaves alone. Sherlog changed nothing.' });
+  assert.deepEqual(updates(), []);
 });
 
 test('each incident work type with a workflow of its own is gated, in one change; a workflow shared by two of them once', async () => {

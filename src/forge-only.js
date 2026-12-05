@@ -5,5 +5,5 @@ import { turnOffEgress } from './edition.js';
 
 turnOffEgress();
 
-export { fixGate, getVerdict, handler, monitoringAction, onAttachmentEvent, onIssueCreated, onIssueUpdated, reviewAction,
-  runJob, sampleAction, whyNotService } from './index.js';
+export { fixGate, getVerdict, handler, intake, monitoringAction, onAttachmentEvent, onIssueCreated, onIssueUpdated, reviewAction,
+  runJob, sampleAction, sweep, whyNotService } from './index.js';

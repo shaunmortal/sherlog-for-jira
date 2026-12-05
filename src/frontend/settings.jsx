@@ -10,6 +10,7 @@ import { MAX_LINES, PER_SERVICE_LINES } from '../loki.js';
 import { MAX_LOG_CHARS } from '../engine/incident.js';
 import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 import { GateSetup } from './gate-setup.jsx';
+import { AlertIntake } from './intake.jsx';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
@@ -237,10 +238,13 @@ function App() {
   return (
     <Stack space="space.300">
       {noEgress ? (
-        <Text>
-          {NO_STORE} Each attached sherlog-incident/1 file is investigated by itself, inside Atlassian, on
-          Atlassian-hosted Claude, and its fix is checked from the file attached after the rollback.
-        </Text>
+        <>
+          <Text>
+            {NO_STORE} Each sherlog-incident/1 file it is sent, or that is attached, is investigated by itself, inside
+            Atlassian, on Atlassian-hosted Claude, and its fix is checked from the file of the 10 minutes after the rollback.
+          </Text>
+          <AlertIntake first />
+        </>
       ) : (
         <Text>
           Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
@@ -410,6 +414,7 @@ function App() {
           summary of each verdict, never a log line itself unless the verdict's own words quote one.
         </Text>
       )}
+      {!noEgress && <AlertIntake first={false} />}
     </Stack>
   );
 }

@@ -3,7 +3,7 @@
 
 // Forge storage's own condition builders, imported before the tests mock '@forge/kvs', so the code under test builds
 // its conditions as it does on Forge
-export { Filter, FilterConditions, Sort } from '@forge/kvs';
+export { Filter, FilterConditions, Sort, WhereConditions } from '@forge/kvs';
 
 /** Forge's `route`: each value URL-encoded, and URLSearchParams kept as they are, as Forge keeps them in a query. */
 export const route = (strings, ...values) => strings.reduce((out, s, i) => out + s
@@ -22,8 +22,10 @@ export function mypermissions(path, lacking) {
   return { ok: true, status: 200, json: async () => ({ permissions }) };
 }
 
-/** Forge storage's `set` over a Map, with its option to hand back the value it replaced (in one step, as Forge does). */
+/** Forge storage's `set` over a Map, with its option to hand back the value it replaced (in one step, as Forge does),
+    which Forge's types allow only with keyPolicy OVERRIDE. */
 export const setIn = (store) => async (key, value, options) => {
+  if (options?.returnValue && options.keyPolicy !== 'OVERRIDE') throw new Error('Forge returns a value only with keyPolicy OVERRIDE');
   const before = store.get(key);
   store.set(key, structuredClone(value));
   return options?.returnValue === 'PREVIOUS' && before !== undefined ? { key, value: before } : undefined;
@@ -37,7 +39,8 @@ const MOST_PER_BATCH = 25; // the keys Forge's storage takes at most in one batc
 /** Forge's custom entity store over a Map, each row kept as `<entity>/<key>` (and a plain key as itself), failing as
     Forge does: a set with keyPolicy FAIL_IF_EXISTS on a row that exists, and a transaction any of whose conditions
     does not hold on the rows as stored, which then writes nothing. Each failure is noted in `failed`. An index query
-    pages through the entity's rows by the attribute its index sorts on; batch reads and writes take up to 25 keys. */
+    pages through the entity's rows by the attribute its index sorts on, between two values when asked (`where`); batch
+    reads and writes take up to 25 keys. */
 export function entityStore(store, failed = []) {
   const at = (entityName, key) => (entityName ? `${entityName}/${key}` : key);
   const fail = (why) => { failed.push(why); throw new Error(why); };
@@ -68,15 +71,21 @@ export function entityStore(store, failed = []) {
     return builder;
   };
   const query = (entityName) => {
-    const asked = { range: null, sort: 'ASC', limit: 10, from: 0 };
+    const asked = { range: null, sort: 'ASC', limit: 10, from: 0, within: null };
     const builder = {
       index(name) { asked.range = INDEX_RANGES[name] ?? fail(`no index ${name}`); return builder; },
+      // the index's range attribute, between two values, both included; this fake knows BETWEEN only
+      where({ condition, values }) {
+        asked.within = condition === 'BETWEEN' ? values : fail(`this fake knows BETWEEN only, not ${condition}`);
+        return builder;
+      },
       sort(order) { asked.sort = order; return builder; },
       limit(n) { asked.limit = n > MOST_PER_QUERY ? fail(`a page of ${n} is more than Forge returns`) : n; return builder; },
       cursor(c) { asked.from = Number(c); return builder; },
       async getMany() {
         const own = `${entityName}/`;
-        const rows = [...store].filter(([k]) => k.startsWith(own)).map(([k, value]) => ({ key: k.slice(own.length), value }))
+        const inRange = (v) => !asked.within || (v[asked.range] >= asked.within[0] && v[asked.range] <= asked.within[1]);
+        const rows = [...store].filter(([k, v]) => k.startsWith(own) && inRange(v)).map(([k, value]) => ({ key: k.slice(own.length), value }))
           .sort((a, b) => (a.value[asked.range] - b.value[asked.range]) * (asked.sort === 'DESC' ? -1 : 1));
         const end = asked.from + asked.limit;
         return { results: structuredClone(rows.slice(asked.from, end)), ...(end < rows.length ? { nextCursor: String(end) } : {}) };

@@ -78,7 +78,7 @@ site.
 | What it does when there is nothing to find | [`eval/controls-rule.mjs`](../eval/controls-rule.mjs), [`eval/controls.mjs`](../eval/controls.mjs), records `controls-*.jsonl`; [`test/eval-controls.test.js`](../test/eval-controls.test.js) |
 | A guard on "very likely" was measured against a bar written first, and not shipped | [`very-likely-cap-protocol.md`](very-likely-cap-protocol.md), [`eval/very-likely-cap.mjs`](../eval/very-likely-cap.mjs), [`test/eval-very-likely-cap.test.js`](../test/eval-very-likely-cap.test.js) |
 | An investigation's model calls cost a mean $0.032 | `cost_usd` in [`eval/records/re2-sherlog.jsonl`](../eval/records/re2-sherlog.jsonl); [`test/readme-figures.test.js`](../test/readme-figures.test.js), "the cost per investigation the README quotes is what the records metered" |
-| The Forge-only edition is eligible for Runs on Atlassian | `forge eligibility` on the deployed versions: [development](eligibility/2026-12-05-development.txt), [production](eligibility/2026-12-05-production.txt); the manifest read against the program's six rules in [`test/edition.test.js`](../test/edition.test.js) |
+| The Forge-only edition is eligible for Runs on Atlassian | `forge eligibility` on the deployed versions: [development](eligibility/2026-12-05-development.txt), [production](eligibility/2026-12-05-production.txt) (both before the alert intake and the hourly sweep, which are put to it the same way once deployed); the manifest read against the program's six rules in [`test/edition.test.js`](../test/edition.test.js) |
 | The resolve gate keeps an incident open until the fix is verified, and fails open by default | [`test/gate.test.js`](../test/gate.test.js), "the gate refuses only an answer from monitoring whose fix has not cleared and nobody signed off"; checked on a live site: [`live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md) |
 | Each site is capped at 20 investigations an hour and 100 a day | [`src/limits.js`](../src/limits.js), [`test/limits.test.js`](../test/limits.test.js) |
 | Every control has a label, every image alt text, no status by colour alone | [`test/a11y.test.js`](../test/a11y.test.js); axe-core on the published app: [`a11y/2026-12-05.json`](a11y/2026-12-05.json) |
@@ -102,12 +102,14 @@ The counts, by kind, are in the [README](../README.md#tests-and-ci).
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 626 of 631 changes caught (99.2%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 638 of 643 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
   Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
   410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
-  reads the same.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.1% of branches, 99.6% of functions. The pages are
+  reads the same. Run on its own against their tests, the alert intake (`src/intake.js`), the webhook reader it shares
+  with the push script (`src/alerts.js`), the hourly sweep (`src/sweep.js`), the intake's limit and the gate's rule
+  for transitions it leaves alone: 597 of 597 caught (100%), one of them by a timeout (a loop made endless).
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a

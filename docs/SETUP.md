@@ -1,8 +1,8 @@
 # Set up Sherlog on your own site
 
 The demos need no setup ([JUDGE_GUIDE.md](JUDGE_GUIDE.md)). To run Sherlog on your own incidents, a Jira admin
-connects your monitoring here; a store in a private network pushes its incidents instead; and the resolve gate, if you
-want it, keeps incidents open until the fix is verified. How each part works inside is in
+connects your monitoring here; a store in a private network sends its incidents in instead, through the alert
+intake or the push script; and the resolve gate, if you want it, keeps incidents open until the fix is verified. How each part works inside is in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Contents:** [Connect your monitoring](#connect-your-monitoring) · [Limits today](#limits-today) ·
@@ -85,13 +85,78 @@ want it, keeps incidents open until the fix is verified. How each part works ins
 
 ## Store not reachable from the internet?
 
-Sherlog reads a connected store from Atlassian's servers, so a store in a private network cannot be connected. Push
-the incident's 10 minutes to Jira from inside your network instead, with
-[`scripts/push-incident.mjs`](../scripts/push-incident.mjs). Run it on any machine that reaches the store, with Node.js 24
-and a copy of this repository (no `npm install`). It takes the settings page's JSON (`queries`, `service_label`, and
-optionally `calls` and `rename`) or a preset, and builds the `sherlog-incident/1` file with the app's own code: the
-file the app would build from the store itself. It checks the file with the app's own reader and 2 MB limit before
-sending anything. Four modes:
+Sherlog reads a connected store from Atlassian's servers, so a store in a private network cannot be connected. Send
+the incident's 10 minutes from inside your network instead. There are two ways in, and the first needs no Jira API
+token.
+
+**The alert intake: straight into Forge, with no Jira API token.** Sherlog has a web trigger of its own
+([`src/intake.js`](../src/intake.js)). Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST to it with a
+secret a Jira admin makes in Sherlog settings:
+- a **firing alert group** (Alertmanager's webhook, version 4, or Grafana alerting's webhook contact point, version 1)
+  files one incident in the project picked in settings, titled and described from its earliest alert, as `--serve`
+  below does. With a store Sherlog can read (or the demo store) and automatic runs on, it is investigated from it at
+  once, as any new incident is; otherwise its description says to send its 10 minutes. A repeat notification of a
+  group already filed adds nothing; its **resolved** notification lets the group go (so its next outage is a new
+  incident) and, for an incident investigated from monitoring whose rollback request is done and whose fix is not yet
+  verified, checks the fix again from the store, as moving the request to done does. That record is kept in the
+  app's storage, so a restart forgets nothing;
+- a **`sherlog-incident/1` document** is checked as an attached file is (the engine's own reader, the 2 MB limit, an
+  after-window's two fields) before anything is written, then attached as the app to the work item `?issue=KEY`
+  names, or to the incident an after-window names, or to a new incident (`?summary=` its title), and investigated,
+  or its fix checked, exactly as an attached file is. Only work items of the intake's project are written to.
+
+Set it up in **Apps → Sherlog settings**, as a Jira admin:
+1. Under **Project for new incidents**, type the project's key and click **Save the project**. Sherlog asks Jira
+   whether it knows it.
+2. Click **Make the secret**. Sherlog shows it once, in a warning: copy it then. **Rotate the secret** makes a new
+   one, and the old one stops working at once. It is kept as a Forge secret and never sent back to a page.
+3. Copy the **Address, to POST to** (the URL Forge gives this installation's web trigger) and the receiver the page
+   shows for Alertmanager, which reads the secret from a file rather than holding it:
+
+```yaml
+receivers:
+  - name: sherlog
+    webhook_configs:
+      - url: https://…/x1/…   # the address in Sherlog settings
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/sherlog-intake-secret
+```
+
+For Grafana alerting, add a webhook contact point with the address, and the secret as the Authorization header's
+credentials (scheme Bearer). Then `push-incident.mjs` sends the 10 minutes with `--to-webtrigger`:
+
+```bash
+export SHERLOG_INTAKE_SECRET=...   # the secret from Sherlog settings
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --to-webtrigger https://…/x1/…              # a new incident
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --to-webtrigger https://…/x1/… --issue OPS-123
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --to-webtrigger https://…/x1/… --after --issue OPS-123
+```
+
+How it is kept safe. Forge's own documentation says "Web trigger URLs are publicly available and are not
+authenticated by the Forge platform", so the intake refuses everything until a secret is made, and then anything
+without it. Each check comes before the next, and the body is read only after the secret: a POST; one
+`Authorization: Bearer` header holding the secret, compared in constant time (their SHA-256 digests, so its length
+does not show); a body of at most 2,000,000 bytes; 240 requests an hour for the site (an alert group is sent again
+every few minutes while it fires, and the investigations it starts still count toward the site's 20 an hour); JSON
+that is one of the two shapes above; a project picked.
+Its response is static (`response: type: static` in the manifest): the function names one of eight outputs, each with
+fixed words, so nothing of the site's goes back to whoever calls it, and the Forge-only edition stays eligible for
+Runs on Atlassian ("only `static` web triggers are eligible", Forge's manifest reference). The caller learns 202
+(taken), 400 (not something Sherlog reads, or a work item outside the intake's project), 401 (no secret), 405 (not a
+POST), 409 (no project picked yet), 413, 429, or 500 (Sherlog or Jira failed: Alertmanager sends it again).
+Atlassian attaches no user to a web trigger's call, so every write is the app's, and Jira tells Sherlog's own
+triggers nothing of the app's own work items and attachments: the intake hands each to them itself. A web trigger
+runs for at most 55 seconds, so the investigation is queued as every other is.
+
+**Jira's REST API, with an API token.** [`scripts/push-incident.mjs`](../scripts/push-incident.mjs) also attaches the
+file to Jira itself. Run it on any machine that reaches the store, with Node.js 24 and a copy of this repository (no
+`npm install`). It takes the settings page's JSON (`queries`, `service_label`, and optionally `calls` and `rename`) or
+a preset, and builds the `sherlog-incident/1` file with the app's own code: the file the app would build from the
+store itself. It checks the file with the app's own reader and 2 MB limit before sending anything, to the intake as
+above or to Jira. Four modes with Jira:
 
 ```bash
 export STORE_TOKEN=...   # only if the store needs one, as settings take it
@@ -116,8 +181,8 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   notification for a group already filed adds nothing; its resolved notification (keep `send_resolved` on) lets the
   next one file anew. This is kept in memory. When the store or Jira fails, the script answers 500 and Alertmanager
   sends the notification again.
-- **Tokens** come from the environment and are never printed. The Jira account needs Create attachments (and Create
-  work items for a new incident).
+- **Tokens** come from the environment and are never printed, the intake's secret too. The Jira account needs Create
+  attachments (and Create work items for a new incident).
 - **What the app does.** The attachment starts an investigation by itself, as any attached `sherlog-incident/1` file
   does: the app reads the file inside Atlassian and fetches nothing for that incident. The verdict, comment, rollback
   request and review work as usual. The deploy check reads the store, so these incidents don't get it. If the site
@@ -138,9 +203,9 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   KEY (Sherlog)") reaches a done status, it attaches the after-window once. A declined or cancelled request does not
   count, as in the app. A failed read or attach is tried again at the next poll. It stops asking after a week, and
   like the alert groups this is kept in memory: after a restart, push with `--after`.
-- **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
-  lab and the store address an admin approves), so it is still not eligible. The
-  [Forge-only edition](ARCHITECTURE.md#forge-only-edition-runs-on-atlassian) is this path alone, with no egress declared.
+- **Not Runs on Atlassian.** Neither way in changes the egress the app declares. As published it still declares
+  egress (Sherlog's lab and the store address an admin approves), so it is still not eligible. The
+  [Forge-only edition](ARCHITECTURE.md#forge-only-edition-runs-on-atlassian) is these paths alone, with no egress declared.
 
 ## Optional: keep incidents open until the fix is verified
 
@@ -153,15 +218,21 @@ gate for me**. Sherlog, as the app, after checking that the person asking is a J
 1. reads the project's incident work types, and the workflow each uses (`POST /rest/api/3/workflows`, by project and
    work type);
 2. refuses, changing nothing and saying why, a workflow that is read-only (such as Jira's built-in one), one that
-   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition into a status
-   in the Done category, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
-3. adds Sherlog fix check to each transition into a Done-category status that lacks it (not the create transition),
-   sending each workflow back as it read it, with that one validator more, at the version it read, so a change made
+   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition that resolves
+   an incident, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
+3. adds Sherlog fix check to every transition that resolves an incident and lacks it: each transition into a
+   Done-category status (not the create transition), except one that closes the incident without resolving it, so a
+   false alarm can always be closed. Left alone is any transition whose own name or whose target status's name says
+   cancel, cancelled or canceled, declined, rejected, won't do or won't fix, duplicate, abandoned or withdrawn (in any
+   case: the same rule that keeps a declined or cancelled rollback request from running the fix check). It sends
+   each workflow back as it read it, with that one validator more, at the version it read, so a change made
    meanwhile is refused rather than overwritten (`POST /rest/api/3/workflows/update`). The workflow's history shows
    "Sherlog added its fix check validator to Resolve, Close."
 
-It says exactly what it changed: "Added Sherlog fix check to "Incident workflow": Resolve, Close. Nothing else in the
-workflow changed." A second click finds it already there and changes nothing. Settings then say "Resolve gate: on for
+It says exactly what it changed, and what it left alone: "Added Sherlog fix check to "Incident workflow": Resolve,
+Close. Left alone, as they close without resolving (cancelled, declined, rejected, won't do or a duplicate):
+"Incident workflow": Cancel. Nothing else in the workflow changed." A second click finds it already there and
+changes nothing. Settings then say "Resolve gate: on for
 INC, fails open" with the workflow and transitions, and an incident's **Root cause** glance has one line, "Resolve gate
 on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel."
 **Remove the gate** takes off only the validators Sherlog added, from the transitions it added them to: one an admin
@@ -177,7 +248,8 @@ answered from monitoring.
 
 **Checked on a live site.** On a Jira Service Management site, as a Jira admin
 ([`docs/live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md)): Add put Sherlog fix
-check on the incident workflow's Cancel, Close and Resolve, and nothing else changed; resolving a demo incident
+check on the incident workflow's Cancel, Close and Resolve (the version before Cancel was left alone: on a site gated
+by it, **Remove the gate** and add it again to take it off Cancel), and nothing else changed; resolving a demo incident
 Sherlog had answered was refused with the words above; after the rollback request and "The fix is verified" it went
 through; a second Add answered "already on"; Remove took off only Sherlog's validators. Not tried live: a shared
 workflow and Jira's built-in one (refused in the tests), and a team-managed project. If Jira refuses the app (401 or
@@ -188,7 +260,8 @@ workflow and Jira's built-in one (refused in the tests), and a team-managed proj
 **By hand,** as a fallback or for a workflow Sherlog refuses:
 1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
    project), then edit it.
-2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**.
+2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**, and not one
+   that cancels or declines it, so a false alarm can still be closed.
 3. Add a rule, a validator, and pick **Sherlog fix check**.
 4. Save or publish the workflow.
 

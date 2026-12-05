@@ -8,6 +8,7 @@ import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { Filter, FilterConditions, Sort, entityStore, mypermissions, queryIn, route, setIn } from './forge-fakes.js';
 import { DEMO_URL } from '../src/settings.js';
 import { NO_LAB, NO_STORE, noEgress } from '../src/edition.js';
+import { INTAKE_PER_HOUR } from '../src/limits.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const MAIN = read('manifest.yml');
@@ -43,12 +44,44 @@ test('HAS_REMOTES, HAS_CONNECT_MODULES, HAS_EXPOSED_CREDENTIALS: no remotes, no 
   assert.ok(!keysUnder(EDITION, 'app').includes('connect'), 'no app.connect (Connect on Forge)');
 });
 
-test('HAS_EGRESS_WEBTRIGGER_MODULE, HAS_NON_DARE_COMPLIANT_SQL_MODULE: no web trigger, no SQL; storage is KVS and custom entities', () => {
-  const modules = keysUnder(EDITION, 'modules');
-  assert.ok(!modules.includes('webtrigger'));
-  assert.ok(!modules.includes('sql'));
+/** The text of a module's block under `modules:` (its entries, at four spaces in), comments left out; '' when none. */
+function moduleBlock(manifest, name) {
+  const lines = manifest.split('\n');
+  const from = lines.indexOf(`  ${name}:`);
+  if (from < 0) return '';
+  const to = lines.findIndex((l, i) => i > from && /^ {0,2}\S/.test(l));
+  return lines.slice(from + 1, to).filter((l) => !/^ *#/.test(l)).join('\n');
+}
+
+test('HAS_EGRESS_WEBTRIGGER_MODULE: the one web trigger is static, answering only its fixed outputs, and they are the ones the code names', async () => {
+  const { OUT } = await import('../src/intake.js');
+  for (const manifest of [EDITION, MAIN]) {
+    const block = moduleBlock(manifest, 'webtrigger');
+    assert.deepEqual([...block.matchAll(/^ {4}- key: ([\w-]+)$/gm)].map((m) => m[1]), ['sherlog-intake']);
+    assert.match(block, /^ {6}response:\n {8}type: static\n {8}outputs:$/m);
+    assert.doesNotMatch(block, /dynamic|endpoint:/);
+    // every output has a key and a status code, as Forge requires of a static one, and fixed words, with no host named
+    const outputs = [...block.matchAll(/^ {10}- key: ([\w-]+)\n {12}statusCode: (\d{3})\n {12}contentType: text\/plain\n {12}body: "([^"]+)"$/gm)];
+    assert.equal(outputs.length, [...block.matchAll(/^ {10}- key:/gm)].length, 'each output has a key, a status code, a type and words');
+    assert.deepEqual(outputs.map((o) => o[1]).sort(), Object.values(OUT).sort());
+    assert.deepEqual(Object.fromEntries(outputs.map((o) => [o[1], Number(o[2])])), { accepted: 202, 'not-post': 405, unauthorized: 401,
+      'bad-request': 400, 'too-large': 413, 'rate-limited': 429, 'not-set-up': 409, failed: 500 });
+    assert.ok(outputs.every((o) => !/https?:|\{|\$/.test(o[3])), 'no address and nothing filled in');
+    assert.match(outputs.find((o) => o[1] === 'rate-limited')[3], new RegExp(`its ${INTAKE_PER_HOUR} requests for this hour`));
+  }
+  assert.equal(moduleBlock(EDITION, 'webtrigger'), moduleBlock(MAIN, 'webtrigger'), 'the same in both editions');
+});
+
+test('HAS_NON_DARE_COMPLIANT_SQL_MODULE: no SQL; storage is KVS and custom entities', () => {
+  assert.ok(!keysUnder(EDITION, 'modules').includes('sql'));
   assert.deepEqual(keysUnder(EDITION, 'permissions'), ['scopes']);
   assert.match(EDITION, /^ {2}storage:\n {4}entities:/m);
+});
+
+test('the hourly sweep is a scheduled trigger in both editions', () => {
+  for (const manifest of [EDITION, MAIN]) {
+    assert.match(moduleBlock(manifest, 'scheduledTrigger'), /^ {4}- key: sherlog-sweep\n {6}function: sweep\n {6}interval: hour$/);
+  }
 });
 
 test('the edition has every module of the full edition but the drill action, the same scopes and runtime', () => {

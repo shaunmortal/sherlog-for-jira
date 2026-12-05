@@ -410,7 +410,7 @@ test('--serve refuses what is not an Alertmanager webhook, or lacks its bearer t
   assert.equal(asGet.status, 405);
   assert.deepEqual([noToken.status, wrongToken.status], [401, 401]);
   assert.deepEqual([notJson, oldVersion, noStart].map((a) => [a.status, a.body.error]), [[400, 'the payload is not JSON'],
-    [400, 'expected an Alertmanager webhook payload (version "4", with groupKey and alerts)'], [400, 'a firing alert has no readable startsAt']]);
+    [400, 'expected an Alertmanager webhook payload (version "4", or "1" from Grafana alerting, with groupKey and alerts)'], [400, 'a firing alert has no readable startsAt']]);
   assert.deepEqual([jira.seen, store.seen], [[], []]);
   const filed = await post(receiver.url, webhook('HighLatency', [alertOf('db', nowSeconds() - HOUR)]), auth);
   assert.deepEqual(filed.body, { key: 'OPS-42' });
@@ -567,6 +567,74 @@ test("a document over the app's attachment limit is refused before anything is w
   assert.deepEqual(jira.seen, []);
 });
 
+// --- --to-webtrigger: the app's alert intake, with no Jira API token ------------------------------------------------
+
+const INTAKE_SECRET = 'q8V3t1Zr0Kc9Lm2Xp7Wn4Ys6Ab5Cd8Ef0Gh1Ij2Kl3';
+const ACCEPTED = 'Accepted. Sherlog files or investigates it inside Atlassian.'; // the manifest's static output
+/** The app's web trigger, answering every POST with `status` and its static words. */
+const intakeOf = (t, status = 202, words = ACCEPTED) => serverOf(t, () => [status, words, 'text/plain']);
+
+test("--to-webtrigger sends the app's own document to the alert intake with its secret, and no Jira token: for a work item, as a new incident, and after the rollback", async (t) => {
+  const onset = nowSeconds() - HOUR;
+  const store = await storeOf(t, onset);
+  const intake = await intakeOf(t);
+  const env = { SHERLOG_INTAKE_SECRET: ` ${INTAKE_SECRET}\n` };
+  const base = ['--store', store.url, '--config', await configFile(CONFIG), '--to-webtrigger', `${intake.url}/x1/abc`];
+
+  const forIssue = await run([...base, '--at', String(onset), '--issue', 'OPS-7'], env);
+  const asNew = await run([...base, '--at', String(onset), '--summary', 'Checkout is slow'], env);
+  const after = await run([...base, '--after', '--issue', 'OPS-7'], env);
+
+  assert.deepEqual([forIssue.code, asNew.code, after.code], [0, 0, 0]);
+  assert.deepEqual(intake.seen.map((r) => [r.method, r.url]), [['POST', '/x1/abc?issue=OPS-7'], ['POST', '/x1/abc?summary=Checkout+is+slow'], ['POST', '/x1/abc']]);
+  for (const r of intake.seen) {
+    assert.equal(r.headers.authorization, `Bearer ${INTAKE_SECRET}`);
+    assert.equal(r.headers['content-type'], 'application/json');
+  }
+  const doc = await appDocument(store.url, CONFIG, onset + 300);
+  assert.deepEqual([bodyOf(intake.seen[0]), bodyOf(intake.seen[1])], [doc, doc]);
+  const afterDoc = bodyOf(intake.seen[2]);
+  assert.deepEqual([afterDoc.window, afterDoc.incident], ['after', 'OPS-7']);
+  assert.ok(Buffer.byteLength(intake.seen[2].body) <= MAX_ATTACHMENT_BYTES);
+  assert.match(forIssue.stdout, /^Sent sherlog-incident-\d{8}T\d{6}Z\.json \(3 services, .*\) to Sherlog's alert intake: it is attached to OPS-7 and investigated by itself\.\n$/);
+  assert.match(asNew.stdout, /^Sent sherlog-incident-.*\.json \(3 services, .*\) to Sherlog's alert intake: it files an incident in the project picked in Sherlog settings, and investigates it by itself\.\n$/);
+  assert.match(after.stdout, /^Sent sherlog-after-.*\.json \(3 services, .*\) to Sherlog's alert intake, the 10 minutes after the rollback: Sherlog checks the fix of OPS-7 by itself\.\n$/);
+  for (const out of [forIssue, asNew, after]) assert.ok(!(out.stdout + out.stderr).includes(INTAKE_SECRET), 'the secret is never printed');
+});
+
+test("--to-webtrigger says the intake's own words when it refuses, and needs its secret, an https address, and no Jira modes", async (t) => {
+  const onset = nowSeconds() - HOUR;
+  const store = await storeOf(t, onset);
+  const refusing = await intakeOf(t, 401, 'Refused. Send the secret made in Sherlog settings as Authorization: Bearer and the secret.');
+  const config = await configFile(CONFIG);
+  const send = (url, more = [], env = { SHERLOG_INTAKE_SECRET: INTAKE_SECRET }) => run(['--store', store.url, '--config', config, '--at', String(onset),
+    '--to-webtrigger', url, ...more], env);
+
+  const refused = await send(refusing.url, ['--issue', 'OPS-7']);
+  assert.equal(refused.code, 1);
+  assert.equal(refused.stderr, 'push-incident: the alert intake answered 401: Refused. Send the secret made in Sherlog settings as Authorization: Bearer and the secret.\n');
+  const unreachable = await send(await closedPort(t));
+  assert.match(unreachable.stderr, /^push-incident: could not reach the alert intake at http:\/\/127\.0\.0\.1:\d+ \(.*ECONNREFUSED.*\)\n$/);
+  const before = store.seen.length;
+  for (const [url, more, env, said] of [
+    [refusing.url, [], {}, 'set SHERLOG_INTAKE_SECRET in the environment to the secret made in Sherlog settings (Alert intake)'],
+    ['http://intake.example.com/x1/abc', [], undefined, "--to-webtrigger must be the alert intake's https:// address, from Sherlog settings"],
+    ['https://user:pw@intake.example.com/x1/abc', [], undefined, "--to-webtrigger must be the alert intake's https:// address"],
+    ['not a url', [], undefined, "--to-webtrigger must be the alert intake's https:// address"],
+    [refusing.url, ['--out', 'x.json'], undefined, '--to-webtrigger takes --issue KEY, --after --issue KEY, or neither'],
+    [refusing.url, ['--project', 'OPS'], undefined, '--to-webtrigger takes --issue KEY, --after --issue KEY, or neither'],
+    [refusing.url, ['--project', 'OPS', '--serve', '9095'], undefined, '--to-webtrigger takes'],
+    [refusing.url, ['--issue', 'OPS-7', '--summary', 'x'], undefined, '--summary goes with --project, or --to-webtrigger without --issue'],
+  ]) {
+    const { code, stdout, stderr } = await send(url, more, env);
+    assert.equal(code, 1, more.join(' '));
+    assert.ok(stderr.startsWith(`push-incident: ${said}`), stderr);
+    assert.equal(stdout, '');
+  }
+  assert.equal(store.seen.length, before, 'refused before the store is read');
+  assert.equal(refusing.seen.length, 1);
+});
+
 test('inputs are checked before anything is read, each refusal saying what to give', async () => {
   const config = await configFile(CONFIG);
   const store = ['--store', 'http://prometheus:9090'];
@@ -586,6 +654,7 @@ test('inputs are checked before anything is read, each refusal saying what to gi
     [[...store, '--config', config, '--issue', 'OPS-7', '--poll', '30'], {}, '--poll goes with --serve, and is how often to ask Jira, in seconds, up to a week (default 120)'],
     [[...store, '--config', config, '--project', 'OPS', '--serve', '9095', '--poll', '0'], {}, '--poll goes with --serve'],
     [[...store, '--config', config, '--project', 'OPS', '--serve', '9095', '--poll', '604801'], {}, '--poll goes with --serve'],
+    [[...store, '--config', config, '--issue', 'OPS-7', '--summary', 'x'], {}, '--summary goes with --project'],
   ];
 
   for (const [args, env, said] of cases) {

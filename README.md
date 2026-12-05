@@ -22,7 +22,7 @@ explains why not the others, and checks your fix after the rollback.
 | **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
 | **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
 | **What is measured** | On 252 held-out benchmark outages (faults injected into running microservice systems), the true cause first in 92.5% with logs; as this app reads your monitoring, 88.1% from metrics alone with the call graph and 89.7% with Loki's logs, against 84.5% for a no-AI rule. From metrics alone it named a wrong service on its own 6 times in 252, the rule 39. CI recomputes every figure from the committed records. |
-| **Editions** | **Full:** reads your Prometheus-compatible store, and Grafana Loki if you add it, from Atlassian's servers, at addresses your Jira admin approves. **Forge-only, no egress:** a separate app that fetches nothing over the internet; incidents come in as files pushed from inside your network, and `forge eligibility` reports its production version eligible for Runs on Atlassian ([record](docs/eligibility/2026-12-05-production.txt)). Both investigate your data inside Atlassian, on Atlassian-hosted Claude. |
+| **Editions** | **Full:** reads your Prometheus-compatible store, and Grafana Loki if you add it, from Atlassian's servers, at addresses your Jira admin approves. **Forge-only, no egress:** a separate app that fetches nothing over the internet; incidents come in through its alert intake, from Alertmanager, Grafana alerting or a script inside your network, and `forge eligibility` reported its production version eligible for Runs on Atlassian ([record](docs/eligibility/2026-12-05-production.txt)). Both investigate your data inside Atlassian, on Atlassian-hosted Claude. |
 
 <p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Likely lozenge and one button, Request a rollback; what that step does; Evidence checked by code and Explains the only abnormal service; the deploy line with its ReplicaSet; How sure, and from what; Skip to the post-incident review and Resolve without the fix check; Seen before: checkout, 1 earlier incident, INC-4, Fix did not clear it; tabs Why, Ruled out (1), Evidence (10) and Drafts"></p>
 <p align="center"><sub>The published app on a Jira site: a demo incident from the demo store (checkout leaking memory), with an earlier incident on the same site that had the same root cause</sub></p>
@@ -49,7 +49,8 @@ and every tool call cited for it really showed it abnormal; otherwise it hands t
 first suspect. Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
 1. **An incident is opened.** Sherlog starts by itself when the work type is Incident or the label is `incident`,
-   from your store's earliest firing alert. Or click **Investigate from monitoring**.
+   from your store's earliest firing alert. An alert group sent to Sherlog's alert intake files the incident itself.
+   Or click **Investigate from monitoring**.
 2. **Investigation.** 10 minutes of your Prometheus-compatible store. A first look by plain rules, with no AI, shows at
    once; Claude Haiku 5.5 answers first, and Claude Opus 5.5 takes over when Haiku's answer does not pass the checks.
 3. **Verdict.** The root cause and how sure, the cited tool calls checked in code, why not each other suspect, the
@@ -133,6 +134,7 @@ and not shipped, and every limit: **[docs/ACCURACY.md](docs/ACCURACY.md)**.
 | Run | Where it runs | What leaves Atlassian |
 |---|---|---|
 | Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store, and Loki if you add it, are read from Atlassian's servers after your Jira admin approves each address in Atlassian's own dialog. Their tokens are Forge secrets and are never sent back to a page |
+| Alerts and incidents sent to the alert intake (its web trigger) | Inside Atlassian, as an attached file is | Nothing: the data comes in. The web trigger answers only with fixed words from the manifest (a static response), never with anything of the site's |
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run, never the raw telemetry, and stores no account IDs.
@@ -147,11 +149,14 @@ What is kept, logs, Teamwork Graph, the scopes and why each is asked for:
 
 For teams that want nothing to leave Atlassian. [`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog
 with a manifest of its own, registered as a separate app, that fetches nothing over the internet, and
-`forge eligibility` reports its production version eligible for Runs on Atlassian
-([record](docs/eligibility/2026-12-05-production.txt)). Both editions run the same code. Incidents come in as
-`sherlog-incident/1` files that [`scripts/push-incident.mjs`](scripts/push-incident.mjs) builds inside your network and
-attaches: by hand, from Alertmanager, and after the rollback for the fix check. It has no lab (no drills, no Moriarty)
-and reads no store but the demo store. What it drops, how to deploy it and what is checked:
+`forge eligibility` reported its production version eligible for Runs on Atlassian
+([record](docs/eligibility/2026-12-05-production.txt)); that version predates the alert intake (a static web trigger,
+which the program allows) and the hourly sweep, and the version with them is checked the same way once deployed. Both
+editions run the same code. Incidents come in through the alert intake: Alertmanager or Grafana alerting POST their
+alert groups to its web trigger, and [`scripts/push-incident.mjs`](scripts/push-incident.mjs), run inside your
+network, sends each incident's 10 minutes and the 10 minutes after the rollback for the fix check. No Jira API token,
+and nothing fetched. It has no lab (no drills, no Moriarty) and reads no store but the demo store. What it drops, how
+to deploy it and what is checked:
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#forge-only-edition-runs-on-atlassian).
 
 ## Connect your monitoring
@@ -159,9 +164,10 @@ and reads no store but the demo store. What it drops, how to deploy it and what 
 In **Apps → Sherlog settings**, a Jira admin gives the address and token of a Prometheus-compatible store (Prometheus,
 Grafana Mimir, Thanos, VictoriaMetrics or Grafana Cloud), picks what sends it metrics (Kubernetes, Kubernetes with
 Istio, OpenTelemetry over OTLP, or queries of your own) and clicks **Test connection**. Optionally: which service calls
-which, Grafana Loki for logs, and **Say when nothing stands out**. A store in a private network pushes its incidents
-instead, with [`scripts/push-incident.mjs`](scripts/push-incident.mjs). Every field, the push script and the limits:
-[docs/SETUP.md](docs/SETUP.md).
+which, Grafana Loki for logs, and **Say when nothing stands out**. A store in a private network sends its incidents
+in instead, to Sherlog's alert intake (a web trigger, no Jira API token) from Alertmanager, Grafana alerting or
+[`scripts/push-incident.mjs`](scripts/push-incident.mjs). Every field, the alert intake, the push script and the
+limits: [docs/SETUP.md](docs/SETUP.md).
 
 ## Optional: keep incidents open until the fix is verified
 
@@ -174,15 +180,15 @@ monitoring waits on its fix check, unless a person signs off with a reason. It i
 
 ## Tests and CI
 
-**1,147 tests written by hand** (973 unit and integration, 90 rendered UI, 84 properties), **beside 3,136 recorded
-cases** each checked against the Python engine of record. `npm test` runs all 4,283 with no login, in about half a
-minute on a laptop: 4,281 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
+**1,197 tests written by hand** (1,017 unit and integration, 96 rendered UI, 84 properties), **beside 3,136 recorded
+cases** each checked against the Python engine of record. `npm test` runs all 4,333 with no login, in about half a
+minute on a laptop: 4,331 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
 values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
-| Unit and integration | 973 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
-| Rendered UI | 90 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, and the Forge-only edition's panel and settings page |
+| Unit and integration | 1,017 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
+| Rendered UI | 96 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 
@@ -216,7 +222,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,283 tests, no login
+npm test                                            # 4,333 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
