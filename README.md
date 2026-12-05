@@ -878,7 +878,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,282 tests with no login, in about half a minute on a laptop: 4,280 pass, and 2 are marked todo because they record
+`npm test` runs 4,332 tests with no login, in about half a minute on a laptop: 4,330 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -886,19 +886,19 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 972 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
-| Rendered UI | 90 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
+| Unit and integration | 1,016 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
+| Rendered UI | 96 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 626 of 631 changes caught (99.2%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 638 of 643 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
   Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
   410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
   reads the same. Run on its own against their tests, the alert intake (`src/intake.js`), the webhook reader it shares
   with the push script (`src/alerts.js`), the hourly sweep (`src/sweep.js`), the intake's limit and the gate's rule
   for transitions it leaves alone: 597 of 597 caught (100%), one of them by a timeout (a loop made endless).
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.1% of branches, 99.6% of functions. The pages are
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -950,7 +950,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,282 tests, no login
+npm test                                            # 4,332 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
