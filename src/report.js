@@ -206,7 +206,7 @@ export function toRollbackAdf(state, issue) {
   }
   content.push(panel('warning', para(text('Sherlog changed nothing. Confirm with the team that owns '), code(v.answer),
     text(', then approve or decline this request through your change process.'))));
-  // only a run from monitoring has a store to read again (src/index.js, onIssueUpdated)
+  // only a run from monitoring has a store to read again (src/triggers.js, onIssueUpdated)
   if (state.kind === 'monitoring') {
     content.push(para(text(`When this request is moved to a done status, Sherlog checks by itself whether the outage stopped, and says so here and on ${issue.key}.`)));
   }

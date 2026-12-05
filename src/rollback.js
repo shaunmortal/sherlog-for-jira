@@ -19,7 +19,7 @@ export function pickWorkType(types, { skipChange = false } = {}) {
 }
 
 // --- the loop closes itself: when the filed request is moved to a done status, the fix is checked with nobody asking.
-// What Jira's avi:jira:updated:issue event carries is read here; src/index.js (onIssueUpdated) acts on it.
+// What Jira's avi:jira:updated:issue event carries is read here; src/triggers.js (onIssueUpdated) acts on it.
 
 /** Where the way back from a filed request to its incident is kept: `rollback:INC-9` holds {issueKey, checked}. */
 export const rollbackRecordKey = (changeKey) => `rollback:${changeKey}`;

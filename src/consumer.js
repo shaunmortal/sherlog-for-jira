@@ -1,0 +1,87 @@
+// The queue consumer: one run, start to finish (up to 900 s, outside any resolver's 25 s), then the comment. The
+// panel and Rovo read its progress from the app's storage.
+import { InvocationError, InvocationErrorCode } from '@forge/events';
+import { kvs } from '@forge/kvs';
+import { chat } from '@forge/llm';
+import { SherlogError } from './sherlog.js';
+import { runDrill, runLocal, runStore } from './run.js';
+import { LlmUnavailable } from './engine/agent.js';
+import SAMPLE from './samples/checkout-outage.js';
+import { toAdf } from './report.js';
+import { demoGet, demoTruth } from './demo-store.js';
+import { LOCAL_KINDS } from './start.js';
+import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, postInternal, readAttachment, readRun, runKey, sherlog, storeGet } from './shared.js';
+
+class Superseded extends Error {}
+const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
+const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+
+/** An internal comment (never shown to JSM customers) with the verdict and its proof. */
+async function addComment(issueKey, state) {
+  return postInternal(issueKey, toAdf(state));
+}
+
+/** Atlassian's Claude stayed busy: the same request goes back on the queue (its id lets the redelivery through), in
+    60-90 s, then 120-150 s, then 180-210 s, all under STALE_MS. Not counted again against the site's limits. */
+async function retryLater(save, current, request, retried, issueKey) {
+  const wait = 60 * (retried + 1) + Math.floor(Math.random() * 30);
+  try {
+    await save({ phase: 'queued', kind: request.kind, startedAt: current.startedAt, retry: { attempt: retried + 2, of: JOB_RETRIES + 1, wait } });
+  } catch {
+    return console.log('sherlog run superseded', issueKey);
+  }
+  console.log('sherlog run retries later', issueKey, wait);
+  return new InvocationError({ retryAfter: wait, retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED, retryData: { attempt: retried + 1 } });
+}
+
+/** The queue consumer: one run, start to finish, then the comment. Delivery is at least once, so a repeat of a
+    request that already started is ignored. */
+export async function runJob(event) {
+  const { issueKey, cloudId, requestId, request } = event.body;
+  const current = await readRun(issueKey);
+  if (current?.requestId !== requestId || current.phase !== 'queued') {
+    console.log('sherlog run skipped (a repeat, or superseded)', issueKey, current?.phase);
+    return;
+  }
+  console.log('sherlog run started', issueKey, request.kind);
+  // a run that a newer one replaced (after it went stale) must never write over the newer one
+  const save = async (state) => {
+    if ((await readRun(issueKey))?.requestId !== requestId) throw new Superseded();
+    await kvs.set(runKey(issueKey), { ...state, requestId, by: current.by, updatedAt: Date.now() });
+  };
+  let final;
+  try {
+    if (request.kind === 'monitoring') {
+      const connected = request.demoStore ? DEMO_STORE : await connectedStore();
+      if (!connected) throw new SherlogError(NOT_CONNECTED);
+      const { store, token } = connected;
+      // the demo store is bundled in the app: read, and its truth told, at the run's moment with no request to any host
+      const get = store.demo ? demoGet(request.end) : storeGet(token);
+      // started by automation from monitoring: a new incident, so its start is found from the store's alerts
+      final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation');
+    } else if (LOCAL_KINDS.has(request.kind)) {
+      const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
+      final = await runLocal(doc, chat, save, clock, request.kind);
+    } else {
+      final = await runDrill(sherlog(cloudId), { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
+    }
+  } catch (err) {
+    if (err instanceof Superseded) return console.log('sherlog run superseded', issueKey);
+    const retried = event.retryContext?.retryCount ?? 0;
+    if (err instanceof LlmUnavailable && retried < JOB_RETRIES) return retryLater(save, current, request, retried, issueKey);
+    console.error('sherlog run failed', issueKey, request.kind, err instanceof SherlogError ? err.message : err);
+    await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' })
+      .catch(() => console.log('sherlog run superseded', issueKey));
+    return;
+  }
+  let commented = true;
+  try {
+    await addComment(issueKey, final);
+  } catch (err) {
+    console.error('sherlog comment failed', err);
+    commented = false;
+  }
+  await save(commented ? { ...final, commented: true } : { ...final, commentError: 'The verdict is here, but Jira refused the comment.' })
+    .then(() => indexVerdict(issueKey, final))
+    .catch(() => console.log('sherlog run superseded', issueKey));
+}

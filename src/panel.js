@@ -1,0 +1,73 @@
+// The issue panel's resolvers (and the side-column glance's 'get'): the run and its history, starting a run, the
+// team's word on it, the rollback request, the fix check and the review. Long work never runs here (25 s): the panel
+// queues it (src/start.js) and reads its progress from the app's storage.
+import api, { route } from '@forge/api';
+import { kvs } from '@forge/kvs';
+import { MAX_ATTACHMENT_BYTES } from './auto.js';
+import { cleanFeedback } from './feedback.js';
+import { isRealIncident } from './demo.js';
+import { start } from './start.js';
+import { requestRollback, verifyFix } from './fix-check.js';
+import { listSpaces, writeReview } from './review.js';
+import { SherlogError } from './sherlog.js';
+import { forEditors, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
+
+/** The issue's JSON attachments small enough to investigate (sherlog-incident/1 documents). */
+async function jsonAttachments(issueKey) {
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=attachment`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`Jira answered ${res.status} for ${issueKey}.`);
+  const { fields } = await res.json();
+  return (fields?.attachment || [])
+    .filter((a) => a.filename.toLowerCase().endsWith('.json') && a.size <= MAX_ATTACHMENT_BYTES)
+    .map((a) => ({ id: String(a.id), filename: a.filename, size: a.size }));
+}
+
+export function definePanel(resolver) {
+  resolver.define('get', async ({ context }) => readRun(issueKeyOf(context)));
+  resolver.define('attachments', async ({ context }) => jsonAttachments(issueKeyOf(context)));
+  resolver.define('meta', async ({ context }) => {
+    const meta = await sherlog(context.cloudId).meta();
+    return { labOn: !!meta?.real?.enabled, services: meta?.real?.services || [], faults: Object.keys(meta?.faults || {}) };
+  });
+  resolver.define('start', forEditors('refused', async ({ payload, context }) => {
+    try {
+      return await start(issueKeyOf(context), context.cloudId, payload, 'person');
+    } catch (err) {
+      return { refused: err.message };
+    }
+  }));
+  // the panel asks here rather than trusting its own context for the work type and labels
+  resolver.define('realIncident', async ({ context }) => ({ real: isRealIncident(await typeAndLabels(issueKeyOf(context))) }));
+  resolver.define('feedback', forEditors('refused', async ({ payload, context }) => {
+    const issueKey = issueKeyOf(context);
+    const run = await readRun(issueKey);
+    try {
+      const next = { ...run, feedback: { ...cleanFeedback(payload, run), at: Date.now() } };
+      await kvs.set(runKey(issueKey), next);
+      return next;
+    } catch (err) {
+      return { refused: err.message };
+    }
+  }));
+  resolver.define('verifyFix', forEditors('error', async ({ context }) => {
+    try {
+      return await verifyFix(issueKeyOf(context));
+    } catch (err) {
+      console.error('sherlog fix check failed', err);
+      return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked. Try again in a minute.' };
+    }
+  }));
+  resolver.define('rollback', forEditors('error', async ({ context }) => {
+    try {
+      return await requestRollback(issueKeyOf(context));
+    } catch (err) {
+      console.error('sherlog rollback request failed', err);
+      return { error: 'The request could not be filed. Try again in a minute.' };
+    }
+  }));
+  resolver.define('history', async ({ context }) => (await kvs.get(historyKey(issueKeyOf(context)))) || []);
+  resolver.define('spaces', async () => listSpaces());
+  resolver.define('pir', forEditors('error', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId)));
+}

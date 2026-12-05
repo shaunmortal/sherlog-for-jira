@@ -6,7 +6,7 @@ import { invoke, permissions } from '@forge/bridge';
 import { DEMO_URL, TEMPLATE, problemsOf } from '../settings.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 
-/** What the settings resolvers in src/index.js answer: settings:get and settings:save, then settings:test (the store's
+/** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
     @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, saved?: boolean }} SettingsAnswer
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[] }} TestAnswer
