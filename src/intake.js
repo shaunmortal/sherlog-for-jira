@@ -278,5 +278,7 @@ export function defineIntake(resolver) {
     await kvs.set(INTAKE_KEY, { ...(await kept()), projectKey: project });
     return { projectKey: project };
   }));
+  // a Jira admin's request to make a new random secret: INTAKE_SECRET names where Forge keeps it, it is not a secret
+  // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret
   resolver.define('intake:secret', admins(() => rotateSecret(INTAKE_SECRET, INTAKE_KEY)));
 }

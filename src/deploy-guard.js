@@ -164,6 +164,8 @@ export function defineDeployGuard(resolver) {
     const { secretAt = null, failsClosed = false } = await kept();
     return { url: await addressOf(GUARD_MODULE, 'deploy guard'), secretAt, failsClosed };
   }));
+  // a Jira admin's request to make a new random secret: GUARD_SECRET names where Forge keeps it, it is not a secret
+  // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret
   resolver.define('guard:secret', admins(() => rotateSecret(GUARD_SECRET, GUARD_KEY)));
   resolver.define('guard:mode', admins(async ({ payload }) => {
     const failsClosed = payload?.failsClosed;
