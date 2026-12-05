@@ -176,7 +176,8 @@ test('settings refuse any store but the demo store, on the server, with what to 
 
 test("a fresh site's settings say it is this edition; the demo store is saved and tested, from the app itself", async () => {
   assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false,
-    hasToken: false, lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null, noEgress: true });
+    hasToken: false, lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null, gate: null,
+    noEgress: true });
   assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true, noEgress: true });
   assert.deepEqual(await call('settings:save', { url: `${DEMO_URL}/`, gateFailsClosed: true }), { saved: true, demo: true });
   assert.deepEqual(await call('source:status'), { connected: true, demo: true, auto: true, noEgress: true });

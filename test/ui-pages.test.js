@@ -241,9 +241,9 @@ test('on the settings page "nothing stands out" is off until an admin turns it o
 
 const DEMO_SETTINGS = { url: DEMO_URL, config: null, auto: true, demo: true, nothingStandsOut: false, hasToken: false };
 
-test('the settings page says when the resolve gate was last seen working, and until then how to add it', async () => {
+test('the settings page says when the resolve gate was last seen working, and until then nothing of it', async () => {
   answer({ 'settings:get': { ...DEMO_SETTINGS, gateSeen: null } });
-  assert.match((await openPage('settings')).text(), /^Resolve gate: not seen yet\. To keep incidents open until the fix is verified, add it to your incident workflow: edit the workflow your incidents use, select the transition that resolves them, add a validator, pick Sherlog fix check, and publish the workflow\.$/m);
+  assert.doesNotMatch((await openPage('settings')).text(), /seen working/);
   const seen = (ago, result, issueKey = 'INC-12') => answer({ 'settings:get': { ...DEMO_SETTINGS, gateSeen: { issueKey, at: Date.now() - ago, result } } });
   seen(2 * 3_600_000 + 60_000, false);
   assert.match((await openPage('settings')).text(), /^Resolve gate: seen working on INC-12, 2 hours ago\. It kept the work item open\.$/m);
@@ -312,7 +312,7 @@ test('a Loki URL or LogQL that cannot work is shown beside its field, and nothin
   await page.type(LOGQL, '{app="cart"} |= "error"');
   await page.click('Test connection');
   assert.deepEqual(page.texts('ErrorMessage'), ['Give the LogQL with $service where each service\'s name goes, such as {service_name="$service"}.']);
-  assert.deepEqual([calls.map((c) => c.key), egressSet], [['settings:get'], []]);
+  assert.deepEqual([calls.map((c) => c.key), egressSet], [['settings:get', 'gate:projects'], []]);
 });
 
 test("Test connection says what Loki gave, or that it could not be read; a refused approval for Loki's address stops it", async () => {
@@ -339,5 +339,5 @@ test("Test connection says what Loki gave, or that it could not be read; a refus
   await page.click('Test connection');
   assert.deepEqual(page.messages().at(-1), { title: 'Sherlog may not reach Loki', appearance: 'error',
     text: 'Atlassian did not allow the connection (The admin cancelled the dialog). Only a Jira admin can approve it.' });
-  assert.deepEqual(calls.map((c) => c.key), ['settings:get']);
+  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'gate:projects']);
 });
