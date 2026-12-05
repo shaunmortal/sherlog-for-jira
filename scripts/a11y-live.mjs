@@ -25,10 +25,25 @@ if (values.login) {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(values.login);
-  console.log('Sign in in the window that opened (the script never sees your password). It saves the session once Jira has loaded.');
-  // signed in once the site's own Jira pages load (up to 10 minutes to sign in), then a moment for its cookies to settle
-  await page.waitForURL((u) => u.hostname === new URL(values.login).hostname && /\/jira\//.test(u.pathname), { timeout: 600_000 });
-  await page.waitForTimeout(5000);
+  console.log('Sign in in the window that opened (the script never sees your password). It saves the session as soon as');
+  console.log('you are signed in; keep the window open until it says so.');
+  // signed in once Atlassian has set its session cookie (only the cookie's name is looked at) and a page of the site
+  // itself is open, wherever Atlassian lands after sign-in; up to 10 minutes to sign in
+  const site = new URL(values.login).hostname;
+  const until = Date.now() + 600_000;
+  let signedIn = false;
+  while (!signedIn && Date.now() < until && !page.isClosed()) {
+    await page.waitForTimeout(2000);
+    const names = (await context.cookies()).map((c) => c.name);
+    signedIn = names.includes('cloud.session.token') && new URL(page.url()).hostname === site;
+  }
+  if (!signedIn) {
+    if (page.isClosed()) throw new Error('The window was closed before signing in finished: run --login again.');
+    await page.goto(values.login); // after sign-in on another Atlassian page, open the site to be sure
+    await page.waitForTimeout(5000);
+    if (!(await context.cookies()).some((c) => c.name === 'cloud.session.token')) throw new Error('Not signed in after 10 minutes: run --login again.');
+  }
+  await page.waitForTimeout(3000);
   await context.storageState({ path: STATE });
   await browser.close();
   console.log(`Session saved to ${STATE} (git-ignored).`);
