@@ -685,9 +685,15 @@ app's issue panel on a live Jira site in Chrome, after a demo incident's fix was
 - **Keyboard only:** Tab moved through the space picker, the rollback request's link, the toggle, Seen before's link,
   the tabs and the chart, in reading order, with a visible focus ring; the disabled review button was skipped; the
   arrow keys moved between tabs; Enter opened the toggle and focus stayed on it.
-- **Not done:** listening with a screen reader (VoiceOver or NVDA), dark mode, and the settings page and dashboard;
-  and the panel's verdict heading comes before Atlassian's section-message headings in a lower level than they use.
-  We claim no WCAG conformance.
+- **axe-core in the browser** (4.14.1, the WCAG 2.0, 2.1 and 2.2 A and AA rules, scoped to Sherlog's own content, in
+  a signed-in Chrome on the published app; results in [`docs/a11y/2026-12-05.json`](docs/a11y/2026-12-05.json)):
+  0 violations on the issue panel (27 rules passed), the side glance (2), Apps → Sherlog (21) and the settings page
+  (17). Left for a person to check, as axe could not decide: colour contrast on all three pages, links inside text on
+  the panel, and a field with more than one label on the settings page. To run it again:
+  [`scripts/a11y-live.mjs`](scripts/a11y-live.mjs), which also tries a narrow width.
+- **Not done:** listening with a screen reader (VoiceOver or NVDA), dark mode, the narrow width, and a check in CI on
+  every push (it needs a signed-in site); and the panel's verdict heading comes before Atlassian's section-message
+  headings in a lower level than they use. We claim no WCAG conformance.
 
 ## Develop
 

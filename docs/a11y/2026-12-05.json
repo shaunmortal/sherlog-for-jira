@@ -1,0 +1,11 @@
+{
+  "day": "2026-12-05",
+  "how": "axe-core 4.14.1 (from npm) run in a signed-in Chrome on the published app, scoped to Sherlog's own content; rule tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa; desktop width only",
+  "results": [
+    { "page": "issue panel (INC-8: verdict, fix verified, Seen before, Why tab)", "violations": 0, "passes": 27, "incomplete": ["color-contrast", "link-in-text-block"] },
+    { "page": "issue glance (side column)", "violations": 0, "passes": 2, "incomplete": [] },
+    { "page": "Apps > Sherlog (dashboard)", "violations": 0, "passes": 21, "incomplete": ["color-contrast"] },
+    { "page": "Sherlog settings", "violations": 0, "passes": 17, "incomplete": ["color-contrast", "form-field-multiple-labels"] }
+  ],
+  "incomplete_means": "axe could not decide automatically and asks for a manual check; none was found failing"
+}
