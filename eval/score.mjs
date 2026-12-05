@@ -80,6 +80,59 @@ function appPathBands(rows, truth) {
   return bands(rows.map((r) => ({ case_id: r.case_id, causes: r.confidence == null ? [] : [{ service: r.top, confidence: r.confidence }] })), truth);
 }
 
+/** "Nothing stands out" (src/nothing-stands-out.js) on the app's path, no AI: per set, of the cases whose alarm fired,
+    how many it stopped, on the 60 its thresholds were chosen on (design), on the rest (held out) and on all; and what
+    the stopped runs would have been, from the investigations on record. `ai`, Claude on the quiet windows and hidden
+    causes (eval/records/controls-ai.jsonl, the design 60); `app`, Claude on the app's path (re2-app-path.jsonl, the
+    design 60); `logs`, the engine of record with logs on all 252 (re2-sherlog.jsonl), and the first look's first
+    suspect on the outages it stops. `late`, by how many seconds late the start was stated: of the outages whose
+    alarm fired, how many it stopped, and how many of those the no-AI first look had right, of how many it had. */
+export function nothingFigures(truth = truthOf(folded(load('re2-truth.jsonl')))) {
+  const records = Object.fromEntries(['quiet', 'hidden', 'real', 're3', 'sim'].map((set) => [set, load(`nothing-stands-out-${set}.jsonl`)]));
+  const tally = (rows) => {
+    const fired = rows.filter((r) => r.alarm !== null);
+    return { n: rows.length, fired: fired.length, stopped: fired.filter((r) => r.nothing).length, pct: pct(fired.filter((r) => r.nothing).length, fired.length) };
+  };
+  const split = (rows) => ({ design: tally(rows.filter((r) => r.design)), heldOut: tally(rows.filter((r) => !r.design)), all: tally(rows) });
+  const stopped = (set) => new Set(records[set].filter((r) => r.nothing).map((r) => r.case_id));
+  const held = new Set(records.real.filter((r) => !r.design).map((r) => r.case_id));
+  const right = (r) => truth.get(r.case_id).has(fold(r.answer));
+  /** Of `runs`, those that answered right, answered wrong and handed over, each with how many of them `gone` holds. */
+  const outcomes = (runs, gone) => Object.fromEntries(Object.entries({
+    right: runs.filter((r) => r.answer && right(r)), wrong: runs.filter((r) => r.answer && !right(r)), handedOver: runs.filter((r) => !r.answer),
+  }).map(([k, list]) => [k, [list.filter((r) => gone.has(r.case_id)).length, list.length]]));
+  const ai = load('controls-ai.jsonl').filter((r) => !r.error);
+  const named = (control, set) => {
+    const fired = ai.filter((r) => r.control === control && r.alarm !== null);
+    const answered = fired.filter((r) => r.answer);
+    const veryLikely = answered.filter((r) => r.confidence >= 0.85);
+    const gone = stopped(set);
+    const of = (list) => [list.filter((r) => gone.has(r.case_id)).length, list.length];
+    return { fired: of(fired), answered: of(answered), veryLikely: of(veryLikely), handedOver: of(fired.filter((r) => !r.answer)) };
+  };
+  const app = folded(load('re2-app-path.jsonl'));
+  const rightAlone = app.filter((r) => r.graph && r.answer && right(r));
+  const logs = folded(load('re2-sherlog.jsonl'));
+  const firstLook = new Map(load('controls-root-hidden.jsonl').map((r) => [r.case_id, fold(r.visible.rule_top)]));
+  const realStopped = [...stopped('real')];
+  const late = Object.entries(Object.groupBy(load('nothing-stands-out-late.jsonl').filter((r) => r.alarm !== null), (r) => r.late_s))
+    .map(([seconds, fired]) => {
+      const found = fired.filter((r) => truth.get(r.case_id).has(fold(r.rule_top)));
+      return [seconds, { fired: fired.length, stopped: fired.filter((r) => r.nothing).length,
+        firstLookRight: [found.filter((r) => r.nothing).length, found.length] }];
+    });
+  return {
+    quiet: split(records.quiet), hidden: split(records.hidden), real: split(records.real), re3: tally(records.re3), sim: tally(records.sim),
+    ai: { quiet: named('no-fault', 'quiet'), hidden: named('root-hidden', 'hidden') },
+    app: { graph: outcomes(app.filter((r) => r.graph), stopped('real')), noGraph: outcomes(app.filter((r) => !r.graph), stopped('real')) },
+    logs: { all: outcomes(logs, stopped('real')), heldOut: outcomes(logs.filter((r) => held.has(r.case_id)), stopped('real')) },
+    firstLookRight: [realStopped.filter((id) => truth.get(id).has(firstLook.get(id))).length, realStopped.length],
+    // the input from the verdict it was not given: answering only at 0.85 or more, the right answers alone it would lose
+    unsureRight: [rightAlone.filter((r) => r.confidence < 0.85).length, rightAlone.length],
+    late: Object.fromEntries(late),
+  };
+}
+
 /** The no-AI controls (eval/controls-rule.mjs) on the app's path: a window before any fault, and an outage whose
     cause is out of Sherlog's sight. Objected: the blast-radius check found an abnormal service the suspect does not
     explain. */
@@ -177,6 +230,7 @@ export function figures() {
       appPathBands: appPathBands(folded(load('re2-app-path.jsonl')), re2),
       controls: controls(re2),
       controlsAi: aiControls(),
+      nothingStandsOut: nothingFigures(re2),
     },
     opsLite: {
       sherlog: ac1(load('ops-lite-sherlog.jsonl'), ops),

@@ -3,7 +3,8 @@
 // progress and an error, and what their clicks send.
 import { test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
+import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
+import { LATE_RECORD, QUIET_RECORD } from '../src/frontend/verdict-words.js';
 import { cleanFeedback } from '../src/feedback.js';
 import { slim } from '../src/dashboard.js';
 import { windowEnd } from '../src/settings.js';
@@ -88,6 +89,49 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
   assert.deepEqual(ruledOut.all('Row'), []);
   assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /m);
+});
+
+test('nothing stood out: its line says so with one button, to have Claude investigate anyway; why, the first look, and no tabs', async () => {
+  const queued = { phase: 'queued', kind: 'monitoring', requestId: '2-b', by: 'person', startedAt: Date.now(), updatedAt: Date.now() };
+  const { panel, line } = await verdictOf(QUIET);
+  assert.deepEqual(line, ['Nothing stands out', 'Investigate with Claude anyway']);
+  assert.deepEqual(panel.primaries(), ['Investigate with Claude anyway']);
+  const words = panel.text().split('\n');
+  assert.equal(words[line.length], 'The strongest reading, the CPU of cart, is 6.2 standard deviations above its healthy level, under 10. '
+    + 'Sherlog names no root cause and did not ask Claude.');
+  assert.match(words[line.length + 1], /^If this is an outage, Claude investigates the same 10 minutes .* investigate again with the time it started instead\.$/);
+  assert.deepEqual(panel.messages().map((m) => m.title), ['First look, by plain rules (no AI)']);
+  assert.equal(panel.messages()[0].text, '1. cart: CPU about 39.3%, normally 30%'
+    + 'Ranked by how many of the abnormal services each one could explain through the call graph.'); // no verdict will replace it
+  assert.deepEqual(panel.texts('Tab'), []);
+  assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
+  assert.ok(panel.buttons().includes('Skip to the post-incident review'));
+  assert.ok(panel.buttons().includes('Yes, nothing was broken'));
+  assert.ok(!panel.buttons().includes('Resolve without the fix check')); // like a hand-over, the resolve gate holds nothing
+  await panel.click(HOW_SURE);
+  assert.ok(panel.texts('Text').includes(QUIET_RECORD));
+  assert.ok(!panel.text().includes(LATE_RECORD));
+  answer({ ...PANEL_OPENS, get: queued, start: queued });
+  await panel.click('Investigate with Claude anyway');
+  assert.deepEqual(calls.find((c) => c.key === 'start').payload, { kind: 'monitoring', end: QUIET.end, anyway: true });
+  assert.match(panel.text(), /^Queued\. Sherlog starts in a few seconds…$/m);
+});
+
+test('investigating anyway can be refused, and the panel says why and stays', async () => {
+  const { panel } = await verdictOf(QUIET);
+  answer({ ...PANEL_OPENS, get: QUIET, start: { ...QUIET, refused: 'Sherlog is already working on this issue.' } });
+  await panel.click('Investigate with Claude anyway');
+  assert.match(panel.text(), /^Sherlog is already working on this issue\.$/m);
+  answer({ ...PANEL_OPENS, get: QUIET, start: () => { throw new Error('There was an error invoking the function'); } });
+  await panel.click('Investigate with Claude anyway');
+  assert.match(panel.text(), /^The investigation could not be started\. Try again in a minute\.$/m);
+  assert.deepEqual(panel.primaries(), ['Investigate with Claude anyway']);
+});
+
+test('a verdict a person asked for anyway says how sure, and that it was measured where something stood out', async () => {
+  const { panel } = await verdictOf({ ...FROM_MONITORING, anyway: true });
+  await panel.click(HOW_SURE);
+  assert.match(panel.text(), /^Nothing stood out in these readings, and a person asked Claude to investigate anyway\. /m);
 });
 
 test("an answer from monitoring with a deploy: the line names the cause, when it was deployed, how sure and the rollback request, the only primary button; the explanation follows", async () => {

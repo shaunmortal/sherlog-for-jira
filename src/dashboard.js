@@ -21,7 +21,7 @@ export function slim(key, run) {
     issueKey: key.replace(/^run:/, ''), kind: run.kind, phase: run.phase, service: run.service ?? null,
     metric: root ? rootMetric(run, root) : null,
     fault: run.fault ?? null, demo: !!run.demo, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
-    verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null,
+    verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null, ...(v.nothing ? { nothing: true } : {}),
       causes: top ? [{ service: top.service, confidence: top.confidence ?? null }] : [] } : null,
     rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
     duel: run.duel?.score ? { score: run.duel.score } : null,
@@ -40,7 +40,8 @@ export function summarize(runs) {
     finished: done.length,
     running: runs.filter((r) => !['done', 'failed'].includes(r.phase)).length,
     answered: done.filter((r) => r.verdict?.answer).length,
-    handedOver: done.filter((r) => r.verdict && !r.verdict.answer).length,
+    handedOver: done.filter((r) => r.verdict && !r.verdict.answer && !r.verdict.nothing).length,
+    nothingStoodOut: done.filter((r) => r.verdict?.nothing).length,
     rolledBack: rolled.length,
     proved: rolled.filter((r) => r.rollback.proves).length,
     // on the team's own incidents: after their rollback, did the outage stop?
@@ -69,6 +70,7 @@ function verdictText(run) {
   const v = run.verdict || {};
   const top = v.causes?.[0];
   if (v.answer) return `${v.answer} · ${sureWords(top?.confidence)}`;
+  if (v.nothing) return 'Nothing stands out';
   return `Handed to a person${top ? ` · first suspect ${top.service}` : ''}`;
 }
 
@@ -89,14 +91,15 @@ export function toRow(run) {
   };
 }
 
-/** The verdict as the issue property `sherlog.verdict`, indexed for JQL: `sherlogState = answered`,
-    `sherlogRoot = payments`, `sherlogProof = fix_failed`. Searchable, never trusted: app storage is the record. */
+/** The verdict as the issue property `sherlog.verdict`, indexed for JQL: `sherlogState = answered` (or handed_over,
+    nothing_stands_out), `sherlogRoot = payments`, `sherlogProof = fix_failed`. Searchable, never trusted: app storage
+    is the record. */
 export function propertyOf(run) {
   const v = run?.verdict || {};
   const top = v.causes?.[0];
   let state = 'investigating';
   if (run?.phase === 'failed') state = 'failed';
-  else if (run?.phase === 'done') state = v.answer ? 'answered' : 'handed_over';
+  else if (run?.phase === 'done') state = v.answer ? 'answered' : v.nothing ? 'nothing_stands_out' : 'handed_over';
   let proof = 'none';
   if (run?.fixCheck) proof = run.fixCheck.cleared ? 'fix_verified' : 'fix_failed';
   else if (run?.rollback) proof = run.rollback.proves ? 'rollback_stopped' : 'rollback_failed';

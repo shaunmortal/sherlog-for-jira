@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { figures, load, STABILITY_RUNS } from '../eval/score.mjs';
 import { BANDS, METRICS_ONLY } from '../src/calibration.js';
+import { MEASURED } from '../src/nothing-stands-out.js';
+import { measuredCost, plan as aiPlan } from '../eval/nothing-stands-out-ai.mjs';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
 const f = figures();
@@ -142,4 +144,45 @@ test('the README figures for the fix check are what its records give', () => {
   const real = re2.notStopped + lab.notStopped;
   says(`0 of the ${real} real windows where it had not stopped (at most ${(100 * (1 - 0.05 ** (1 / real))).toFixed(1)}% at 95% confidence`);
   says(`It did say not stopped after ${lab.falseAlarms} of ${lab.stopped} real fixes`);
+});
+
+test('the README figures for "nothing stands out" are what its records give, design and held out apart', () => {
+  const n = f.re2.nothingStandsOut;
+  for (const [set, all] of [['quiet', 252], ['hidden', 252], ['real', 252]]) {
+    assert.deepEqual([n[set].design.n, n[set].heldOut.n, n[set].all.n], [60, 192, all], set);
+  }
+  const cell = (t) => `${t.stopped} of ${t.fired}`;
+  const held = (t) => `**${cell(t)} (${t.pct}%)**`;
+  says(`| Quiet windows | ${cell(n.quiet.design)} | ${held(n.quiet.heldOut)} |`);
+  says(`| Outages with the cause out of sight | ${cell(n.hidden.design)} | ${held(n.hidden.heldOut)} |`);
+  says(`| Real outages (wrongly) | ${cell(n.real.design)} | ${held(n.real.heldOut)} |`);
+  const { quiet: q, hidden: h } = n.ai;
+  says(`it stops ${q.answered[0]} of the ${q.answered[1]} services Claude named on its own (${q.veryLikely[0]} of the ${q.veryLikely[1]} said "very likely"); with the cause out of sight, ${h.answered[0]} of ${h.answered[1]} (${h.veryLikely[0]} of ${h.veryLikely[1]})`);
+  assert.deepEqual([q.answered[1], h.answered[1], q.veryLikely[1]], [f.re2.controlsAi.noFault.answered, f.re2.controlsAi.rootHidden.answered, f.re2.controlsAi.noFault.veryLikely]);
+  const { graph, noGraph } = n.app;
+  assert.equal(n.unsureRight[1], graph.right[1]);
+  says(`answering only at "very likely" would still have named ${q.veryLikely[1]} of the ${q.answered[1]} services Claude named on quiet windows and ${h.veryLikely[1]} of the ${h.answered[1]} with the cause out of sight, and lost ${n.unsureRight[0]} of the ${n.unsureRight[1]} right answers given alone`);
+  assert.deepEqual([graph.right[0], graph.wrong[0], noGraph.right[0]], [0, 0, 0], 'the README says none');
+  says(`it stops none of the ${graph.right[1]} right answers given alone, only ${graph.handedOver[0]} hand-overs; without the call graph, ${noGraph.wrong[0]} of the ${noGraph.wrong[1]} wrong answers and none of the ${noGraph.right[1]} right ones`);
+  says(`would lose ${n.logs.heldOut.right[0]} of their ${n.logs.heldOut.right[1]} right answers alone (${n.logs.all.right[0]} of ${n.logs.all.right[1]} on all 252), and on the ${n.firstLookRight[1]} outages it stops the no-AI first look still shows the cause first in ${n.firstLookRight[0]}`);
+  assert.equal(n.firstLookRight[1], n.real.all.stopped);
+  const late = n.late;
+  assert.deepEqual([late[15].fired, late[30].fired], [252, 252], 'the README counts these of all 252');
+  says(`Read 15 s late it stops ${late[15].stopped} of the 252 outages, 30 s late ${late[30].stopped}, and 60 s late ${late[60].stopped} of the ${late[60].fired} whose alarm still fired, ${late[60].firstLookRight[0]} of them outages the no-AI first look still had right`);
+  says(`On RE3's ${n.re3.fired} outages (code-level faults, as the app reads them) it stops ${n.re3.stopped}`);
+  says(`on the simulator's ${n.sim.fired} outages, the demo store's shop, ${n.sim.stopped};`);
+});
+
+test('what the panel and the settings page say "nothing stands out" has meant is what its records give', () => {
+  const n = f.re2.nothingStandsOut;
+  assert.deepEqual(MEASURED, {
+    quiet: { stopped: n.quiet.heldOut.stopped, of: n.quiet.heldOut.fired },
+    real: { stopped: n.real.heldOut.stopped, of: n.real.heldOut.fired },
+    late: { seconds: 60, stopped: n.late[60].stopped, of: n.late[60].fired },
+  });
+});
+
+test('the cost the README plans for "nothing stands out" on Claude is what the AI script plans from the records', () => {
+  const ids = load('re2-truth.jsonl').map((r) => r.case_id);
+  says(`plans about $${measuredCost(aiPlan(ids)).toFixed(2)} at what the design runs cost`);
 });

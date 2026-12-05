@@ -13,6 +13,7 @@ test('the gate refuses only an answer from monitoring whose fix has not cleared 
     ['running', { kind: 'monitoring', phase: 'investigating', requestId: 'R1' }, null, true],
     ['failed', { kind: 'monitoring', phase: 'failed', requestId: 'R1', error: 'x' }, null, true],
     ['handed to a person', { ...ANSWERED, verdict: { answer: null, causes: [] } }, null, true],
+    ['nothing stood out', { ...ANSWERED, verdict: { causes: [], nothing: { why: 'weak', service: 'db', metric: 'cpu', z: 6.2 } } }, null, true],
     ['answered from a file, with no monitoring to read again', { ...ANSWERED, kind: 'upload' }, null, true],
     ['answered without a fix check', ANSWERED, null, false],
     ['rollback requested, fix not checked', { ...ANSWERED, rollbackKey: 'INC-2' }, null, false],

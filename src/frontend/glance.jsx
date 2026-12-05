@@ -17,10 +17,11 @@ function Glance() {
   return (
     <Stack space="space.100">
       {/* a root cause is a finding, not good news: neutral, never green; a hand-over waits on a person */}
-      <Lozenge appearance={v.answer ? 'default' : 'moved'}>{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Lozenge>
+      <Lozenge appearance={v.answer ? 'default' : 'moved'}>{v.answer ? `Root cause: ${v.answer}` : v.nothing ? 'Nothing stands out' : 'Handed to a person'}</Lozenge>
       <Text>{headline(run)}</Text>
       {run.fixCheck && <Text>{fixLine(run.fixCheck)}</Text>}
-      <Text>The evidence, what was ruled out and the drafts are in the Sherlog panel.</Text>
+      <Text>{v.nothing ? 'The first look, and the way to have Claude investigate anyway, are in the Sherlog panel.'
+        : 'The evidence, what was ruled out and the drafts are in the Sherlog panel.'}</Text>
     </Stack>
   );
 }

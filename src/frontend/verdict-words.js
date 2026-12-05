@@ -4,6 +4,7 @@
 
 import { sureWords } from '../calibration.js';
 import { deployedWhen } from '../deploys.js';
+import { CALM_Z, MEASURED, WEAK_Z } from '../nothing-stands-out.js';
 import { canRequestRollback } from '../rollback.js';
 
 const METRIC_WORDS = { latency_ms: 'latency', error_rate: 'error rate', cpu: 'CPU', cpu_pct: 'CPU', memory: 'memory', memory_mb: 'memory' };
@@ -63,8 +64,10 @@ export function progressLine(run) {
   return `${calls} read-only call${calls === 1 ? '' : 's'} so far${handoff ? ` · ${modelName(handoff.to)} is re-checking` : ''}`;
 }
 
-/** The incident loop's next step: request a rollback, verify the fix, write the review, or nothing left. */
+/** The incident loop's next step: investigate anyway when nothing stood out, request a rollback, verify the fix,
+    write the review, or nothing left. */
 export function nextStepOf(run) {
+  if (run.verdict?.nothing && !run.pirUrl) return 'anyway';
   // the team said the answer was wrong: rolling it back is not the next step
   if (canRequestRollback(run) && run.feedback?.right !== false) return 'rollback';
   if (run.rollbackKey && run.kind === 'monitoring' && !run.fixCheck?.cleared) return 'verify';
@@ -92,11 +95,43 @@ const HANDOVER = [ // the engine's reasons (escalation in src/engine/tools.js)
 /** Why Sherlog handed the incident to a person, in plain words and lower-case, to follow "Handed to a person:". */
 export const handoverWhy = (escalation) => reword(HANDOVER, String(escalation || 'no verified answer'));
 
+// --- nothing stands out (src/nothing-stands-out.js): the alarm fired, but its readings look like a quiet window's ---
+
+/** Why nothing stands out, lower-case, to follow "Nothing stands out:". */
+export function quietWhy(nothing) {
+  const strongest = `the strongest reading, the ${metricWord(nothing.metric)} of ${nothing.service}, is ${nothing.z} standard `
+    + 'deviations above its healthy level';
+  return nothing.why === 'calm'
+    ? `no service's latency or error rate is abnormal in the last minute, and ${strongest}, under ${CALM_Z}`
+    : `${strongest}, under ${WEAK_Z}`;
+}
+
+/** When Sherlog says nothing stands out, and what that has meant on recordings held out when the rule was set. */
+export const QUIET_RECORD = `Sherlog says nothing stands out, and does not ask Claude, when the strongest reading is under ${WEAK_Z} `
+  + `standard deviations above its healthy level, or under ${CALM_Z} with no service's latency or error rate abnormal in the `
+  + `last minute. On recordings held out when that rule was set, it said so for ${MEASURED.quiet.stopped} of ${MEASURED.quiet.of} `
+  + `quiet windows where the alarm fired, and wrongly for ${MEASURED.real.stopped} of ${MEASURED.real.of} real outages.`;
+
+/** Why the rule is off unless an admin turns it on: a start stated late puts the outage in the healthy minutes. */
+export const LATE_RECORD = `That was with each outage's start stated exactly. Stated ${MEASURED.late.seconds} s late, so that the `
+  + `healthy minutes already held the outage, it said so wrongly for ${MEASURED.late.stopped} of ${MEASURED.late.of}.`;
+
+/** On a verdict a person asked for although nothing stood out: why its "how sure" may not hold. */
+export const ANYWAY_NOTE = 'Nothing stood out in these readings, and a person asked Claude to investigate anyway. What "how '
+  + 'sure" has meant was measured on outages where something did, so it may not hold here.';
+
+/** The request that has Claude investigate the same 10 minutes of monitoring although nothing stood out. */
+export const anywayRequest = (run) => ({ kind: 'monitoring', end: run.end, ...(run.demo ? { demoStore: true } : {}), anyway: true });
+
 /** The verdict in one line, first of all: the cause and when it was deployed, how sure in words (`words` is the
     band, null with no suspect), and for a hand-over why, and which suspect to look at first. */
 export function decisionOf(run) {
   const v = run.verdict || {};
   const top = v.causes?.[0];
+  if (v.nothing) {
+    return { cause: 'Nothing stands out', sure: null, words: null,
+      why: `${sentence(quietWhy(v.nothing))}. Sherlog names no root cause and did not ask Claude.` };
+  }
   const words = top ? sureWords(top.confidence) : null;
   const deployed = (service) => {
     const when = deployedWhen(run, service);

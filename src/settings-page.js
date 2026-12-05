@@ -12,7 +12,7 @@ export function defineSettings(resolver) {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can see these settings.' };
     const kept = (await kvs.get(SOURCE_KEY)) || {};
     return { url: kept.url || '', config: kept.config || null, auto: kept.auto !== false, demo: !!kept.demo,
-      hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)) };
+      nothingStandsOut: kept.nothingStandsOut === true, hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)) };
   });
   resolver.define('settings:save', async ({ payload }) => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can change these settings.' };

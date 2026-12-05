@@ -11,6 +11,7 @@ import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
+import { nothingStandsOut } from './nothing-stands-out.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
@@ -188,14 +189,23 @@ function deployFor(store, verdict, inc, end, get) {
 
 /** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. Before each of Claude's rounds the
     trail so far is saved, at most every PROGRESS_MS and at once when a stronger model takes over, so a long run never
-    looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine. */
-export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
+    looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine.
+    With `quiet` (the site's setting, off unless an admin turns it on), a run where nothing stands out
+    (src/nothing-stands-out.js) ends there, naming no root cause, with Claude not asked; unless `anyway`, a person's
+    request to investigate anyway, which such a run then keeps. */
+export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet = false, anyway = false } = {}) {
   const inc = incidentOf(doc, extra.onset?.guard);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
+  const nothing = quiet ? nothingStandsOut(inc) : null;
   // the no-AI first look is saved with the first progress, so the panel shows it while Claude works, and it stays
   // on the finished run beside the verdict that agreed with it or overruled it (what is kept: src/evidence.js)
   /** @type {Record<string, any>} the run as it is saved: fields are added as it goes */
-  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc) };
+  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc), ...(nothing && anyway ? { anyway } : {}) };
+  if (nothing && !anyway) {
+    state = { ...state, phase: 'done', verdict: { causes: [], nothing } };
+    await save(state);
+    return state;
+  }
   await save(state);
   const until = clock.now() + RUN_DEADLINE_MS;
   const ask = patient(chat, clock.sleep);
@@ -230,15 +240,16 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}) {
     before the store's own earliest firing alert (ending at the creation time at the latest), else end at the creation
     time with the onset guard (src/onset.js). With no `calls` in settings, the store's own service-graph metrics are
     asked for the call graph first, and the run says it was found, not given (src/callgraph.js). After the verdict the
-    store is asked whether the service it names was deployed shortly before the outage (src/deploys.js). */
-export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false) {
+    store is asked whether the service it names was deployed shortly before the outage (src/deploys.js). With the
+    store's `nothingStandsOut` setting on, a run where nothing stands out ends there (runLocal), unless `anyway`. */
+export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false) {
   const onset = findOnset && !store.demo ? await onsetOf(store.url, end, get) : null; // the demo store has no alerts
   const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
   const read = await readStore(store, readEnd, get);
   const found = store.config?.calls ? null : await foundGraph(store, read, readEnd, get);
   const doc = found ? withGraph(read, found.calls) : read;
   let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
-    ...(found ? { graph: foundSummary(found) } : {}) });
+    ...(found ? { graph: foundSummary(found) } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
   const deploy = await deployFor(store, state.verdict, incidentOf(doc, onset?.guard), readEnd, get);
   if (deploy) state = { ...state, deploy };
   if (store.demo) {

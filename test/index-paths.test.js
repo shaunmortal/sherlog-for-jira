@@ -317,7 +317,7 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   for (const name of ['settings:get', 'settings:test']) assert.match((await call(name, { url: 'https://prom.example.com' })).error, /^Only a Jira admin can/);
   assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true });
   answering(ADMIN);
-  assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, hasToken: false });
+  assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false, hasToken: false });
   assert.match((await call('settings:save', { url: 'http://prom.example.com' })).error, /must start with https:\/\//);
   assert.equal(store.get('source'), undefined);
   const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };
@@ -331,6 +331,8 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   assert.deepEqual(await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus' }), { saved: true, demo: true });
   assert.equal(secrets.has('source-token'), false); // the demo store needs none, so none is kept
   assert.deepEqual(await call('source:status'), { connected: true, demo: true, auto: true });
+  await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', nothingStandsOut: true });
+  assert.equal((await call('settings:get')).nothingStandsOut, true);
 });
 
 test('testing the demo store on the settings page reads the store bundled in the app: an alarm in the shop, no request', async (t) => {

@@ -18,11 +18,11 @@ const RUNS = [
 
 test('the totals count only finished runs, and say what each number is out of', () => {
   assert.deepEqual(summarize(RUNS), {
-    finished: 4, running: 1, answered: 3, handedOver: 1,
+    finished: 4, running: 1, answered: 3, handedOver: 1, nothingStoodOut: 0,
     rolledBack: 2, proved: 1, fixChecked: 0, fixVerified: 0, reviewed: 2, confirmed: 1, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
   });
   assert.deepEqual(summarize([]), {
-    finished: 0, running: 0, answered: 0, handedOver: 0, rolledBack: 0, proved: 0, fixChecked: 0, fixVerified: 0, reviewed: 0, confirmed: 0, duel: null,
+    finished: 0, running: 0, answered: 0, handedOver: 0, nothingStoodOut: 0, rolledBack: 0, proved: 0, fixChecked: 0, fixVerified: 0, reviewed: 0, confirmed: 0, duel: null,
     truthKnown: 0, truthRight: 0,
   });
 });
@@ -71,4 +71,17 @@ test('the verdict as a JQL-searchable property: what state, which service, how s
   assert.equal(propertyOf({ phase: 'done', kind: 'drill', verdict: { answer: 'a', causes: [] }, rollback: { proves: true } }).proof, 'rollback_stopped');
   assert.equal(propertyOf({ phase: 'failed' }).state, 'failed');
   assert.equal(propertyOf({ phase: 'investigating' }).state, 'investigating');
+});
+
+test('a run where nothing stood out is counted apart from hand-overs, shown in words and searchable', () => {
+  const quiet = { issueKey: 'INC-6', kind: 'monitoring', phase: 'done', updatedAt: 7,
+    verdict: { causes: [], nothing: { why: 'calm', service: 'db', metric: 'memory', z: 22.4 } } };
+  const kept = slim('run:INC-6', quiet);
+  assert.deepEqual(kept.verdict, { answer: null, escalation: null, nothing: true, causes: [] });
+  assert.equal(kept.metric, null); // no root cause, so no reading to match "Seen before" by
+  assert.equal(toRow(kept).verdict, 'Nothing stands out');
+  const t = summarize([...RUNS, kept]);
+  assert.deepEqual([t.finished, t.answered, t.handedOver, t.nothingStoodOut], [5, 3, 1, 1]);
+  assert.equal(propertyOf(quiet).state, 'nothing_stands_out');
+  assert.equal(slim('run:INC-2', RUNS[1]).verdict.nothing, undefined);
 });

@@ -4,8 +4,10 @@
 //   reading:   for the root cause's most abnormal metric only, the same two numbers (the second is what Claude's
 //              tool calls read as "now") and which point holds the second, and 24 points, each the mean of 25 s of
 //              the incident's 10 minutes; and after a fix check on the team's own store, the same metric's 24 points
-//              for the 10 minutes read then.
-// Every number is rounded to 3 significant digits. No raw sample, no log line, no other metric or service: the 120
+//              for the 10 minutes read then;
+//   verdict.nothing: when nothing stands out (src/nothing-stands-out.js), the strongest reading's service and metric
+//              and its z-score, to one decimal.
+// Every other number is rounded to 3 significant digits. No raw sample, no log line, no other metric or service: the 120
 // readings behind an outline cannot be rebuilt from it. Plain values only, so this is tested without Forge.
 import { graphRanking } from './engine/checks.js';
 import { WINDOW_TICKS, zscoreRanking } from './engine/incident.js';

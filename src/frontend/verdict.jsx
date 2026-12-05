@@ -8,8 +8,8 @@ import { deployLine } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
 import {
-  checksOf, citedBy, decisionOf, duelWords, firstLookVersus, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence,
-  truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, checksOf, citedBy, decisionOf, duelWords, firstLookVersus, readOf, reasonWords, roleOf, rollbackWords, routeLine,
+  sawOf, sentence, truthWords,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -76,6 +76,8 @@ export function HowSure({ run, automatic = null }) {
   return (
     <Disclosure label="How sure, and from what">
       {top && <Text>{howSure(top.confidence, run.kind)}</Text>}
+      {run.verdict?.nothing && <Text>{QUIET_RECORD}</Text>}
+      {run.anyway && <Text>{ANYWAY_NOTE}</Text>}
       <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>
     </Disclosure>
   );
