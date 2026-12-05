@@ -5,6 +5,12 @@ explains why not the others, and checks your fix after the rollback.**
 
 **[Install on your site (Jira, and Confluence for reviews)](https://developer.atlassian.com/console/install/27e5047a-9679-46af-8c99-575af9dc9a53?signature=AYABeMI7dhTk%2B33pzMzLSfL4gv0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBYNjxjz%2BekxnkpX3xf2FmsQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDDNOPHyj4Ve6KCEKRAIBEIA7lFWUIcRl3KskQuA0E0LhO0zDTmyOIWFrfqkNBpSOrobNtEy0ClQdVdtWP4C5mk%2FoJ3BNyORHperRaeMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGL5zfBJEasHA8ZDT4dMHfbAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMjTRINQzdNGEmXg0vAgEQgDv0sGsu1oTQN2cUCxKlqu7%2FZ7Ia%2FfyapMFNYyxfK8Pe1NCeZaacOK%2BlHoxXDHuKRz%2FDcDIZB%2BkkCWPmmgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaKHqTerC1qBxH6Q2MnAmsUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxbQ%2FD6bfbzUXfMU3gCARCAO4BJP29Z9TLeKVL3Luza0CWeYHN58%2FTe5dEGToSwFMuYVRJ%2FLBsNkwjGDFwC8wBTw1%2FnOzDhJR51%2FAa%2BAgAAAAAMAAAQAAAAAAAAAAAAAAAAAN6E4Gu7LkK2uFiYL87Njvf%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKoNtTCVK%2FCQynKKUcTtcEdy6RDYYZmz8Owjb5eDMpaIxArnkjJo5IyqN2%2FwvhZX4Vr47AjlyNgUNeJPxTvfrweaUg%3D&product=jira&product=confluence)**
 
+| At a glance | |
+|---|---|
+| **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
+| **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
+| **What is measured** | On held-out real outages, the true cause first in 92.5% of 252 with logs, and in 80% of 60 from metrics alone with the call graph, as this app reads your monitoring; there it named a wrong service on its own 2 times in 60, a no-AI rule 11. CI recomputes every figure from the committed records. |
+
 An outage starts and an Incident is opened in Jira. Before anyone opens it, Sherlog reads the team's monitoring, and
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
 code checks each citation. Sherlog names a root cause only when the model is at least 80% sure of its first suspect
@@ -14,7 +20,7 @@ Sherlog reads the monitoring again by itself and says whether the outage stopped
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone); the deploy line with its ReplicaSet; Evidence checked by code, Explains the only abnormal service, Re-checked by Claude Opus; tabs Why, Ruled out (1), Evidence (7) and Drafts"></p>
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; what that request does; Evidence checked by code, Explains the only abnormal service, Re-checked by Claude Opus; the deploy line with its ReplicaSet; How sure, and from what, closed; Skip to the post-incident review and Resolve without the fix check side by side; tabs Why, Ruled out (1), Evidence (7) and Drafts"></p>
 <p align="center"><sub>This build on a test site (the DEV label is Forge's, for a development install). The demo store's outage: checkout leaking memory. The Evidence and review shots follow an earlier demo incident (frontend)</sub></p>
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
@@ -24,29 +30,19 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 
 ## For judges: 5 minutes, no outage of your own needed
 
-1. Install from the link above on any Jira site. Add Confluence if you want the review in step 2.
-2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as
-   you (labelled `sherlog-demo`) and investigates it by itself from its demo shop's monitoring: no admin setup, and
-   nothing of yours is touched. Open it: the verdict arrives in its **Sherlog** panel in about a minute. Then click
-   **Request a rollback**, **Verify the fix**, and **Write the review**: a post-incident review in Confluence, linked
-   from the incident.
-3. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean), and
-   find the **Sherlog** panel. Click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a
-   sample outage (about a minute)**. It is a recorded outage of an online shop, investigated inside Atlassian. The
-   verdict appears in the panel and as an internal comment: the root cause and how sure, the tool calls it cited,
-   why not each other suspect, and drafts of a ticket note and a customer update.
-4. Pick a service and a fault and click **Break it for real**. Sherlog's lab breaks its own real eight-service system
-   in a cloud sandbox. Sherlog investigates, then rolls its answer back on the running system to see whether the
-   outage stops. This takes about two minutes. **Summon Moriarty** instead lets a second AI choose the fault and plant
-   a decoy to fool Sherlog.
-5. Ask the **Sherlog** agent in Rovo (start a new chat and pick Sherlog): "What caused this incident?", "Why not
-   cart?", "Investigate the sample outage".
-6. Back in **Apps → Sherlog**, every run on the site is listed, with totals that say what they are out of.
-7. The same loop on any new incident (needs a Jira admin):
-   1. Open **Apps → Sherlog settings** and click **Use the demo store**, then **Save**.
-   2. Create a work item of type Incident, or label one `incident`. Sherlog investigates it by itself.
-   3. Click **Request a rollback** to file a linked Change, then **Verify the fix** (or move the Change to Done:
-      Sherlog checks by itself within a few minutes).
+| Do | You should see |
+|---|---|
+| 1. Install from the link above on any Jira site. Add Confluence if you want the review in step 6. | **Sherlog** in Jira's **Apps** menu. |
+| 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as you (labelled `sherlog-demo`) and investigates it from its demo shop's monitoring: no admin setup, and nothing of yours is touched. | **Created INC-n**: "Sherlog is investigating it from its demo store; the verdict is there in about a minute", with a link, **Open INC-n**. |
+| 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause too. |
+| 4. Click **How sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
+| 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. The fix is proven." |
+| 6. Pick a **Confluence space** and click **Write the review**. | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
+| 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
+| 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
+| 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
+| 10. Go back to **Apps → Sherlog**. | Every run on the site, one row each (what ran, the verdict, the proof, the team's word, the review), under totals that say what they are out of, such as **2 of 2** answered by Sherlog. A total with nothing to count yet is not shown. |
+| 11. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
 
 <table>
 <tr>
@@ -453,7 +449,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,044 tests with no login, in under half a minute: 4,042 pass, and 2 are marked todo because they record
+`npm test` runs 4,048 tests with no login, in under half a minute: 4,046 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -461,8 +457,8 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 779 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 47 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
+| Unit and integration | 780 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 50 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -503,7 +499,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,044 tests, no login
+npm test                                            # 4,048 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

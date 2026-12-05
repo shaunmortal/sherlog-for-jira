@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Button, Inline, Label, Link, SectionMessage, Select, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { fixLine } from '../report.js';
-import { DecisionLine } from './verdict.jsx';
+import { SignOff } from './signoff.jsx';
+import { DecisionLine, HowSure, VerdictChecks } from './verdict.jsx';
 import { nextStepOf } from './verdict-words.js';
 
 /** One of the loop's calls, with a busy flag. `apply` turns a good reply into the updated run; any other reply
@@ -100,10 +101,12 @@ function DoneSoFar({ run }) {
   );
 }
 
-/** The verdict's one line with the incident loop's one next step as its one primary button: request a rollback or
-    verify the fix in the line itself; write the review under the space it is written to. Below it, what that step does
-    and what the loop has done so far. */
-export function NextStep({ run, onChange }) {
+/** The head of the verdict, above its tabs. First the verdict's one line with the incident loop's one next step as its
+    one primary button (request a rollback or verify the fix in the line itself; write the review under the space it
+    is written to), what that step does, and the checks the verdict passed. Then the deploy, what the loop has done so
+    far, how sure and from what (closed), and the quiet actions side by side: skip to the review, resolve without the
+    fix check. `automatic` says why the run started with nobody pressing a button. */
+export function NextStep({ run, onChange, automatic = null }) {
   const [skipped, setSkipped] = useState(false); // the team goes straight to the review: no rollback, or not yet
   const step = skipped ? (run.pirUrl ? 'done' : 'review') : nextStepOf(run);
   return (
@@ -112,10 +115,14 @@ export function NextStep({ run, onChange }) {
       {step === 'verify' && <VerifyFix run={run} onChange={onChange} />}
       {step === 'review' && <Review run={run} onChange={onChange} />}
       {step === 'done' && <DecisionLine run={run} />}
+      <VerdictChecks run={run} />
       <DoneSoFar run={run} />
-      {(step === 'rollback' || step === 'verify') && (
-        <Button appearance="subtle" onClick={() => setSkipped(true)}>Skip to the post-incident review</Button>
-      )}
+      <HowSure run={run} automatic={automatic} />
+      <SignOff run={run}>
+        {(step === 'rollback' || step === 'verify') && (
+          <Button appearance="subtle" onClick={() => setSkipped(true)}>Skip to the post-incident review</Button>
+        )}
+      </SignOff>
     </Stack>
   );
 }

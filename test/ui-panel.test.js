@@ -24,14 +24,21 @@ async function verdictOf(run) {
   return { panel, line };
 }
 
-test('a finished verdict opens with one line, then what how sure has meant on real outages, and the checks it passed', async () => {
+const HOW_SURE = 'How sure, and from what';
+
+test('a finished verdict opens with one line and the checks it passed; what how sure has meant on real outages is one click away', async () => {
   const { panel, line } = await verdictOf(DONE);
   // a sample is nobody's system to roll back, so the review is its next step: its button waits under the space picker
   assert.deepEqual(line, ['Root cause: cache', 'Very likely']);
   assert.deepEqual(panel.primaries(), ['Write the review']);
   assert.equal(panel.headings()[0], 'Root cause: cache');
-  assert.match(panel.text(), /^Very likely: when Sherlog was this sure, it was right 165 times in 167 \(on 252 real outages\)\.$/m);
   assert.deepEqual(panel.lozenges().slice(0, 3), ['Very likely', '✓ Evidence checked by code', '✓ Explains all 4 abnormal services']);
+  const calibration = 'Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages).';
+  assert.ok(!panel.text().includes(calibration));
+  await panel.click(HOW_SURE);
+  const words = panel.text().split('\n');
+  assert.deepEqual(words.slice(words.indexOf(HOW_SURE), words.indexOf(HOW_SURE) + 3),
+    [HOW_SURE, calibration, 'Sherlog investigation of a sample outage: an online shop where checkout is slow.']);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
   // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
   assert.ok(panel.buttons().includes('Investigate again, try a demo'));
@@ -74,6 +81,7 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   assert.deepEqual(line, ['Handed to a person', 'cache: unsure']);
   assert.equal(panel.text().split('\n')[line.length], 'The model was under 80% sure, so Sherlog names no cause. Look at cache first.');
   assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
+  await panel.click(HOW_SURE);
   assert.match(panel.text(), /^Unsure: when Sherlog was this sure, it was right 24 times in 38 \(on 252 real outages\)\.$/m);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (0)', 'Evidence (3)', 'Drafts']);
   const ruledOut = panel.within(panel.all('TabPanel')[1]);
@@ -88,9 +96,37 @@ test("an answer from monitoring with a deploy: the line names the cause, when it
   assert.deepEqual(panel.primaries(), ['Request a rollback']);
   const words = panel.text().split('\n');
   assert.equal(words[line.length], 'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.');
-  const calibration = words.indexOf('Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone).');
-  assert.ok(calibration > line.length, 'how sure has proved is said below the line');
-  assert.match(words[calibration + 1], /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
+  // the deploy stays in sight under the checks, with nothing to open
+  assert.match(panel.above(HOW_SURE).at(-1), /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
+});
+
+test('above the fold: the line with how sure and its one button, what the step does, and the checks; how sure and from what open under one quiet button, and close again', async () => {
+  const { panel } = await verdictOf(FROM_MONITORING);
+  assert.deepEqual(panel.above(HOW_SURE), [
+    'Root cause: payment', 'Very likely', 'Request a rollback',
+    'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.',
+    '✓ Evidence checked by code', '✓ Explains all 3 abnormal services', '✓ Re-checked by Claude Opus',
+  ]);
+  const calibration = 'Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone).';
+  const provenance = 'Sherlog investigation from your monitoring. Investigated by itself when the incident was created, from your monitoring.';
+  const closed = () => !panel.text().includes(calibration) && !panel.text().includes(provenance);
+  const [disclosure] = panel.rowOf(HOW_SURE);
+  assert.deepEqual(disclosure, [HOW_SURE, 'subtle']);
+  const chevron = () => panel.all('Button').find((b) => b.props.iconAfter).props.iconAfter;
+  assert.ok(closed(), 'closed at first');
+  assert.equal(chevron(), 'chevron-down');
+
+  await panel.click(HOW_SURE);
+  const words = panel.text().split('\n');
+  assert.deepEqual(words.slice(words.indexOf(HOW_SURE), words.indexOf(HOW_SURE) + 3), [HOW_SURE, calibration, provenance]);
+  assert.equal(chevron(), 'chevron-up');
+
+  await panel.click(HOW_SURE);
+  assert.ok(closed(), 'closed again');
+  // after it, the quiet actions side by side in one row, never lines of their own between sections
+  assert.deepEqual(panel.rowOf('Skip to the post-incident review'),
+    [['Skip to the post-incident review', 'subtle'], ['Resolve without the fix check', 'subtle']]);
+  assert.ok(words.indexOf('Skip to the post-incident review') > words.indexOf(provenance));
 });
 
 test('an answer with no deploy found names none in its line; the rollback request is still the next step', async () => {

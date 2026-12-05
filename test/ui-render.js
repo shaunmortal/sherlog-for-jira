@@ -154,6 +154,18 @@ function screen(root) {
     },
     /** The labels of the primary buttons: the loop's one next step, when there is one. */
     primaries: () => all('Button').filter((b) => b.props.appearance === 'primary').map(textOf),
+    /** The buttons side by side with the one labelled `label` (the innermost row holding it), as [label, appearance]. */
+    rowOf: (label) => {
+      const held = button(label);
+      const row = all('Inline').findLast((n) => walk(n).includes(held));
+      return row ? walk(row).filter((n) => n.type === 'Button').map((b) => [textOf(b), b.props.appearance]) : null;
+    },
+    /** Every line of words above the button labelled `label`, in order: what shows before a person scrolls to it. */
+    above: (label) => {
+      button(label); // there is exactly one, or this throws
+      const words = lines(root);
+      return words.slice(0, words.indexOf(label));
+    },
     lozenges: () => all('Lozenge').map(textOf),
     messages: () => all('SectionMessage').map((m) => ({ title: m.props.title, appearance: m.props.appearance, text: textOf(m) })),
     within: (node) => screen(node),
