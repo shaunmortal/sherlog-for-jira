@@ -160,6 +160,20 @@ test('a sign-off already given on this run is shown at once', async () => {
   assert.deepEqual(signOff.buttons(), []);
 });
 
+test('where the admin requires someone else to resolve after a sign-off, the panel says so before and after signing', async () => {
+  const reason = 'Payment was rolled back by hand and every reading is normal.';
+  answer({ 'signoff:get': { signoff: null, separate: true },
+    signoff: (p) => ({ signoff: { by: 'Ada Lovelace', at: Date.UTC(2026, 11, 5, 10), reason: p.reason, requestId: FROM_MONITORING.requestId } }) });
+  const signOff = await show(SignOff, FROM_MONITORING);
+  await signOff.click('Resolve without the fix check');
+  assert.match(signOff.text(), /^Someone other than you must then resolve it: your Jira admin requires it\.$/m);
+  await signOff.type('Why resolve without it?', reason);
+  await signOff.click('Sign off');
+  assert.deepEqual(signOff.messages().map((m) => m.title), ['Signed off without the fix check']);
+  assert.match(signOff.text(), /^Someone other than the person who signed off must resolve it: your Jira admin requires it\.$/m);
+  assert.doesNotMatch(signOff.text(), /Someone other than you/);
+});
+
 test('a sign-off Jira refuses says why, and can be tried again', async () => {
   answer({ 'signoff:get': { signoff: null }, signoff: { error: 'Jira refused the comment (403), so the sign-off was not saved.' } });
   const signOff = await show(SignOff, FROM_MONITORING);

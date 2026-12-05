@@ -317,7 +317,8 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   for (const name of ['settings:get', 'settings:test']) assert.match((await call(name, { url: 'https://prom.example.com' })).error, /^Only a Jira admin can/);
   assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true });
   answering(ADMIN);
-  assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false, hasToken: false });
+  assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false, hasToken: false,
+    gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null });
   assert.match((await call('settings:save', { url: 'http://prom.example.com' })).error, /must start with https:\/\//);
   assert.equal(store.get('source'), undefined);
   const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };
@@ -333,6 +334,21 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   assert.deepEqual(await call('source:status'), { connected: true, demo: true, auto: true });
   await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', nothingStandsOut: true });
   assert.equal((await call('settings:get')).nothingStandsOut, true);
+});
+
+test("the resolve gate's stricter mode is kept by a Jira admin, and settings show when the gate was last seen working", async () => {
+  const seen = { issueKey: 'INC-12', at: Date.UTC(2026, 11, 5, 10), result: false };
+  store.set('gate:seen', seen);
+  assert.match((await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', gateFailsClosed: true })).error, /^Only a Jira admin/);
+  assert.equal(store.get('source'), undefined);
+  answering(ADMIN);
+  await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', gateFailsClosed: true, gateSeparateDuties: true });
+  assert.deepEqual(store.get('source'), { url: 'https://sherlog-jade.vercel.app/demo/prometheus', config: null, auto: true, demo: true,
+    gateFailsClosed: true, gateSeparateDuties: true });
+  const shown = await call('settings:get');
+  assert.deepEqual([shown.gateFailsClosed, shown.gateSeparateDuties, shown.gateSeen], [true, true, seen]);
+  await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', gateFailsClosed: 'yes' });
+  assert.deepEqual([(await call('settings:get')).gateFailsClosed, (await call('settings:get')).gateSeparateDuties], [false, false]);
 });
 
 test('testing the demo store on the settings page reads the store bundled in the app: an alarm in the shop, no request', async (t) => {

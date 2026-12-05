@@ -1,18 +1,22 @@
-// The settings page's resolvers, a Jira admin's alone: the monitoring store kept, tested and read for its call graph;
-// and 'source:status', which tells the panel whether a store is connected.
+// The settings page's resolvers, a Jira admin's alone: the monitoring store kept, tested and read for its call graph,
+// the opt-ins, and when the resolve gate was last seen working; and 'source:status', which tells the panel whether a
+// store is connected.
 import { kvs } from '@forge/kvs';
 import { checkStore, storeGraph } from './run.js';
 import { graphMissing } from './callgraph.js';
 import { storeLabels } from './labels.js';
 import { cleanSettings } from './settings.js';
-import { SOURCE_KEY, TOKEN_KEY, isAdmin, storeGet } from './shared.js';
+import { gateMode } from './gate.js';
+import { GATE_SEEN_KEY, SOURCE_KEY, TOKEN_KEY, isAdmin, storeGet } from './shared.js';
 
 export function defineSettings(resolver) {
   resolver.define('settings:get', async () => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can see these settings.' };
     const kept = (await kvs.get(SOURCE_KEY)) || {};
+    const { failsClosed, separate } = gateMode(kept);
     return { url: kept.url || '', config: kept.config || null, auto: kept.auto !== false, demo: !!kept.demo,
-      nothingStandsOut: kept.nothingStandsOut === true, hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)) };
+      nothingStandsOut: kept.nothingStandsOut === true, hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)),
+      gateFailsClosed: failsClosed, gateSeparateDuties: separate, gateSeen: (await kvs.get(GATE_SEEN_KEY)) ?? null };
   });
   resolver.define('settings:save', async ({ payload }) => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can change these settings.' };

@@ -42,6 +42,8 @@ export const oneLine = (text) => ({ type: 'doc', version: 1, content: [{ type: '
 // --- the team's monitoring store, kept by a Jira admin on the settings page ------------------------------------
 
 export const SOURCE_KEY = 'source';
+/** When the resolve gate last ran, on which work item and what it decided: settings shows it as "seen working". */
+export const GATE_SEEN_KEY = 'gate:seen';
 export const TOKEN_KEY = 'source-token';
 export const NOT_CONNECTED = 'Connect your monitoring first: a Jira admin can add it in Jira settings, Apps, Sherlog settings.';
 

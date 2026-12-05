@@ -9,7 +9,9 @@ import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
-    @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean }} SettingsAnswer
+    @typedef {{ issueKey?: string, at: number, result: boolean }} GateSeen
+    @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean,
+      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null }} SettingsAnswer
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[] }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
 
@@ -19,6 +21,25 @@ const PRESET_OPTIONS = [...PRESETS.map((p) => ({ label: p.name, value: p.id })),
   { label: 'Custom: write the queries yourself, as JSON', value: CUSTOM }];
 const CUSTOM_ABOUT = 'Write the four queries yourself in the JSON below. Settings saved before presets existed are here.';
 const option = (name) => ({ label: name, value: name });
+/** @type {[Intl.RelativeTimeFormatUnit, number][]} */
+const SPANS = [['day', 86_400_000], ['hour', 3_600_000], ['minute', 60_000]];
+const ADD_GATE = 'add it to your incident workflow: edit the workflow your incidents use, select the transition that '
+  + 'resolves them, add a validator, pick Sherlog fix check, and publish the workflow.';
+
+/** "2 hours ago", or "just now" under a minute. */
+function ago(at) {
+  const gap = Date.now() - at;
+  const [unit, size] = SPANS.find(([, ms]) => gap >= ms) ?? [];
+  return unit ? new Intl.RelativeTimeFormat('en').format(-Math.floor(gap / size), unit) : 'just now';
+}
+
+/** When the resolve gate last ran (src/resolve-gate.js fixGate notes it), or how to add it if it never has.
+    @param {GateSeen | null | undefined} seen */
+function gateSeenWords(seen) {
+  if (!seen) return `Resolve gate: not seen yet. To keep incidents open until the fix is verified, ${ADD_GATE}`;
+  const on = seen.issueKey ? ` on ${seen.issueKey}` : '';
+  return `Resolve gate: seen working${on}, ${ago(seen.at)}. It ${seen.result ? 'let the transition through' : 'kept the work item open'}.`;
+}
 
 /** The JSON as an object, or null when it does not parse to one. */
 function objectOf(text) {
@@ -50,6 +71,8 @@ function App() {
   const [token, setToken] = useState('');
   const [auto, setAuto] = useState(true);
   const [quiet, setQuiet] = useState(false); // "nothing stands out": off unless turned on
+  const [failsClosed, setFailsClosed] = useState(false); // the resolve gate's stricter mode: off unless turned on
+  const [separate, setSeparate] = useState(false);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false); // problems are shown beside their fields after the first Test or Save
@@ -73,6 +96,8 @@ function App() {
         }
         setAuto(r.auto !== false);
         setQuiet(r.nothingStandsOut === true);
+        setFailsClosed(r.gateFailsClosed === true);
+        setSeparate(r.gateSeparateDuties === true);
       }
       setLoaded(r || {});
     }).catch(() => setLoaded({}));
@@ -112,7 +137,8 @@ function App() {
     if (next) setPreset(presetOf(next).id);
   };
 
-  const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto, nothingStandsOut: quiet });
+  const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto, nothingStandsOut: quiet,
+    gateFailsClosed: failsClosed, gateSeparateDuties: separate });
   /** The same checks as the server's, shown beside each field; false when one fails. */
   const valid = () => {
     setChecked(true);
@@ -278,6 +304,26 @@ function App() {
           <Label labelFor="sherlog-quiet">Say when nothing stands out, without asking Claude</Label>
         </Inline>
         <Text size="small">{`Off unless you turn it on. ${QUIET_RECORD} ${LATE_RECORD} Turn it on only where your incidents' start times are exact. On any run it stops, a person can still have Claude investigate anyway.`}</Text>
+      </Stack>
+      <Stack space="space.050">
+        <Text>{gateSeenWords(loaded.gateSeen)}</Text>
+        <Inline space="space.100" alignBlock="center">
+          <Toggle id="sherlog-gate-closed" isChecked={failsClosed} onChange={() => setFailsClosed(!failsClosed)} />
+          <Label labelFor="sherlog-gate-closed">Resolve gate: fail closed</Label>
+        </Inline>
+        <Text size="small">
+          Off unless you turn it on. When Sherlog cannot read its record of a work item, the gate keeps it open instead
+          of letting it through. Sherlog must still read this setting: if it cannot, it lets the transition through.
+        </Text>
+        <Inline space="space.100" alignBlock="center">
+          <Toggle id="sherlog-gate-separate" isChecked={separate} onChange={() => setSeparate(!separate)} />
+          <Label labelFor="sherlog-gate-separate">Resolve gate: separation of duties</Label>
+        </Inline>
+        <Text size="small">
+          Off unless you turn it on. A sign-off without the fix check then counts only when someone else resolves the
+          incident. Jira's record of the sign-off's comment says who signed off; if Jira cannot be asked, fail closed
+          decides.
+        </Text>
       </Stack>
       <Inline space="space.100">
         <Button isDisabled={busy} onClick={test}>Test connection</Button>

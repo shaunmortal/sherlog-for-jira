@@ -9,12 +9,17 @@ import { MIN_REASON, needsFixCheck } from '../gate.js';
 export function SignOff({ run, children = null }) {
   const waiting = needsFixCheck(run);
   const [signoff, setSignoff] = useState(null);
+  const [separate, setSeparate] = useState(false); // the admin requires someone else to resolve after a sign-off
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState(''); // the field is uncontrolled, so fast typing is never dropped
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
   useEffect(() => {
-    if (waiting) invoke('signoff:get').then((/** @type {{ signoff: { by: string | null, at: number, reason: string } | null }} */ r) => setSignoff(r?.signoff ?? null)).catch(() => setSignoff(null));
+    if (!waiting) return;
+    invoke('signoff:get').then((/** @type {{ signoff: { by: string | null, at: number, reason: string } | null, separate?: boolean }} */ r) => {
+      setSignoff(r?.signoff ?? null);
+      setSeparate(r?.separate === true);
+    }).catch(() => setSignoff(null));
   }, [waiting, run.requestId]);
   const row = (button = null) => ((children || button) ? <Inline space="space.100" shouldWrap>{children}{button}</Inline> : null);
   if (!waiting) return row();
@@ -24,6 +29,7 @@ export function SignOff({ run, children = null }) {
         {row()}
         <SectionMessage appearance="information" title="Signed off without the fix check">
           <Text>{`${signoff.by || 'Someone'}, ${new Date(signoff.at).toLocaleString()}: “${signoff.reason}”`}</Text>
+          {separate && <Text>Someone other than the person who signed off must resolve it: your Jira admin requires it.</Text>}
         </SectionMessage>
       </Stack>
     );
@@ -42,6 +48,7 @@ export function SignOff({ run, children = null }) {
       {row()}
       <Heading as="h4">Resolve without the fix check</Heading>
       <Text>If your workflow keeps incidents open until Sherlog's fix check clears, your sign-off lets this one be resolved. Your reason is posted here as an internal comment, in your name.</Text>
+      {separate && <Text>Someone other than you must then resolve it: your Jira admin requires it.</Text>}
       <Label labelFor="sherlog-signoff-reason">Why resolve without it?</Label>
       <TextArea id="sherlog-signoff-reason" defaultValue="" onChange={(e) => setReason(e.target.value)} />
       <Text size="small">{`A sentence is enough: at least ${MIN_REASON} characters.`}</Text>

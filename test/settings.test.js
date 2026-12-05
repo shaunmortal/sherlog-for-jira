@@ -29,6 +29,12 @@ test('"nothing stands out" is off unless turned on, and kept only when on', () =
   assert.equal(cleanSettings({ url: 'https://prom.example.com', config: TEMPLATE, nothingStandsOut: true }).nothingStandsOut, true);
 });
 
+test("the resolve gate's stricter mode is off unless turned on: each part kept only when on, as true", () => {
+  assert.deepEqual(cleanSettings({ url: DEMO_URL, gateFailsClosed: true, gateSeparateDuties: 'yes' }),
+    { url: DEMO_URL, config: null, auto: true, demo: true, gateFailsClosed: true });
+  assert.equal(cleanSettings({ url: 'https://prom.example.com', config: TEMPLATE, gateSeparateDuties: true }).gateSeparateDuties, true);
+});
+
 test('an incident is an Incident work type or anything labelled incident', () => {
   assert.equal(isIncident({ issuetype: { name: '[System] Incident' } }), true);
   assert.equal(isIncident({ issuetype: { name: 'Bug' }, labels: ['Incident'] }), true);

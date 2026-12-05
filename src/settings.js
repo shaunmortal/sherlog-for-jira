@@ -68,15 +68,19 @@ export function cleanConfig(raw) {
   return config;
 }
 
-/** Settings as they will be kept: {url, config, auto, demo}, and `nothingStandsOut: true` when turned on: a run where
-    nothing stands out then ends there, Claude not asked (src/nothing-stands-out.js). Throws a SettingsError with a
-    reason a person can act on. */
+const OPT_INS = ['nothingStandsOut', 'gateFailsClosed', 'gateSeparateDuties'];
+
+/** Settings as they will be kept: {url, config, auto, demo}, and each opt-in as `true` when turned on:
+    `nothingStandsOut`, a run where nothing stands out then ends there, Claude not asked (src/nothing-stands-out.js);
+    `gateFailsClosed` and `gateSeparateDuties`, the resolve gate's stricter mode (src/gate.js gateMode). Throws a
+    SettingsError with a reason a person can act on. */
 export function cleanSettings(input) {
   const url = cleanUrl(input?.url);
   const auto = input?.auto !== false;
-  const quiet = input?.nothingStandsOut === true ? { nothingStandsOut: true } : {}; // settings kept before it stay as they were
-  if (url === DEMO_URL) return { url, config: null, auto, demo: true, ...quiet };
-  return { url, config: cleanConfig(input?.config), auto, demo: false, ...quiet };
+  // only those turned on, so settings kept before an opt-in existed stay as they were
+  const on = Object.fromEntries(OPT_INS.filter((key) => input?.[key] === true).map((key) => [key, true]));
+  if (url === DEMO_URL) return { url, config: null, auto, demo: true, ...on };
+  return { url, config: cleanConfig(input?.config), auto, demo: false, ...on };
 }
 
 /** Every reason settings as typed cannot be kept, by field ({url: '…', queries: '…'}), for the settings page to show
