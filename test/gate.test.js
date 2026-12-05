@@ -35,6 +35,10 @@ test('a refusal says what Sherlog found and the next step in its panel', () => {
   assert.match(words(ANSWERED), /named checkout as the root cause.*request the rollback, then Verify the fix, or choose Resolve without the fix check/);
   assert.match(words({ ...ANSWERED, rollbackKey: 'INC-2' }), /click Verify the fix/);
   assert.match(words({ ...ANSWERED, rollbackKey: 'INC-2', fixCheck: { cleared: false } }), /still going after the rollback of checkout.*click Check again/);
+  // symptoms stopped but something else still abnormal: still held, and said as it is, not as "still going"
+  const partly = words({ ...ANSWERED, rollbackKey: 'INC-2', fixCheck: { cleared: false, partly: true } });
+  assert.match(partly, /^After the rollback of checkout, Sherlog's fix check found the outage's symptoms stopped but other readings still abnormal, so it has not verified the fix\. .*click Check again/);
+  assert.doesNotMatch(partly, /still going/);
 });
 
 test('the gate lets the transition through when storage cannot be read, and reads a sign-off only when it matters', async (t) => {

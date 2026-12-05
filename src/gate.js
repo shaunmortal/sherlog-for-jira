@@ -55,8 +55,10 @@ export function gateDecision(run, signoff, duties = null) {
     return { result: false, errorMessage: `Your team marked Sherlog's answer, ${service}, as wrong, so there is no fix of it to `
       + 'check. In the Sherlog panel on this incident, choose Resolve without the fix check and say what fixed it.' };
   }
-  const found = run.fixCheck ? `Sherlog's fix check found the outage still going after the rollback of ${service}`
-    : `Sherlog named ${service} as the root cause and has not seen a fix work yet`;
+  const found = !run.fixCheck ? `Sherlog named ${service} as the root cause and has not seen a fix work yet`
+    : run.fixCheck.partly ? `After the rollback of ${service}, Sherlog's fix check found the outage's symptoms stopped `
+      + 'but other readings still abnormal, so it has not verified the fix'
+      : `Sherlog's fix check found the outage still going after the rollback of ${service}`;
   const next = run.fixCheck ? 'click Check again' : run.rollbackKey ? 'click Verify the fix' : 'request the rollback, then Verify the fix';
   return { result: false, errorMessage: `${found}. In the Sherlog panel on this incident, ${next}, or choose Resolve without the fix check and give a reason.` };
 }
