@@ -4,7 +4,7 @@
 // API are small fakes (as in index.test.js); the store is the recorded outage of test/store-fakes.js.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mypermissions, route, setIn } from './forge-fakes.js';
+import { Filter, FilterConditions, entityStore, mypermissions, route, setIn } from './forge-fakes.js';
 import { DEMO as RECORDED, QUERIES, answering as modelNaming } from './store-fakes.js';
 import { afterWindow } from '../src/auto.js';
 import { readStore, verifyFileFix, verifyStoreFix } from '../src/run.js';
@@ -16,8 +16,8 @@ let storeFetch = async () => { throw new Error('no network in tests'); };
 let llm = async () => { throw new Error('no model in tests'); };
 
 mock.module('@forge/kvs', { namedExports: { kvs: { get: async (k) => store.get(k), set: setIn(store), delete: async (k) => { store.delete(k); },
-  getSecret: async () => null },
-  WhereConditions: {} } });
+  ...entityStore(store), getSecret: async () => null },
+  WhereConditions: {}, Filter, FilterConditions } });
 mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: {
   Queue: class { async push(e) { pushed.push(e); } },

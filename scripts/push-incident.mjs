@@ -121,6 +121,7 @@ async function configOf({ config, preset, label }) {
 /** When the outage started, in unix seconds: --at, else now. */
 function startOf(at, now) {
   if (at === undefined) return now;
+  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos -- anchored, no nested repeat: linear in the input
   const t = /^\d+(\.\d+)?$/.test(at) ? Number(at) : Date.parse(at) / 1000;
   if (!Number.isFinite(t)) throw new Error('--at must be when the outage started, as an ISO 8601 time such as 2026-12-05T09:30:00Z, or unix seconds');
   if (t > now + 60) throw new Error('--at is in the future: give the time the outage started');
@@ -435,6 +436,7 @@ function optionsOf(argv) {
   if (values.help || !argv.length) return { help: true };
   const modes = ['out', 'issue', 'project'].filter((m) => values[m] !== undefined);
   const poll = Number(values.poll);
+  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos -- anchored, no nested repeat: linear in the input
   if (values.poll !== undefined && (values.serve === undefined || !/^\d+(\.\d+)?$/.test(values.poll) || !(poll > 0 && poll * 1000 <= WATCH_MS))) {
     throw new Error(`--poll goes with --serve, and is how often to ask Jira, in seconds, up to a week (default ${POLL_SECONDS})`);
   }

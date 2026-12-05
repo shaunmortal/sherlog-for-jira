@@ -32,6 +32,8 @@ export function beganAt(alarm, end) {
 /** PromQL for the creation time of each ReplicaSet of `service`: those its Deployment owns, or with `label` those
     carrying the service's name in that label. Null for a name or label that cannot go in a query. */
 export function deployQuery(service, label = null) {
+  // SERVICE_NAME is anchored with no nested repeat, so it takes time linear in the name
+  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos
   if (typeof service !== 'string' || !SERVICE_NAME.test(service) || (label !== null && !isLabelName(label))) return null;
   const its = label ? `kube_replicaset_labels{${label}="${service}"}` : `kube_replicaset_owner{owner_kind="Deployment",owner_name="${service}"}`;
   return `max by (namespace, replicaset) (kube_replicaset_created and on (namespace, replicaset) ${its})`;

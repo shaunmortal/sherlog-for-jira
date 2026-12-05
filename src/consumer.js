@@ -24,6 +24,8 @@ async function addComment(issueKey, state) {
 /** Atlassian's Claude stayed busy: the same request goes back on the queue (its id lets the redelivery through), in
     60-90 s, then 120-150 s, then 180-210 s, all under STALE_MS. Not counted again against the site's limits. */
 async function retryLater(save, current, request, retried, issueKey) {
+  // a jitter on the wait, so retries spread out; nothing guessable hangs on it
+  // nosemgrep: ajinabraham.njsscan.crypto.crypto_node.node_insecure_random_generator
   const wait = 60 * (retried + 1) + Math.floor(Math.random() * 30);
   try {
     await save({ phase: 'queued', kind: request.kind, startedAt: current.startedAt, retry: { attempt: retried + 2, of: JOB_RETRIES + 1, wait } });

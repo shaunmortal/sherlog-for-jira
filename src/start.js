@@ -1,12 +1,51 @@
 // Starting a run, from the panel, Rovo, a demo incident or a trigger alike: the request checked, the site's limits
 // counted, the run before it kept, and the job queued for the consumer (src/consumer.js).
-import { kvs } from '@forge/kvs';
+import { kvs, Filter, FilterConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { SherlogError } from './sherlog.js';
-import { countRun } from './limits.js';
+import { RUNS_PER_HOUR, countRun } from './limits.js';
 import { slim } from './dashboard.js';
 import { isDemoRun, isRealIncident } from './demo.js';
 import { USAGE_KEY, historyKey, readRun, runKey, typeAndLabels } from './shared.js';
+
+// The site's count (src/limits.js): one row of the `usage` entity declared in manifest.yml, with a version that goes
+// up by one on each write. Until the row's first write, the count is read from the plain record it was kept in before
+// (USAGE_KEY), so no run counted before the move is lost.
+const USAGE_ENTITY = 'usage';
+const USAGE_ROW = 'site';
+export const readUsage = async () => (await kvs.entity(USAGE_ENTITY).get(USAGE_ROW)) ?? kvs.get(USAGE_KEY);
+
+// A start loses a race only to another start that was counted, and an hour holds RUNS_PER_HOUR of those: after that
+// many lost races the count it reads is full and it is refused, so it never needs more tries than this. Any other
+// failure of the write (storage down) is thrown after as many.
+const COUNT_TRIES = RUNS_PER_HOUR + 1;
+
+/** Count one run for the site, or say why it is refused. The row is replaced only if its version is still the one
+    read (a conditional transaction), or created only if it does not exist yet; a start that loses either race reads
+    what won and counts again, so starts at the same moment each count once and the limits hold exactly.
+    @returns {Promise<{ refused?: string }>} */
+async function countSiteRun() {
+  let failure;
+  for (let tries = 0; tries < COUNT_TRIES; tries += 1) {
+    const usage = await readUsage();
+    const counted = countRun(usage, new Date());
+    if (counted.refused) return counted;
+    const version = usage?.version ?? 0; // 0: no row yet
+    const next = { ...counted.usage, version: version + 1 };
+    /** @type {Filter<typeof next>} */
+    const unchanged = new Filter();
+    try {
+      await (version
+        ? kvs.transact().set(USAGE_ROW, next, { entityName: USAGE_ENTITY,
+          conditions: unchanged.and('version', FilterConditions.equalTo(version)) }).execute()
+        : kvs.entity(USAGE_ENTITY).set(USAGE_ROW, next, { keyPolicy: 'FAIL_IF_EXISTS' }));
+      return counted;
+    } catch (err) { // Forge documents no code for a failed condition: any failure writes nothing, so it is tried again
+      failure = err;
+    }
+  }
+  throw failure;
+}
 
 const queue = new Queue({ key: 'sherlog-runs' });
 const STALE_MS = 8 * 60 * 1000; // a run with no progress for this long has stopped
@@ -58,16 +97,13 @@ export async function start(issueKey, cloudId, request, by) {
   // from the panel or Rovo alike: a demo would replace the incident's run and comment about the demo shop on it
   if (isDemoRun(clean) && isRealIncident(await typeAndLabels(issueKey))) return { ...(current ?? {}), refused: NOT_ON_INCIDENTS };
   if (LOCAL_KINDS.has(clean.kind)) {
-    // ponytail: read-then-write, may undercount a burst. @forge/kvs 2.1.3 puts conditions on a transaction only for a
-    // custom entity: a `usage` entity (declared in the manifest) set on the condition that it is unchanged, if that shows
-    const counted = countRun(await kvs.get(USAGE_KEY), new Date());
-    if (counted.refused) return { ...(current ?? {}), refused: counted.refused };
-    await kvs.set(USAGE_KEY, counted.usage);
+    const { refused } = await countSiteRun();
+    if (refused) return { ...(current ?? {}), refused };
   }
   // two starts in the same instant can both get here and both queue: the queue runs one work item's jobs one at a
   // time (the concurrency key), and the consumer's requestId check lets only the run kept in storage go on
   await archive(issueKey, current);
-  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const requestId = crypto.randomUUID();
   const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now(),
     ...(clean.demoStore ? { demo: true } : {}) };
   await kvs.set(runKey(issueKey), queued);

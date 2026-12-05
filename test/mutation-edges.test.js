@@ -75,6 +75,13 @@ test('a customer update naming two internal services lists both, and a name is m
   assert.deepEqual(updateFlags('the dbXv2 pool is full', ['db.v2']), []);
 });
 
+test('a long customer update is read in time growing with its length, not its square, and an address at its end is found', () => {
+  const started = performance.now();
+  assert.deepEqual(updateFlags(`${'a'.repeat(100_000)} ${'b.'.repeat(50_000)} cart`, ['cart']), []);
+  assert.deepEqual(updateFlags(`${'c'.repeat(100_000)}@shop.example`, []), ['contains an email address']);
+  assert.ok(performance.now() - started < 1000, 'took 20 s before the address pattern was anchored');
+});
+
 test("a confidence sent as text is read as Python's float() reads it, and anything else counts as none", () => {
   const read = (confidence) => buildVerdict({ causes: [{ service: 'db', confidence, evidence: [] }] }, {}).causes[0].confidence;
   const cases = [[' .5 ', 0.5], ['.25', 0.25], ['1e-1', 0.1], ['1e-10', 1e-10], ['5E-1', 0.5], ['1e2', 1], ['12.5', 1], ['+0.25', 0.25], ['1.', 1],

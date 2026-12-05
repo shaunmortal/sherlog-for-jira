@@ -1,18 +1,17 @@
 // "Create a demo incident", from the dashboard or a panel: the whole loop on a practice incident, with no store
 // connected and no admin.
 import api, { route } from '@forge/api';
-import { kvs } from '@forge/kvs';
 import { SherlogError } from './sherlog.js';
 import { countRun } from './limits.js';
 import { DEMO_SUMMARY, demoFields, demoWorkType, isProjectKey } from './demo.js';
-import { start } from './start.js';
-import { USAGE_KEY, cantCreate, holds, issueKeyOf, json } from './shared.js';
+import { readUsage, start } from './start.js';
+import { cantCreate, holds, issueKeyOf, json } from './shared.js';
 
 /** File a practice incident as the person, then investigate it by itself from Sherlog's demo store. */
 async function createDemo(project, cloudId) {
   if (!isProjectKey(project)) return { error: 'Pick a project.' };
   if (!(await holds('CREATE_ISSUES', { projectKey: project }))) return { error: cantCreate(project) };
-  const limited = countRun(await kvs.get(USAGE_KEY), new Date()).refused; // refuse before filing a work item with no run
+  const limited = countRun(await readUsage(), new Date()).refused; // refuse before filing a work item with no run
   if (limited) return { error: limited };
   const user = api.asUser();
   const meta = await user.requestJira(route`/rest/api/3/issue/createmeta/${project}/issuetypes`, { headers: json });
