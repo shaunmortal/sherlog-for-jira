@@ -47,6 +47,7 @@ site.
 </tr>
 </table>
 
+<table>
 <tr>
 <td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the next step is Write the review, its button under the Confluence space picker; Evidence checked by code, Explains the only abnormal service, Fix verified; The fix is verified, Sherlog replayed the outage with checkout rolled back and it stopped"></td>
 <td width="50%"><img src="screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
@@ -89,7 +90,7 @@ With Node.js 22.23.4+ or 24.22.1+, no login and no API key:
 
 ```bash
 npm install
-npm test                                   # every test, about half a minute on a laptop
+npm test                                   # every test, with no login
 node eval/score.mjs                        # every accuracy figure, recomputed from eval/records, as JSON
 node --test test/readme-figures.test.js    # each figure in the README and these docs against those records
 ```

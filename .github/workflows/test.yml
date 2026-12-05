@@ -13,7 +13,10 @@ jobs:
           cache: npm
       - run: npm ci  # the Forge packages, which the glue tests replace with fakes but Node must still find
       - name: tests, failing under the coverage floor of src/
-        run: npm run test:cov
+        shell: bash  # with pipefail, so a failing test still fails the step through tee
+        run: npm run test:cov | tee test-output.txt
+      - name: the test counts README.md states are the ones this run had
+        run: node scripts/check-test-counts.mjs test-output.txt
       - name: types of src/, from its JSDoc (tsc)
         run: npm run typecheck
       - name: lint, failing on any warning (eslint)

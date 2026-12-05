@@ -335,7 +335,7 @@ app:
       required: false
   rovo:
     tag: sherlog
-    description: Verified root causes for incidents, with why not the others, and a fix check after your rollback.
+    description: Root causes for incidents with their evidence checked in code, why not the others, and a fix check after your rollback.
     keywords:
       - incident
       - root cause
