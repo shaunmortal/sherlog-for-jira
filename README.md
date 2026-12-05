@@ -358,11 +358,53 @@ Egress: Sherlog's lab, and the one monitoring address your admin approves.
 
 Limits today:
 - Prometheus-compatible stores only.
-- The store must be reachable from the internet.
+- To be read by Sherlog itself, the store must be reachable from the internet. Otherwise, push its 10 minutes
+  ([below](#store-not-reachable-from-the-internet)).
 - 2 to 80 services.
 - A gap longer than one reading is refused rather than invented.
 - The deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
   config-only change and anything outside Kubernetes are not seen.
+
+### Store not reachable from the internet?
+
+Sherlog reads a connected store from Atlassian's servers, so a store in a private network cannot be connected. Push
+the incident's 10 minutes to Jira from inside your network instead, with
+[`scripts/push-incident.mjs`](scripts/push-incident.mjs). Run it on any machine that reaches the store, with Node.js 24
+and a copy of this repository (no `npm install`). It takes the settings page's JSON (`queries`, `service_label`, and
+optionally `calls` and `rename`) or a preset, and builds the `sherlog-incident/1` file with the app's own code: the
+file the app would build from the store itself. It checks the file with the app's own reader and 2 MB limit before
+sending anything. Three modes:
+
+```bash
+export STORE_TOKEN=...   # only if the store needs one, as settings take it
+# 1. write the file, to attach by hand
+npm run push-incident -- --store http://prometheus:9090 --config sherlog.json --at 2026-12-05T09:30:00Z --out incident.json
+# 2. attach it to a work item, or file an Incident and attach it there
+export JIRA_SITE=https://your-team.atlassian.net JIRA_EMAIL=you@example.com JIRA_API_TOKEN=...
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --issue OPS-123
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --project OPS --summary "Checkout is slow"
+# 3. receive Alertmanager's webhooks: one incident per firing alert group
+export WEBHOOK_TOKEN=...   # the bearer token Alertmanager sends
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --project OPS --serve 9095
+```
+
+- **The 10 minutes.** The 5 before the outage started (`--at`) and the 5 after, ending no later than now. Without
+  `--at`, the last 10 minutes.
+- **A new incident** is an Incident, or a Task labelled `incident` where the project has no Incident type.
+- **Alertmanager.** The start is the earliest firing alert's `startsAt` in the group. That is when it began firing,
+  after its `for:`, so for an alert with a long `for:`, push by hand with `--at` and the real start. A repeat
+  notification for a group already filed adds nothing; its resolved notification (keep `send_resolved` on) lets the
+  next one file anew. This is kept in memory. When the store or Jira fails, the script answers 500 and Alertmanager
+  sends the notification again.
+- **Tokens** come from the environment and are never printed. The Jira account needs Create attachments (and Create
+  work items for a new incident).
+- **What the app does.** The attachment starts an investigation by itself, as any attached `sherlog-incident/1` file
+  does: the app reads the file inside Atlassian and fetches nothing for that incident. The verdict, comment, rollback
+  request and review work as usual. The fix check and the deploy check read the store, so these incidents don't get
+  them. If the site also has a store connected with automatic runs on, a new Incident is first investigated from that
+  store, and the file waits for **Investigate** in the panel; use `--issue` there.
+- **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
+  lab and the store address an admin approves), so it is still not eligible.
 
 ## Optional: keep incidents open until the fix is verified
 
@@ -394,7 +436,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,008 tests with no login, in under half a minute: 4,006 pass, and 2 are marked todo because they record
+`npm test` runs 4,026 tests with no login, in under half a minute: 4,024 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -402,7 +444,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 744 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 762 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -443,7 +485,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,008 tests, no login
+npm test                                            # 4,026 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
