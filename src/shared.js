@@ -6,6 +6,7 @@ import { makeClient, SherlogError } from './sherlog.js';
 import { propertyOf } from './dashboard.js';
 import { DEMO_URL, authHeader } from './settings.js';
 import { demoGet } from './demo-store.js';
+import { NO_LAB, NO_STORE, noEgress } from './edition.js';
 
 export const json = { Accept: 'application/json', 'Content-Type': 'application/json' };
 const MAX_ANSWER_CHARS = 5_000_000; // one query's answer; ten minutes of a few dozen series is far less
@@ -14,7 +15,9 @@ export const USAGE_KEY = 'usage';
 export const runKey = (issueKey) => `run:${issueKey}`;
 export const readRun = async (issueKey) => (await kvs.get(runKey(issueKey))) ?? null;
 export const historyKey = (issueKey) => `history:${issueKey}`;
-export const sherlog = (cloudId) => makeClient({ fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });
+const refuseLab = async () => { throw new SherlogError(NO_LAB); };
+/** Sherlog's lab; in the Forge-only edition, a refusal before anything is sent. */
+export const sherlog = (cloudId) => makeClient({ fetch: noEgress() ? refuseLab : fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });
 
 export async function readAttachment(id) {
   const res = await api.asApp().requestJira(route`/rest/api/3/attachment/content/${id}?redirect=false`);
@@ -80,6 +83,7 @@ const MAX_QUOTED_CHARS = 200;
 
 /** GET one URL straight from Atlassian, with a token if there is one; a failure throws a SherlogError in `words`. */
 async function getJson(url, token, words) {
+  if (noEgress()) throw new SherlogError(NO_STORE); // the Forge-only edition reads nothing over the internet
   let res;
   try {
     res = await fetch(url, { headers: { Accept: 'application/json', ...authHeader(token) } });

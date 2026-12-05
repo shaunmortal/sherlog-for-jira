@@ -25,8 +25,11 @@ jobs:
           for page in src/frontend/*.jsx; do
             npx --no-install esbuild "$page" --bundle --outfile=/dev/null --log-level=error '--external:@forge/*' --external:react --jsx=automatic
           done
-      - name: every function the manifest names is exported
-        run: node test/manifest-handlers.mjs
+      # `forge lint` is not run here: its server-side check needs a login and a registered app id
+      - name: every function each edition's manifest names is exported (the full edition, then the Forge-only one)
+        run: |
+          node test/manifest-handlers.mjs
+          node test/manifest-handlers.mjs editions/forge-only/manifest.yml
   mutation:
     runs-on: ubuntu-latest
     timeout-minutes: 20

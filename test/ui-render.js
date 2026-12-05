@@ -22,10 +22,13 @@ registerHooks({
 let answers = {};
 /** Every resolver call the UI made, in order: {key, payload}. */
 export const calls = [];
+/** Every other bridge command the UI sent, in order, such as Atlassian's egress dialog (`__permission__egressSet`). */
+export const bridged = [];
 const roots = new Set();
 const bridge = {
   async callBridge(cmd, data) {
     if (cmd === 'reconcile') roots.add(data.forgeDoc);
+    else if (cmd !== 'invoke') bridged.push(cmd);
     if (cmd !== 'invoke') return undefined;
     calls.push({ key: data.functionKey, payload: data.payload });
     if (!(data.functionKey in answers)) throw new Error(`the test gave no answer for ${data.functionKey}`);
@@ -46,6 +49,7 @@ export const h = React.createElement;
 export function answer(table) {
   answers = table;
   calls.length = 0;
+  bridged.length = 0;
 }
 
 /** Let every resolver answer arrive and React commit what it changed. */
@@ -191,11 +195,11 @@ function screen(root) {
     }),
     /** Whether the toggle whose label is `labelText` is on. */
     isOn: (labelText) => !!all('Toggle').find((t) => t.props.id === all('Label').find((l) => textOf(l) === labelText)?.props.labelFor)?.props.isChecked,
-    /** Type into the text area whose label is `labelText`. */
+    /** Type into the text area or text field whose label is `labelText`. */
     type: (labelText, value) => act(() => {
       const label = all('Label').find((l) => textOf(l) === labelText);
-      const field = all('TextArea').find((f) => f.props.id === label?.props.labelFor);
-      if (!field) throw new Error(`no text area labelled "${labelText}"`);
+      const field = [...all('TextArea'), ...all('Textfield')].find((f) => f.props.id === label?.props.labelFor);
+      if (!field) throw new Error(`no text area or field labelled "${labelText}"`);
       return field.props.onChange({ target: { value } });
     }),
   };

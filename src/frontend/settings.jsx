@@ -4,6 +4,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, permissions } from '@forge/bridge';
 import { DEMO_URL, LOG_TEMPLATE, TEMPLATE, problemsOf } from '../settings.js';
+import { NO_STORE } from '../edition.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 import { MAX_LINES, PER_SERVICE_LINES } from '../loki.js';
 import { MAX_LOG_CHARS } from '../engine/incident.js';
@@ -14,7 +15,7 @@ import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
     @typedef {{ issueKey?: string, at: number, result: boolean }} GateSeen
     @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean,
       lokiUrl?: string, lokiQuery?: string, hasLokiToken?: boolean,
-      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null }} SettingsAnswer
+      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null, noEgress?: boolean }} SettingsAnswer
     @typedef {{ error?: string, lines?: number, services?: string[] }} LogsAnswer
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[], logs?: LogsAnswer }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
@@ -125,9 +126,10 @@ function App() {
   }, []);
 
   const demo = url.trim().replace(/\/+$/, '') === DEMO_URL;
+  const noEgress = !!loaded?.noEgress; // the Forge-only edition: no store but the demo store, as the server refuses
   const parsed = objectOf(config);
   const chosen = PRESETS.find((p) => p.id === preset);
-  const problems = problemsOf({ url, config, lokiUrl, lokiQuery });
+  const problems = noEgress && !demo ? { url: NO_STORE } : problemsOf({ url, config, lokiUrl, lokiQuery });
   const urlProblem = checked ? problems.url : null;
   const lokiUrlProblem = checked ? problems.lokiUrl : null;
   const lokiQueryProblem = checked ? problems.lokiQuery : null;
@@ -235,13 +237,20 @@ function App() {
   if (!loaded) return <Spinner label="Loading Sherlog settings" />;
   return (
     <Stack space="space.300">
-      <Text>
-        Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
-        minutes before the incident from your Prometheus-compatible store (Prometheus, Grafana Mimir, Thanos,
-        VictoriaMetrics, Grafana Cloud), finds the service that broke, and posts the verdict as an internal comment.
-        It all happens inside Atlassian, on Atlassian-hosted Claude: your metrics go to no one else.
-      </Text>
-      <SectionMessage appearance="information" title="No Prometheus to hand?">
+      {noEgress ? (
+        <Text>
+          {NO_STORE} Each attached sherlog-incident/1 file is investigated by itself, inside Atlassian, on
+          Atlassian-hosted Claude, and its fix is checked from the file attached after the rollback.
+        </Text>
+      ) : (
+        <Text>
+          Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
+          minutes before the incident from your Prometheus-compatible store (Prometheus, Grafana Mimir, Thanos,
+          VictoriaMetrics, Grafana Cloud), finds the service that broke, and posts the verdict as an internal comment.
+          It all happens inside Atlassian, on Atlassian-hosted Claude: your metrics go to no one else.
+        </Text>
+      )}
+      <SectionMessage appearance="information" title={noEgress ? 'Try it without a file' : 'No Prometheus to hand?'}>
         <Stack space="space.100">
           <Text>Try Sherlog's demo store: a simulated online shop, built into the app, with a different outage each hour.</Text>
           <Button onClick={() => { setUrl(DEMO_URL); setFormKey((k) => k + 1); }}>Use the demo store</Button>
@@ -254,7 +263,7 @@ function App() {
         {urlProblem && <ErrorMessage>{urlProblem}</ErrorMessage>}
         {demo && <Text>This address only names Sherlog's demo store. The store is built into the app: nothing is fetched from it.</Text>}
       </Stack>
-      {!demo && (
+      {!demo && !noEgress && (
         <>
           <Stack space="space.050">
             <Label labelFor="sherlog-token">Token (optional)</Label>
@@ -393,12 +402,14 @@ function App() {
         <Button appearance="primary" isDisabled={busy} onClick={save}>Save</Button>
       </Inline>
       {note && <SectionMessage appearance={note.appearance} title={note.title}><Text>{note.text}</Text></SectionMessage>}
-      <Text size="small">
-        The URLs and queries are kept in this site's app storage, the tokens as secrets. Sherlog reads your store, and
-        Loki if you give it, from Atlassian's own servers, only after you approve each in Atlassian's dialog (you can
-        remove them any time in Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a
-        summary of each verdict, never a log line itself unless the verdict's own words quote one.
-      </Text>
+      {!noEgress && (
+        <Text size="small">
+          The URLs and queries are kept in this site's app storage, the tokens as secrets. Sherlog reads your store, and
+          Loki if you give it, from Atlassian's own servers, only after you approve each in Atlassian's dialog (you can
+          remove them any time in Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a
+          summary of each verdict, never a log line itself unless the verdict's own words quote one.
+        </Text>
+      )}
     </Stack>
   );
 }

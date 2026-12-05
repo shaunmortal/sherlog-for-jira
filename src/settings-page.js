@@ -6,9 +6,18 @@ import { checkStore, storeGraph } from './run.js';
 import { graphMissing } from './callgraph.js';
 import { storeLabels } from './labels.js';
 import { checkLogs } from './loki.js';
-import { cleanSettings } from './settings.js';
+import { DEMO_URL, SettingsError, cleanSettings } from './settings.js';
+import { NO_STORE, noEgress } from './edition.js';
 import { gateMode } from './gate.js';
 import { GATE_SEEN_KEY, LOKI_TOKEN_KEY, SOURCE_KEY, TOKEN_KEY, isAdmin, lokiGet, storeGet } from './shared.js';
+
+/** Settings as kept (src/settings.js cleanSettings); in the Forge-only edition, the bundled demo store's alone, and
+    no Loki. */
+function settingsOf(payload) {
+  if (noEgress() && String(payload?.url ?? '').trim().replace(/\/+$/, '') !== DEMO_URL) throw new SettingsError('url', NO_STORE);
+  if (noEgress() && String(payload?.lokiUrl ?? '').trim()) throw new SettingsError('lokiUrl', NO_STORE);
+  return cleanSettings(payload);
+}
 
 export function defineSettings(resolver) {
   resolver.define('settings:get', async () => {
@@ -18,12 +27,13 @@ export function defineSettings(resolver) {
     return { url: kept.url || '', config: kept.config || null, auto: kept.auto !== false, demo: !!kept.demo,
       nothingStandsOut: kept.nothingStandsOut === true, hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)),
       lokiUrl: kept.loki?.url ?? '', lokiQuery: kept.loki?.query ?? '', hasLokiToken: !!kept.loki && !!(await kvs.getSecret(LOKI_TOKEN_KEY)),
-      gateFailsClosed: failsClosed, gateSeparateDuties: separate, gateSeen: (await kvs.get(GATE_SEEN_KEY)) ?? null };
+      gateFailsClosed: failsClosed, gateSeparateDuties: separate, gateSeen: (await kvs.get(GATE_SEEN_KEY)) ?? null,
+      ...(noEgress() ? { noEgress: true } : {}) };
   });
   resolver.define('settings:save', async ({ payload }) => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can change these settings.' };
     try {
-      const settings = cleanSettings(payload);
+      const settings = settingsOf(payload);
       await kvs.set(SOURCE_KEY, settings);
       if (settings.demo || payload?.clearToken) await kvs.deleteSecret(TOKEN_KEY);
       else if (payload?.token) await kvs.setSecret(TOKEN_KEY, String(payload.token));
@@ -38,7 +48,7 @@ export function defineSettings(resolver) {
   resolver.define('settings:test', async ({ payload }) => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can test the store.' };
     try {
-      const settings = cleanSettings(payload);
+      const settings = settingsOf(payload);
       const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
       const [get, now] = [storeGet(token), Date.now() / 1000];
       if (settings.demo) return await checkStore(settings, now, get);
@@ -58,7 +68,7 @@ export function defineSettings(resolver) {
   resolver.define('settings:graph', async ({ payload }) => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can read the store.' };
     try {
-      const settings = cleanSettings(payload);
+      const settings = settingsOf(payload);
       if (settings.demo) return { why: "Sherlog's demo store needs no call graph in settings: each run finds it in the store." };
       const token = payload?.token || (await kvs.getSecret(TOKEN_KEY));
       const { services, found } = await storeGraph(settings, Date.now() / 1000, storeGet(token));
@@ -70,6 +80,6 @@ export function defineSettings(resolver) {
   });
   resolver.define('source:status', async () => {
     const kept = await kvs.get(SOURCE_KEY);
-    return { connected: !!kept?.url, demo: !!kept?.demo, auto: kept?.auto !== false };
+    return { connected: !!kept?.url, demo: !!kept?.demo, auto: kept?.auto !== false, ...(noEgress() ? { noEgress: true } : {}) };
   });
 }

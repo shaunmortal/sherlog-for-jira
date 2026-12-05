@@ -7,6 +7,7 @@ import { feedbackLine } from '../feedback.js';
 import { toRow } from '../dashboard.js';
 import { onsetLine } from '../onset.js';
 import { windowEnd } from '../settings.js';
+import { NO_STORE } from '../edition.js';
 import { CreateDemo } from './create-demo.jsx';
 import { FirstLook } from './evidence.jsx';
 import { NextStep } from './next-step.jsx';
@@ -137,6 +138,8 @@ function InvestigateThis({ files, source, onStart }) {
           <Select inputId="sherlog-started" options={STARTED} value={started} onChange={(o) => setStarted(o || STARTED[0])} />
           <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring', end: windowEnd(started.value) })}>Investigate from monitoring</Button>
         </Stack>
+      ) : source.noEgress ? (
+        <Text>{NO_STORE} A Jira admin can turn on Sherlog's demo store in Jira settings, Apps, Sherlog settings.</Text>
       ) : (
         <Text>Connect your monitoring and every new incident is investigated as it is created: a Jira admin adds your Prometheus, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings.</Text>
       )}
@@ -170,17 +173,22 @@ function TrySherlog({ onStart }) {
       <Heading as="h4">Try Sherlog on a demo</Heading>
       <Text>These run on Sherlog's own systems, not yours, and report here; what this issue had before stays under Earlier runs.</Text>
       <Button onClick={() => onStart({ kind: 'sample' })}>Investigate a sample outage (about a minute)</Button>
-      <Text weight="bold">Or break Sherlog's real eight-service system and watch it prove its answer by rolling it back (about two minutes)</Text>
-      {unreachable && <Text>Sherlog's lab could not be reached. Try again in a minute; the sample outage above still works.</Text>}
-      {meta && !meta.labOn && <Text>The real-system lab is switched off on the Sherlog server right now.</Text>}
-      <Label labelFor="sherlog-service">Service to break</Label>
-      <Select inputId="sherlog-service" options={(meta?.services || []).map(option)} onChange={(o) => setService(o?.value)} />
-      <Label labelFor="sherlog-fault">Fault</Label>
-      <Select inputId="sherlog-fault" options={(meta?.faults || []).map(option)} onChange={(o) => setFault(o?.value)} />
-      <Inline space="space.100">
-        <Button isDisabled={!service || !fault || !meta?.labOn} onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
-        <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
-      </Inline>
+      {/* the Forge-only edition has no lab: only the sample, which is bundled */}
+      {!meta?.noEgress && (
+        <>
+          <Text weight="bold">Or break Sherlog's real eight-service system and watch it prove its answer by rolling it back (about two minutes)</Text>
+          {unreachable && <Text>Sherlog's lab could not be reached. Try again in a minute; the sample outage above still works.</Text>}
+          {meta && !meta.labOn && <Text>The real-system lab is switched off on the Sherlog server right now.</Text>}
+          <Label labelFor="sherlog-service">Service to break</Label>
+          <Select inputId="sherlog-service" options={(meta?.services || []).map(option)} onChange={(o) => setService(o?.value)} />
+          <Label labelFor="sherlog-fault">Fault</Label>
+          <Select inputId="sherlog-fault" options={(meta?.faults || []).map(option)} onChange={(o) => setFault(o?.value)} />
+          <Inline space="space.100">
+            <Button isDisabled={!service || !fault || !meta?.labOn} onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
+            <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
+          </Inline>
+        </>
+      )}
     </Stack>
   );
 }
