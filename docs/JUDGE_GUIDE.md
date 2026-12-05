@@ -4,6 +4,7 @@ Five minutes, no outage of your own needed, and nothing of yours is touched: wha
 should see, where the evidence for each claim lives, and how to check the figures on your own machine.
 
 **Contents:** [Install](#install) · [The path: do this, see this](#the-path-do-this-see-this) ·
+[The deploy guard, with curl](#the-deploy-guard-with-curl) ·
 [Where each claim's evidence lives](#where-each-claims-evidence-lives) ·
 [Check the figures yourself](#check-the-figures-yourself) · [Tests and CI in full](#tests-and-ci-in-full) ·
 [Accessibility](#accessibility)
@@ -66,6 +67,33 @@ site.
 </tr>
 </table>
 
+## The deploy guard, with curl
+
+Sherlog's step outside Jira: a deploy pipeline asks before it deploys a service, and is held while an open incident
+names that service as its root cause and its fix is not verified. Two minutes, as a Jira admin, after step 3 above
+(a demo incident with its verdict, its fix not verified yet):
+1. Open **Apps → Sherlog settings**, scroll to **Deploy guard**, click **Make the deploy guard's secret** and copy it
+   (it is shown once). Copy the **Deploy guard's address** too.
+2. In a terminal, with the root cause the demo incident's panel names (checkout here):
+
+```bash
+export SHERLOG_GUARD_SECRET='…'   # the secret you copied
+printf 'Authorization: Bearer %s\n' "$SHERLOG_GUARD_SECRET" | curl -sS -w ' (%{http_code})\n' -H @- \
+  -H 'Content-Type: application/json' --data-binary '{"service": "checkout"}' https://…/x1/…   # the address
+```
+
+| Do | You should see |
+|---|---|
+| Ask about the demo incident's root cause | `Held: an open incident names this service as its root cause and Sherlog has not verified its fix. See the Sherlog panel in Jira. (409)` |
+| Ask about any other service, such as `{"service": "cart"}` | `Clear: no open incident is waiting on Sherlog's fix check of this service. (200)` |
+| In the incident's panel, **Request a rollback** then **Verify the fix** (or **Resolve without the fix check** with a reason), and ask again | `Clear: … (200)` |
+| Ask without the secret, or with `{"service": "check_out"}` | `Refused. …` (401), `Refused. Expected a POST of a JSON object …` (400) |
+
+The settings page also gives a GitHub Actions step (a composite action in this repository,
+[`.github/actions/sherlog-deploy-guard`](../.github/actions/sherlog-deploy-guard/action.yml)) and a Bitbucket
+Pipelines step to paste. Every answer is fixed words from the manifest, so nothing of the site's goes back; how it
+decides: [the deploy guard's design](ARCHITECTURE.md#the-deploy-guards-design).
+
 ## Where each claim's evidence lives
 
 | Claim | Evidence, in this repository |
@@ -81,6 +109,7 @@ site.
 | An investigation's model calls cost a mean $0.032 | `cost_usd` in [`eval/records/re2-sherlog.jsonl`](../eval/records/re2-sherlog.jsonl); [`test/readme-figures.test.js`](../test/readme-figures.test.js), "the cost per investigation the README quotes is what the records metered" |
 | The Forge-only edition is eligible for Runs on Atlassian | `forge eligibility` on the deployed versions: [development](eligibility/2026-12-05-development.txt), [production](eligibility/2026-12-05-production.txt), and production 2.2.0 with the alert intake and the hourly sweep ([record](eligibility/2026-12-05-production-intake.txt)); the manifest read against the program's six rules in [`test/edition.test.js`](../test/edition.test.js) |
 | The resolve gate keeps an incident open until the fix is verified, and fails open by default | [`test/gate.test.js`](../test/gate.test.js), "the gate refuses only an answer from monitoring whose fix has not cleared and nobody signed off"; checked on a live site: [`live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md) |
+| The deploy guard holds a deploy of the culprit until its fix is verified, and fails open by default | [`test/deploy-guard.test.js`](../test/deploy-guard.test.js) through the web trigger's real handler; its GitHub Actions step in [`test/deploy-guard-action.test.js`](../test/deploy-guard-action.test.js), against a server on the machine; both web triggers static in [`test/edition.test.js`](../test/edition.test.js) |
 | Each site is capped at 20 investigations an hour and 100 a day | [`src/limits.js`](../src/limits.js), [`test/limits.test.js`](../test/limits.test.js) |
 | Every control has a label, every image alt text, no status by colour alone | [`test/a11y.test.js`](../test/a11y.test.js); axe-core on the published app: [`a11y/2026-12-05.json`](a11y/2026-12-05.json) |
 | 0 axe-core violations (WCAG 2.0, 2.1, 2.2 A and AA) on every page and state, in light and dark, and nothing cut off or off the page at 320 px | [`test/e2e/pages.spec.mjs`](../test/e2e/pages.spec.mjs) and [`journey.spec.mjs`](../test/e2e/journey.spec.mjs), run in CI by the `e2e` job, whose `e2e-report` artifact holds axe's results for each state |
@@ -111,6 +140,9 @@ How we know the tests would catch a mistake:
   reads the same. Run on its own against their tests, the alert intake (`src/intake.js`), the webhook reader it shares
   with the push script (`src/alerts.js`), the hourly sweep (`src/sweep.js`), the intake's limit and the gate's rule
   for transitions it leaves alone: 597 of 597 caught (100%), one of them by a timeout (a loop made endless).
+  Run on its own against `test/deploy-guard.test.js` and `test/intake.test.js`, the deploy guard
+  (`src/deploy-guard.js`) and the secret, count and address helpers it shares with the intake: 258 of 258 caught
+  (100%), two of them by a timeout.
 - **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
@@ -157,14 +189,14 @@ and Jira draws each with Atlassian's own code. Three checks, each with its limit
   person; nothing stands out; a verdict outside its measured record; a run that failed; not investigated yet, with
   monitoring connected; and a real incident), with its how sure, each tab, **Investigate again** with the earlier runs,
   the demos and the sign-off form opened; the side glance in 3 states; the dashboard with investigations and with none;
-  and the settings page for a store to connect, the demo store and the Forge-only edition, each with the resolve gate
-  and the alert intake, a preset picked, the queries as JSON and a new intake secret shown: 27 states, and the
-  journey's 6 below.
+  and the settings page for a store to connect, the demo store and the Forge-only edition, each with the resolve gate,
+  the alert intake and the deploy guard, a preset picked, the queries as JSON, a new intake secret shown, and the
+  deploy guard's secret shown and set to fail closed: 29 states, and the journey's 6 below.
 - *What is checked.* axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on each of
-  the 33 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
+  the 35 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
   code on the settings page, whose background axe reports partly covered (Atlassian's text on its neutral background:
   12.7:1 in light and 9.0:1 in dark by the token values), and the toggles, each with two labels as Atlassian's Toggle
-  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 27 of the states, a layout
+  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 29 of the states, a layout
   audit of every element and line of text: nothing makes the page scroll sideways or runs past its edge, nothing is cut
   off, and no words or controls lie over each other. A table may scroll sideways in a box of its own, as WCAG 1.4.10
   allows for data tables. And a journey clicks the real buttons, found by their accessible names, from **Create a

@@ -2,14 +2,16 @@
 
 Sherlog is an Atlassian Forge app. Its investigations run inside Atlassian, in Forge functions on Atlassian-hosted
 Claude (Forge LLMs), and what it keeps is in the app's own Forge storage. This page covers how a run flows, the
-engine, storage and the queue, the modules and scopes, what leaves Atlassian, the two editions and the resolve gate's
-design. Setting it up on your own site is in [SETUP.md](SETUP.md); how accurate it is, in [ACCURACY.md](ACCURACY.md).
+engine, storage and the queue, the modules and scopes, what leaves Atlassian, the two editions, and the designs of the
+resolve gate and the deploy guard. Setting it up on your own site is in [SETUP.md](SETUP.md); how accurate it is, in
+[ACCURACY.md](ACCURACY.md).
 
 **Contents:** [Data flow](#data-flow) · [The incident loop, step by step](#the-incident-loop-step-by-step) ·
 [The engine](#the-engine) · [Storage and the queue](#storage-and-the-queue) · [Modules](#modules) ·
 [Permissions and egress](#permissions-and-egress) ·
 [Teamwork Graph](#teamwork-graph-the-deploy-and-pull-request) · [Where your data goes](#where-your-data-goes) ·
-[Forge-only edition](#forge-only-edition-runs-on-atlassian) · [The resolve gate's design](#the-resolve-gates-design)
+[Forge-only edition](#forge-only-edition-runs-on-atlassian) · [The resolve gate's design](#the-resolve-gates-design) ·
+[The deploy guard's design](#the-deploy-guards-design)
 
 ## Data flow
 
@@ -22,12 +24,14 @@ flowchart LR
         W[Workflow validator<br/>optional resolve gate]
     end
     A[Your Alertmanager, Grafana alerting<br/>or push-incident.mjs]
+    D[Your deploy pipeline<br/>GitHub Actions, Bitbucket Pipelines]
     subgraph Forge["Forge, inside Atlassian"]
         Q[Queue + consumer<br/>up to 15 min, retried]
         E[Engine<br/>read-only tools,<br/>plain-code checks]
         L[Forge LLMs<br/>Claude Haiku, then Opus]
         S[(App storage<br/>run summaries)]
         I[Alert intake<br/>web trigger, static answers]
+        G[Deploy guard<br/>web trigger, static answers]
         H[Hourly sweep<br/>stopped runs marked failed]
     end
     M[(Your Prometheus-compatible store<br/>an address your admin approved)]
@@ -39,6 +43,9 @@ flowchart LR
     T --> Q
     A -- alerts, 10 minutes, secret --> I
     I --> Q
+    D -- service, commit, secret --> G
+    S --> G
+    G -- open incidents? as the app --> Jira
     H --> S
     Q --> E
     E <--> L
@@ -120,9 +127,9 @@ prints Python values (`1e-05`, and escapes beyond ASCII) are kept as todo tests;
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
-| `webtrigger` | The alert intake ([how to set it up](SETUP.md#store-not-reachable-from-the-internet)): Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST straight into Forge with a secret a Jira admin makes in settings, and no Jira API token. A firing alert group files one incident, investigated as any new one is; a `sherlog-incident/1` document is attached and investigated as an attached file is; a resolved group, or the 10 minutes after the rollback, checks the fix. Its response is static: it answers only with one of eight fixed outputs in the manifest |
+| `webtrigger` × 2 | The alert intake ([how to set it up](SETUP.md#store-not-reachable-from-the-internet)): Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST straight into Forge with a secret a Jira admin makes in settings, and no Jira API token. A firing alert group files one incident, investigated as any new one is; a `sherlog-incident/1` document is attached and investigated as an attached file is; a resolved group, or the 10 minutes after the rollback, checks the fix. And the deploy guard ([its design](#the-deploy-guards-design)): a deploy pipeline asks, with a secret of its own, before it deploys a service, and is held while an open incident names that service as its root cause and its fix is not verified. Each response is static: it answers only with one of its fixed outputs in the manifest |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `scheduledTrigger` | Every hour, a sweep: a run that made no progress for 8 minutes (the limit after which the panel calls it stopped and a new run may start) is marked failed, with "This run stopped without finishing: it made no progress for 8 minutes. Start it again in the Sherlog panel.", so the dashboard, the glance and Rovo say so too. It reads the run-times index over the day and an hour before that limit, at most 300 runs in batches of 25, writes only the runs that stopped (each read again first, so one that moved on is left alone), and logs anything storage refuses |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
@@ -139,8 +146,9 @@ endpoints ask for it to read a workflow, see which projects use it and which val
 is used only there, as the app, after Sherlog checks that the person clicking is a Jira admin, and only on the
 workflows of the incident project they pick.
 **Egress.** Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's. The alert
-intake adds no scope and no egress: a web trigger is inbound, and its static response sends back only the manifest's
-fixed words. The hourly sweep reads and writes the app's own storage only.
+intake and the deploy guard add no scope and no egress: a web trigger is inbound, and its static response sends back
+only the manifest's fixed words. The deploy guard asks Jira, Atlassian's own API, with `read:jira-work`. The hourly
+sweep reads and writes the app's own storage only.
 
 **A major version.** Adding the Teamwork Graph scopes and `manage:jira-configuration` is a scope change, so this is a
 new major version of the app ([Forge versions](https://developer.atlassian.com/platform/forge/versions/)). A site that
@@ -181,6 +189,7 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
 |---|---|---|
 | Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store, and Loki if you add it, are read from Atlassian's servers after your Jira admin approves each address in Atlassian's own dialog. Their tokens are Forge secrets and are never sent back to a page |
 | Alerts and incidents sent to the alert intake (its web trigger) | Inside Atlassian, as an attached file is | Nothing: the data comes in. The web trigger answers only with fixed words from the manifest (a static response), never with anything of the site's |
+| A deploy pipeline asking the deploy guard (its web trigger) | Inside Atlassian: the app's storage and Jira, as the app | Nothing: the answer is one of the manifest's fixed outputs (held, clear, not checked, refused), never an incident's key or anything else of the site's |
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
@@ -236,6 +245,8 @@ Jira calls anything.
   [`scripts/push-incident.mjs`](../scripts/push-incident.mjs) `--to-webtrigger`, run inside your network, sends each
   incident's 10 minutes (`--issue KEY`), and the 10 minutes after the rollback (`--after --issue KEY`) for the fix
   check. No Jira API token anywhere, and nothing fetched: the data comes in, and the web trigger's response is static.
+  The deploy guard, the second web trigger, is here too, inbound and static. It holds what the resolve gate holds,
+  answers from monitoring, which in this edition are the demo store's: an incident sent in as a file is not held.
   Attaching the file through Jira's REST API (`--issue`, `--project`, `--serve` with an API token) still works too.
   The demo store, built into the app, still works. Everything else is the same: Atlassian-hosted Claude, the verdict
   and its checks, the Rovo agent and MCP, the glance, the dashboard, the rollback request, the review, the resolve
@@ -261,11 +272,14 @@ Jira calls anything.
   Atlassian program." ([`docs/eligibility/2026-12-05-production.txt`](eligibility/2026-12-05-production.txt)).
   Those versions had no web trigger or scheduled trigger. Production 2.2.0, with the alert intake and the sweep, is
   eligible too ([`docs/eligibility/2026-12-05-production-intake.txt`](eligibility/2026-12-05-production-intake.txt)).
+  The deploy guard, a second static web trigger, came after that record: `forge eligibility` has not yet been run on
+  a version with it.
 - **What is checked without registering.** [`test/edition.test.js`](../test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
-  address of any host, no remotes, Connect modules or providers, no SQL, and one web trigger whose response is
-  `static`, each of its outputs a key, a status code and fixed words, and exactly the outputs the code answers with
+  address of any host, no remotes, Connect modules or providers, no SQL, and two web triggers (the alert intake and
+  the deploy guard), each with a `static` response, each of its outputs a key, a status code and fixed words, and
+  exactly the outputs the code answers with
   (Forge's reference: "only `static` web triggers are eligible for the Runs on Atlassian program"). It also checks
   that the manifest has every module of the full edition's but the drill, the same scopes, and that only
   `src/shared.js` imports Forge's fetch, where both guards stand. The platform decides the rules, so only `forge eligibility` after a
@@ -307,3 +321,37 @@ and clicks **Save**:
 It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
 change. Adding it for you needs `manage:jira-configuration` ([permissions](#permissions-and-egress)); the gate itself
 needs nothing more, and by hand Sherlog never edits your workflows.
+
+## The deploy guard's design
+
+The deploy guard ([`src/deploy-guard.js`](../src/deploy-guard.js), the web trigger `sherlog-deploy-guard`) carries
+the resolve gate's rule out of Jira: a deploy pipeline asks before it deploys a service, and is held while an open
+incident names that service as its root cause and Sherlog has not verified its fix. The resolve gate keeps the incident
+open; the guard keeps the culprit from being deployed again over it. How to set it up, and what each answer says:
+[SETUP.md](SETUP.md#optional-hold-the-culprits-deploy-until-the-fix-is-verified).
+
+**How it decides.** Each step only for what the one before kept:
+1. the site's newest 300 runs, read as the dashboard reads them, whose answer from monitoring is the service asked
+   about, in any case, and whose fix check has not cleared (the gate's `needsFixCheck`: a hand-over, a run where
+   nothing stood out, a run from a file, one still running or one that failed holds nothing);
+2. of those, the work items Jira has in a status that is not Done-category, asked as the app, 100 at a time, with
+   Jira's bulk fetch (`POST /rest/api/3/issue/bulkfetch`), which answers a key it no longer has in `issueErrors`
+   rather than refusing the whole request as a JQL search does: a resolved or deleted incident holds nothing;
+3. of those, each run read whole with its sign-off, which counts only for the run it was given on, as at the gate.
+
+Any left: 409, held, and the log names them. None: 200, clear. Sherlog keeps no deploy commit (Teamwork Graph's is
+asked as the person looking and never stored), so the commit sent is logged, not matched: any deploy of the culprit
+is held. That includes a rollback sent through the same pipeline: run it without the step, or sign off first.
+
+**When it cannot tell.** If its runs, a sign-off or Jira cannot be read, it fails open by default: 200 with words that
+say it was not checked, and the error logged. **Deploy guard: fail closed** in settings makes that a 503 instead.
+Settings it cannot read are the default: it cannot know it was asked to fail closed.
+
+**Why a static web trigger, inbound.** A pipeline calls in, so nothing is fetched and no egress is declared, and
+Forge's static response means the caller learns only one of nine fixed answers from the manifest, never an incident's
+key or anything else of the site's: so the Forge-only edition stays eligible for Runs on Atlassian ("only `static` web
+triggers are eligible"), and a caller with the secret still learns no more than held or clear. It is checked as the
+alert intake is, each step before the next: its own secret (a Forge secret, made and rotated by a Jira admin, shown
+once), one `Authorization: Bearer` header compared in constant time; a POST of at most 1,000 bytes, its body read only
+after the secret; the site's 240 requests an hour, counted apart from the intake's; then strict JSON. A web trigger
+runs as no user, so Jira is asked as the app, and only for the status of work items Sherlog already investigated.

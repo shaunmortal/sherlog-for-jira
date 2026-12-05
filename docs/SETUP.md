@@ -2,12 +2,14 @@
 
 The demos need no setup ([JUDGE_GUIDE.md](JUDGE_GUIDE.md)). To run Sherlog on your own incidents, a Jira admin
 connects your monitoring here; a store in a private network sends its incidents in instead, through the alert
-intake or the push script; and the resolve gate, if you want it, keeps incidents open until the fix is verified. How each part works inside is in
+intake or the push script; the resolve gate, if you want it, keeps incidents open until the fix is verified; and the
+deploy guard, if you want it, holds a deploy of the culprit until then. How each part works inside is in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 **Contents:** [Connect your monitoring](#connect-your-monitoring) · [Limits today](#limits-today) ·
 [Store not reachable from the internet?](#store-not-reachable-from-the-internet) ·
-[Keep incidents open until the fix is verified](#optional-keep-incidents-open-until-the-fix-is-verified)
+[Keep incidents open until the fix is verified](#optional-keep-incidents-open-until-the-fix-is-verified) ·
+[Hold the culprit's deploy until then](#optional-hold-the-culprits-deploy-until-the-fix-is-verified)
 
 ## Connect your monitoring
 
@@ -285,3 +287,76 @@ What a person then sees:
 
 How the gate decides, when it lets a transition through, and its stricter settings (fail closed, separation of
 duties): [the resolve gate's design](ARCHITECTURE.md#the-resolve-gates-design).
+
+## Optional: hold the culprit's deploy until the fix is verified
+
+The **deploy guard** carries the resolve gate's rule out of Jira into your deploy pipeline: before a deploy, GitHub
+Actions, Bitbucket Pipelines or any script asks Sherlog about the service it deploys, and the step fails while an open
+incident names that service as its root cause and its fix is not verified. It is Sherlog's second web trigger
+([`src/deploy-guard.js`](../src/deploy-guard.js)): inbound, with a secret of its own, and a static response, so it
+adds no scope and no egress, and works the same in the Forge-only edition.
+
+Set it up in **Apps → Sherlog settings**, as a Jira admin, under **Deploy guard**:
+1. Click **Make the deploy guard's secret**. Sherlog shows it once, in a warning: copy it then. **Rotate the deploy
+   guard's secret** makes a new one, and the old one stops working at once. It is not the alert intake's secret.
+2. Keep it in your pipeline's secrets as `SHERLOG_GUARD_SECRET`: a GitHub repository secret, or a secured Bitbucket
+   repository variable.
+3. Paste the step the page shows, with the **Deploy guard's address** in it, before your deploy, and set `service` to
+   the service that job deploys, as Sherlog names it (the name in its verdicts). For GitHub Actions it uses the
+   composite action in this repository, [`.github/actions/sherlog-deploy-guard`](../.github/actions/sherlog-deploy-guard/action.yml):
+
+```yaml
+- name: Ask Sherlog before deploying
+  uses: shaunmortal/sherlog-for-jira/.github/actions/sherlog-deploy-guard@main   # or pin a commit SHA
+  with:
+    url: https://…/x1/…                         # the deploy guard's address in Sherlog settings
+    secret: ${{ secrets.SHERLOG_GUARD_SECRET }}
+    service: checkout                            # the service this job deploys
+```
+
+For Bitbucket Pipelines, a step before the deploy (`$BITBUCKET_COMMIT` is the commit), and from anywhere else, curl;
+both read the secret from the environment and give it to curl on standard input, so it is on no command line:
+
+```yaml
+- step:
+    name: Ask Sherlog before deploying
+    script:
+      - |
+        status=$(printf 'Authorization: Bearer %s\n' "$SHERLOG_GUARD_SECRET" | curl -sS -o sherlog.txt -w '%{http_code}' -H @- \
+          -H 'Content-Type: application/json' --data-binary "{\"service\": \"checkout\", \"commit\": \"$BITBUCKET_COMMIT\"}" \
+          https://…/x1/…)
+        cat sherlog.txt; echo
+        test "$status" = 200
+```
+
+```bash
+printf 'Authorization: Bearer %s\n' "$SHERLOG_GUARD_SECRET" | curl -sS --fail-with-body -H @- -H 'Content-Type: application/json' \
+  --data-binary '{"service": "checkout"}' https://…/x1/…
+```
+
+The request is a JSON object: `service` (required, as Sherlog names services: a letter, then letters, digits and
+`-`, at most 40, in any case), and optionally `commit` (a commit SHA in hex, 7 to 64 characters) and `environment`
+(letters, digits, `.`, `_` or `-`, at most 40). Nothing else is taken. The commit and environment are only logged.
+
+What it answers, always one of these fixed answers (a static response, so nothing of the site's goes back):
+- **200, clear:** "Clear: no open incident is waiting on Sherlog's fix check of this service."
+- **409, held:** "Held: an open incident names this service as its root cause and Sherlog has not verified its fix.
+  See the Sherlog panel in Jira." It holds when a run on the site's newest 300 names the service as its answer from
+  monitoring (the resolve gate's rule: a hand-over, a run from a file or one still running holds nothing), its fix check
+  has not cleared, nobody has signed off on that run (**Resolve without the fix check** in the panel), and Jira has
+  the incident in a status that is not Done-category. So it clears when **Verify the fix** finds the outage stopped,
+  when someone signs off, or when the incident is resolved. A demo incident counts as any other: resolve it when you
+  are done trying it.
+- **200, not checked:** "Not checked: Sherlog could not read its records or Jira just now, so it lets this deploy
+  through." **Deploy guard: fail closed** in settings (off unless you turn it on, saved as you switch it) answers
+  **503** instead, and holds the deploy. Settings it cannot read are the default, fail open.
+- **401** without its secret, **400** for anything but the request above, **413** over 1,000 bytes, **429** past the
+  site's 240 requests an hour (counted apart from the alert intake's), **500** if Sherlog itself failed.
+
+The action and the Bitbucket step fail on anything but 200, with Sherlog's words; to make the step advisory, add
+`continue-on-error: true` to it. Each decision is logged (`forge logs`), with the incidents that held it, for example
+`sherlog deploy guard held checkout, commit 3f2a9c1d, to production: waiting on the fix check of INC-12`.
+
+What it does not do: it does not tell the rollback itself from another deploy of the same service. A rollback that
+goes through the same pipeline is held as well, so run it without the step, or sign off in the panel first. Sherlog
+keeps no deploy commit, so the commit sent is logged, not matched.
