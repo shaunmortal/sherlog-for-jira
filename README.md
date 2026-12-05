@@ -14,8 +14,8 @@ Sherlog reads the monitoring again by itself and says whether the outage stopped
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Likely lozenge and one button, Request a rollback; when Sherlog was this sure, it was right 24 times in 27 (real outages, read from metrics alone); the deploy line with its ReplicaSet; Evidence checked by code and Explains the only abnormal service; tabs Why, Ruled out (1), Evidence (12) and Drafts"></p>
-<p align="center"><sub>This build on a test site (the DEV label is Forge's, for a development install). The demo store's outage this hour: checkout leaking memory. The shots below follow another demo incident, an hour earlier</sub></p>
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone); the deploy line with its ReplicaSet; Evidence checked by code, Explains the only abnormal service, Re-checked by Claude Opus; tabs Why, Ruled out (1), Evidence (7) and Drafts"></p>
+<p align="center"><sub>This build on a test site (the DEV label is Forge's, for a development install). The demo store's outage: checkout leaking memory. The Evidence and review shots follow an earlier demo incident (frontend)</sub></p>
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
 [The incident loop](#the-incident-loop) · [Who it is for](#who-it-is-for-and-what-it-costs) · [How accurate is it](#how-accurate-is-it) ·
@@ -73,7 +73,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/fix-verified.png" alt="The panel after the rollback request INC-3: The fix is verified, Sherlog replayed the outage with frontend rolled back and it stopped; the next step is now Write the review, its button under the Confluence space picker"></td>
+<td width="50%"><img src="docs/screenshots/fix-verified.png" alt="The panel after the rollback request INC-6: the next step is Write the review, its button under the Confluence space picker; The fix is verified, Sherlog replayed the outage with checkout rolled back and it stopped"></td>
 <td width="50%"><img src="docs/screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
 </tr>
 <tr>
@@ -81,7 +81,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <td align="center"><sub>The post-incident review, written from the investigation</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/verdict-why.png" alt="The Why tab: why frontend, a chart of frontend memory over the 10 minutes Sherlog read, what was really broken (frontend, memory), the first look by plain rules that Claude agreed with, and the call graph found from the store's service-graph metrics"></td>
+<td width="50%"><img src="docs/screenshots/verdict-why.png" alt="The Why tab: why checkout, a chart of checkout memory over the 10 minutes Sherlog read with the point just after the alarm marked, and a caption that agrees with it: about 260 MB when healthy, 507 MB just after the alarm, about 1870 MB by the end"></td>
 <td width="50%"><img src="docs/screenshots/evidence.png" alt="The Evidence tab: the nine read-only calls Sherlog made, what each read and showed, and the two that plain code checked for frontend"></td>
 </tr>
 <tr>
@@ -90,7 +90,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 </tr>
 </table>
 
-<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the verified fix and the review link, and in the side column the Sherlog glance: Root cause: frontend, the fix proven, the evidence in the panel"></p>
+<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, very likely, evidence checked by code"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
 <p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog: Create a demo incident with a project picker, then totals that say what they are out of (2 investigations, 2 of 2 answered, 1 of 1 right where the truth is known, 1 of 1 fixes verified) and one row per incident"></p>
