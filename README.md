@@ -9,7 +9,7 @@ explains why not the others, and checks your fix after the rollback.**
 |---|---|
 | **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
 | **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
-| **What is measured** | On held-out real outages, the true cause first in 92.5% of 252 with logs, and in 80% of 60 from metrics alone with the call graph, as this app reads your monitoring without Loki; there it named a wrong service on its own 2 times in 60, a no-AI rule 11. CI recomputes every figure from the committed records. |
+| **What is measured** | On held-out real outages, the true cause first in 92.5% of 252 with logs, and in 80% of 60 from metrics alone with the call graph, as this app reads your monitoring without Loki, 90% with Loki's logs; from metrics alone it named a wrong service on its own 2 times in 60, a no-AI rule 11. CI recomputes every figure from the committed records. |
 
 An outage starts and an Incident is opened in Jira. Before anyone opens it, Sherlog reads the team's monitoring, and
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
@@ -149,21 +149,20 @@ run.
   those 48); without, it answered 41 and 39 were right (the rule 38). Its suspects were right 61 times in 62 at "very
   likely" and 24 in 27 at "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs
   with logs.
-- **From your monitoring with Loki's logs: not measured yet.** Settings can add Grafana Loki beside the store
+- **From your monitoring with Loki's logs: the AI pulls ahead.** Settings can add Grafana Loki beside the store
   ([below](#connect-your-monitoring)), so a run from your monitoring reads the services' warning and error lines too.
-  How often Claude names the cause first that way is not measured, so no figure is claimed, and a verdict that read
-  logs still quotes the metrics-only numbers above. The run that measures it takes the same 60 outages with the call
-  graph, each case's own log lines served by a fake Loki and read as the app reads them; records go to
-  `eval/records/re2-app-path-logs.jsonl`:
-  `node --env-file=PATH/.env eval/live.mjs RE2_DOCS_DIR --budget-usd 8 --per-system 20 --logs`, where RE2_DOCS_DIR
-  holds the RE2 documents as `<case_id>.json` (the same documents, logs included, as the committed
-  `eval/fixtures/re2-docs-*.json.gz`). Its `--plan` estimates $2.12 with hand-overs to Opus as often as on the
-  metrics-only runs (28%), and $7.16 if every run were handed over. Measured already, with no model
-  ([`test/eval-app-logs.test.js`](test/eval-app-logs.test.js)): on those 60 the app reads the engine's own log lines up
-  to the moment Claude's tools read to, so its logs tool answers as on the engine's documents. That is 7,480 lines,
-  in 25 of the 60 outages; a true cause wrote some in 8, and in 7 the logs tool alone would show a true cause
-  abnormal. Nothing decided without AI moves: the no-AI rankings, the first look and "nothing stands out" read
-  metrics only.
+  Measured on the same 60 outages with the call graph, each case's own log lines served by a fake Loki and read as
+  the app reads them ([`eval/live.mjs`](eval/live.mjs) `--logs`, records in
+  [`eval/records/re2-app-path-logs.jsonl`](eval/records/re2-app-path-logs.jsonl)): **Sherlog named the cause first in
+  90% (54 of 60), against 80% from metrics alone and the no-AI rule's 81.7%.** Case by case, logs made it right 6
+  times where metrics alone were wrong, and the reverse 0 times (exact McNemar, p = 0.031); against the rule, 5 and 0
+  (p = 0.063, so not shown beyond chance on 60). It answered 53 on its own and 50 were right (the rule was right on 48
+  of those 53): a wrong service on its own 3 times in 60, the rule 11. Its suspects were right 37 times in 38 at "very
+  likely", 13 in 15 at "likely" and 4 in 7 below; a verdict that read logs still quotes the metrics-only numbers
+  above, the more cautious of the two. Logs came back for 25 of the 60, and the 60 cost a mean $0.027 each. Nothing
+  decided without AI moves: the no-AI rankings, the first look and "nothing stands out" read metrics only. Checked
+  with no model too ([`test/eval-app-logs.test.js`](test/eval-app-logs.test.js)): the app reads the engine's own log
+  lines up to the moment Claude's tools read to, so its logs tool answers as on the engine's documents.
 - **The design matters, not just the model.** The same model, given a code sandbox and the same telemetry, scored
   85.7% on the 252 outages. Case by case, Sherlog was right where that agent was wrong 22 times, and the reverse 5
   times (p = 0.0015).
@@ -634,7 +633,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,171 tests with no login, in about half a minute: 4,169 pass, and 2 are marked todo because they record
+`npm test` runs 4,172 tests with no login, in about half a minute: 4,170 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -642,7 +641,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 876 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 877 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 75 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out", resolve gate and Loki fields, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
@@ -701,7 +700,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,171 tests, no login
+npm test                                            # 4,172 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

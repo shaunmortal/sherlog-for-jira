@@ -66,6 +66,23 @@ test('the README figures for the app\'s own monitoring path are what its records
   says(`right ${high[0]} times in ${high[1]} at "very likely" and ${mid[0]} in ${mid[1]} at "likely"`);
 });
 
+test("the README figures for the app's path with Loki's logs are what its records give", () => {
+  const l = f.re2.appPathLogs;
+  const { graph } = f.re2.appPath;
+  assert.equal(l.sherlog.n, 60);
+  assert.deepEqual(load('re2-app-path-logs.jsonl').map((r) => r.case_id).sort(),
+    load('re2-app-path.jsonl').filter((r) => r.graph === true).map((r) => r.case_id).sort(), 'the same 60 outages');
+  const p = (x) => x.toFixed(3).replace(/0+$/, '');
+  says(`Sherlog named the cause first in ${l.sherlog.pct}% (${l.sherlog.right} of ${l.sherlog.n}), against ${graph.sherlog.pct}% from metrics alone and the no-AI rule's ${l.noAiRule.pct}%.`);
+  says(`logs made it right ${l.vsMetrics.onlyA} times where metrics alone were wrong, and the reverse ${l.vsMetrics.onlyB} times (exact McNemar, p = ${p(l.vsMetrics.p)})`);
+  says(`against the rule, ${l.vsRule.onlyA} and ${l.vsRule.onlyB} (p = ${p(l.vsRule.p)}, so not shown beyond chance on 60)`);
+  says(`It answered ${l.answered} on its own and ${l.rightWhenAnswered} were right (the rule was right on ${l.ruleWhenAnswered} of those ${l.answered}): a wrong service on its own ${l.wrongAlone} times in 60, the rule ${l.ruleWrong}.`);
+  const { high, mid, low } = l.bands;
+  says(`right ${high[0]} times in ${high[1]} at "very likely", ${mid[0]} in ${mid[1]} at "likely" and ${low[0]} in ${low[1]} below`);
+  says(`Logs came back for ${l.withLines} of the 60, and the 60 cost a mean $${l.cost.mean.toFixed(3)} each.`);
+  says(`from metrics alone with the call graph, as this app reads your monitoring without Loki, ${l.sherlog.pct}% with Loki's logs`);
+});
+
 test('the README says where the hand-overs came from, as the records do', () => {
   const handed = load('re2-sherlog.jsonl').filter((r) => r.escalation);
   const confidence = handed.filter((r) => /^confidence \d+% is below 80%/.test(r.escalation)).length;
