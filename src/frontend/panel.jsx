@@ -11,8 +11,7 @@ import { CreateDemo } from './create-demo.jsx';
 import { FirstLook } from './evidence.jsx';
 import { NextStep } from './next-step.jsx';
 import { SeenBefore } from './seen-before.jsx';
-import { SignOff } from './signoff.jsx';
-import { VerdictSummary, VerdictTabs } from './verdict.jsx';
+import { VerdictTabs } from './verdict.jsx';
 import { progressLine } from './verdict-words.js';
 
 const STARTED = [['Just now', 0], ['About 15 minutes ago', 15], ['About 30 minutes ago', 30], ['About an hour ago', 60],
@@ -101,17 +100,16 @@ function Feedback({ run, onChange }) {
 }
 
 /** A finished run, verdict first: one line with the cause, how sure and the loop's one next step as its button; then
-    what that step does, how sure has proved on real outages and the checks the verdict passed; then the rest in tabs. */
+    what that step does and the checks the verdict passed, with how sure and from what one click away; then the rest
+    in tabs. */
 function Result({ run, onChange }) {
   if (run.phase === 'failed') {
     return <SectionMessage appearance="error" title="The run did not finish"><Text>{run.error}</Text></SectionMessage>;
   }
   return (
     <Stack space="space.200">
-      <NextStep run={run} onChange={onChange} />
-      <VerdictSummary run={run} automatic={run.by === 'automation' ? automatic(run, 'Investigated') : null} />
+      <NextStep run={run} onChange={onChange} automatic={run.by === 'automation' ? automatic(run, 'Investigated') : null} />
       <SeenBefore run={run} />
-      <SignOff run={run} />
       <VerdictTabs run={run} />
       <Feedback run={run} onChange={onChange} />
       {(run.commented || run.commentError) && (

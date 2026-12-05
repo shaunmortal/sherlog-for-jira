@@ -124,6 +124,24 @@ test('the dashboard totals say what each number is out of', async () => {
   ]) assert.ok(totals.includes(stat), stat);
 });
 
+/** The dashboard's tiles: the boxes that open with a number. */
+const tilesOf = (page) => page.all('Box').filter((b) => b.children[0]?.children?.[0]?.props?.as === 'h2');
+
+test('a tile with nothing to count yet is hidden, never "0 of 0"; every tile has one width', async () => {
+  answer({ dashboard: { runs: [slim('run:OPS-9', DONE)] }, 'demo:projects': { projects: [] } }); // one sample, nobody's word yet
+  const page = await openPage('dashboard');
+  const tiles = tilesOf(page).map((t) => page.within(t).text());
+  assert.deepEqual(tiles, ['1\nInvestigations\nfinished', '1 of 1\nAnswered by Sherlog\n0 handed to a person (under 80% sure, or unverified)']);
+  assert.doesNotMatch(page.text(), /\b0 of 0\b/);
+
+  answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
+  const full = tilesOf(await openPage('dashboard'));
+  assert.equal(full.length, 7, 'with data, every tile shows');
+  const widths = new Set(full.map((t) => t.props.xcss.width));
+  assert.equal(widths.size, 1);
+  assert.match([...widths][0], /^\d+px$/);
+});
+
 test('the dashboard has one row per investigation: the issue, what ran, the verdict, the proof, the team and the review', async () => {
   answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');

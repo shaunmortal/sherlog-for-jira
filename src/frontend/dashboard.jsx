@@ -6,9 +6,10 @@ import { invoke } from '@forge/bridge';
 import { summarize, toRow } from '../dashboard.js';
 import { CreateDemo } from './create-demo.jsx';
 
+// every tile one width, so a row of them reads as a row; the Inline stretches them to one height
 const tile = xcss({
   borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'radius.small',
-  padding: 'space.200', minWidth: '180px',
+  padding: 'space.200', width: '240px',
 });
 
 /** One number and what it is out of. */
@@ -24,17 +25,20 @@ function Stat({ value, label, detail }) {
   );
 }
 
+/** "2 of 3", or no tile at all while there is nothing to count: "0 of 0" says nothing. */
+const Share = ({ part, of, label, detail }) => (of ? <Stat value={`${part} of ${of}`} label={label} detail={detail} /> : null);
+
 function Totals({ runs }) {
   const t = summarize(runs);
   return (
-    <Inline space="space.200" shouldWrap>
+    <Inline space="space.200" alignBlock="stretch" shouldWrap>
       <Stat value={t.finished} label="Investigations" detail={t.running ? `${t.running} running now` : 'finished'} />
-      <Stat value={`${t.answered} of ${t.finished}`} label="Answered by Sherlog"
+      <Share part={t.answered} of={t.finished} label="Answered by Sherlog"
         detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)`} />
-      <Stat value={`${t.truthRight} of ${t.truthKnown}`} label="Right where the truth is known" detail="first suspect = what was really broken (lab, demo)" />
-      <Stat value={`${t.proved} of ${t.rolledBack}`} label="Proved by a real rollback" detail="the outage stopped" />
-      <Stat value={`${t.fixVerified} of ${t.fixChecked}`} label="Fixes verified" detail="after the team's rollback" />
-      <Stat value={`${t.confirmed} of ${t.reviewed}`} label="Confirmed by the team" detail="of the verdicts the team reviewed" />
+      <Share part={t.truthRight} of={t.truthKnown} label="Right where the truth is known" detail="first suspect = what was really broken (lab, demo)" />
+      <Share part={t.proved} of={t.rolledBack} label="Proved by a real rollback" detail="the outage stopped" />
+      <Share part={t.fixVerified} of={t.fixChecked} label="Fixes verified" detail="after the team's rollback" />
+      <Share part={t.confirmed} of={t.reviewed} label="Confirmed by the team" detail="of the verdicts the team reviewed" />
       {t.duel && <Stat value={`${t.duel.sherlog} : ${t.duel.moriarty}`} label="Sherlog vs Moriarty" detail="duels on the real system" />}
     </Inline>
   );

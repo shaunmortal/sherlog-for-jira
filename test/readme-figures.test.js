@@ -79,6 +79,13 @@ test('the cost per investigation the README quotes is what the records metered',
   says(`100 investigations a month use ${usd(mean * 100, 2)} of model calls`);
 });
 
+test("the README's at-a-glance table quotes only figures the records give", () => {
+  const { graph } = f.re2.appPath;
+  says(`an investigation's model calls cost a mean $${f.re2.cost.mean.toFixed(3)}.`);
+  says(`the true cause first in ${f.re2.sherlog.pct}% of ${f.re2.sherlog.n} with logs, and in ${graph.sherlog.pct}% of ${graph.sherlog.n} from metrics alone with the call graph`);
+  says(`it named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n}, a no-AI rule ${graph.ruleWrong}.`);
+});
+
 test('the README figures for the controls with nothing to find are what their records give', () => {
   const { noFault: q, rootHidden: h } = f.re2.controls;
   assert.equal(q.n, 252);

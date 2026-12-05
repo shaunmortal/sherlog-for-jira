@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Box, Code, DynamicTable, Heading, Inline, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
+  Box, Button, Code, DynamicTable, Heading, Inline, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
 } from '@forge/react';
 import { sureRecord, sureWords } from '../calibration.js';
 import { graphLine } from '../callgraph.js';
@@ -39,20 +39,45 @@ export function DecisionLine({ run, children = null }) {
   );
 }
 
-/** Below the one line: what ran, what "how sure" has meant on real outages, the deploy, and the checks it passed. */
-export function VerdictSummary({ run, automatic }) {
-  const top = run.verdict?.causes?.[0];
+/** Under the next step: the checks the verdict passed, then the deploy to roll back, or that there was none. */
+export function VerdictChecks({ run }) {
   return (
     <Stack space="space.100">
-      <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>
-      {top && <Text>{howSure(top.confidence, run.kind)}</Text>}
-      {deployLine(run) && <Text>{deployLine(run)}</Text>}
       <Inline space="space.075" shouldWrap>
         {checksOf(run).map((c) => (
           <Lozenge key={c.label} appearance={look(c.ok)} maxWidth={LOZENGE_MAX}>{mark(c.ok) + c.label}</Lozenge>
         ))}
       </Inline>
+      {deployLine(run) && <Text>{deployLine(run)}</Text>}
     </Stack>
+  );
+}
+
+/** A quiet button that shows what it holds right under it, and hides it again. UI Kit has no expand component; the
+    button keeps its place and its focus, and its chevron turns as it opens. */
+function Disclosure({ label, children }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Stack space="space.100">
+      <Inline>
+        <Button appearance="subtle" spacing="compact" iconAfter={open ? 'chevron-up' : 'chevron-down'} onClick={() => setOpen(!open)}>
+          {label}
+        </Button>
+      </Inline>
+      {open && children}
+    </Stack>
+  );
+}
+
+/** How sure, and from what: what "how sure" has meant on real outages, then what ran and why it started. Closed at
+    first, so the verdict and its next step lead. */
+export function HowSure({ run, automatic = null }) {
+  const top = run.verdict?.causes?.[0];
+  return (
+    <Disclosure label="How sure, and from what">
+      {top && <Text>{howSure(top.confidence, run.kind)}</Text>}
+      <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>
+    </Disclosure>
   );
 }
 

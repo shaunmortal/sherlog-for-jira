@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Heading, Label, SectionMessage, Stack, Text, TextArea } from '@forge/react';
+import { Button, Heading, Inline, Label, SectionMessage, Stack, Text, TextArea } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { MIN_REASON, needsFixCheck } from '../gate.js';
 
 /** "Resolve without the fix check": where an admin keeps incidents open until Sherlog's fix check clears, a person
-    signs off with a reason instead. Shown only while Sherlog waits on that check. */
-export function SignOff({ run }) {
+    signs off with a reason instead. Shown only while Sherlog waits on that check. `children`, the verdict's other
+    quiet actions, share one row with its button, so they never sit as lines of their own between sections. */
+export function SignOff({ run, children = null }) {
   const waiting = needsFixCheck(run);
   const [signoff, setSignoff] = useState(null);
   const [open, setOpen] = useState(false);
@@ -15,15 +16,19 @@ export function SignOff({ run }) {
   useEffect(() => {
     if (waiting) invoke('signoff:get').then((/** @type {{ signoff: { by: string | null, at: number, reason: string } | null }} */ r) => setSignoff(r?.signoff ?? null)).catch(() => setSignoff(null));
   }, [waiting, run.requestId]);
-  if (!waiting) return null;
+  const row = (button = null) => ((children || button) ? <Inline space="space.100" shouldWrap>{children}{button}</Inline> : null);
+  if (!waiting) return row();
   if (signoff) {
     return (
-      <SectionMessage appearance="information" title="Signed off without the fix check">
-        <Text>{`${signoff.by || 'Someone'}, ${new Date(signoff.at).toLocaleString()}: “${signoff.reason}”`}</Text>
-      </SectionMessage>
+      <Stack space="space.100">
+        {row()}
+        <SectionMessage appearance="information" title="Signed off without the fix check">
+          <Text>{`${signoff.by || 'Someone'}, ${new Date(signoff.at).toLocaleString()}: “${signoff.reason}”`}</Text>
+        </SectionMessage>
+      </Stack>
     );
   }
-  if (!open) return <Button appearance="subtle" onClick={() => setOpen(true)}>Resolve without the fix check</Button>;
+  if (!open) return row(<Button appearance="subtle" onClick={() => setOpen(true)}>Resolve without the fix check</Button>);
   const send = async () => {
     setBusy(true);
     setNote(null);
@@ -34,6 +39,7 @@ export function SignOff({ run }) {
   };
   return (
     <Stack space="space.100">
+      {row()}
       <Heading as="h4">Resolve without the fix check</Heading>
       <Text>If your workflow keeps incidents open until Sherlog's fix check clears, your sign-off lets this one be resolved. Your reason is posted here as an internal comment, in your name.</Text>
       <Label labelFor="sherlog-signoff-reason">Why resolve without it?</Label>

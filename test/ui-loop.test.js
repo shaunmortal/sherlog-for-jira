@@ -26,36 +26,51 @@ const SPACES = { spaces: asSpaces([{ id: 98305, key: 'OPS', name: 'Operations', 
 
 const LINE = ['Root cause: payment', 'Very likely']; // the verdict's one line, before its button
 
+const HOW_SURE = 'How sure, and from what';
+const QUIET = ['Skip to the post-incident review', 'Resolve without the fix check']; // one row, under how sure
+const NO_SIGNOFF = { 'signoff:get': { signoff: null } };
+
 test('after a verified answer from monitoring the next step is a rollback request; filing it moves on to the fix check', async () => {
-  answer({ rollback: { key: 'OPS-42', type: 'Change' } });
+  answer({ ...NO_SIGNOFF, rollback: { key: 'OPS-42', type: 'Change' } });
   const step = await show(NextStep, FROM_MONITORING);
   assert.deepEqual(step.decision(), [...LINE, 'Request a rollback']); // the step's button is the line's
   assert.match(step.text(), /^This files a request to roll back payment through your change process, with the evidence\. Sherlog changes nothing itself: a person approves\.$/m);
-  assert.deepEqual(step.buttons(), ['Request a rollback', 'Skip to the post-incident review']);
+  assert.deepEqual(step.buttons(), ['Request a rollback', HOW_SURE, ...QUIET]);
   assert.deepEqual(step.primaries(), ['Request a rollback']);
   await step.click('Request a rollback');
   assert.deepEqual(step.decision(), [...LINE, 'Verify the fix']);
   assert.match(step.text(), /^Rollback requested: OPS-42, linked to this incident\.$/m);
   assert.equal(step.all('Link')[0].props.href, '/browse/OPS-42');
   assert.match(step.text(), /^Sherlog also checks by itself when OPS-42 is moved to a done status\./m);
-  assert.deepEqual(step.buttons(), ['Verify the fix', 'Skip to the post-incident review']);
+  assert.deepEqual(step.buttons(), ['Verify the fix', HOW_SURE, ...QUIET]);
   assert.deepEqual(step.primaries(), ['Verify the fix']);
 });
 
+test('the quiet actions share one row: skip to the review, and resolve without the fix check, whose form opens under it', async () => {
+  answer(NO_SIGNOFF);
+  const step = await show(NextStep, FROM_MONITORING);
+  assert.deepEqual(step.rowOf(QUIET[0]), QUIET.map((label) => [label, 'subtle']));
+  await step.click('Resolve without the fix check');
+  assert.deepEqual(step.rowOf(QUIET[0]), [[QUIET[0], 'subtle']], 'the skip stays in its row');
+  const words = step.text().split('\n');
+  assert.equal(words[words.indexOf(QUIET[0]) + 1], 'Resolve without the fix check'); // the form's heading, under the row
+  assert.equal(step.headings().at(-1), 'Resolve without the fix check');
+});
+
 test('a rollback request Jira refuses says why and the step stays; a call that fails says to try again', async () => {
-  answer({ rollback: { error: 'You cannot create work items in OPS, so the request could not be filed.' } });
+  answer({ ...NO_SIGNOFF, rollback: { error: 'You cannot create work items in OPS, so the request could not be filed.' } });
   const step = await show(NextStep, FROM_MONITORING);
   await step.click('Request a rollback');
   assert.deepEqual(step.decision(), [...LINE, 'Request a rollback']);
   assert.match(step.text(), /^You cannot create work items in OPS, so the request could not be filed\.$/m);
 
-  answer({ rollback: () => { throw new Error('There was an error invoking the function'); } });
+  answer({ ...NO_SIGNOFF, rollback: () => { throw new Error('There was an error invoking the function'); } });
   await step.click('Request a rollback');
   assert.match(step.text(), /^The request could not be filed\. Try again in a minute\.$/m);
 });
 
 test('a fix that worked is shown verified, and the next step is the review', async () => {
-  answer({ verifyFix: { fixCheck: fixCheck(true), reading: FROM_MONITORING.reading }, spaces: SPACES });
+  answer({ ...NO_SIGNOFF, verifyFix: { fixCheck: fixCheck(true), reading: FROM_MONITORING.reading }, spaces: SPACES });
   const step = await show(NextStep, REQUESTED);
   assert.match(step.text(), /^When the rollback is done, Sherlog reads your monitoring again and checks whether the outage stopped\.$/m);
   await step.click('Verify the fix');
@@ -66,7 +81,7 @@ test('a fix that worked is shown verified, and the next step is the review', asy
 });
 
 test('a fix that did not clear it is a warning, and the fix can be checked again', async () => {
-  answer({ verifyFix: { fixCheck: fixCheck(false), reading: FROM_MONITORING.reading } });
+  answer({ ...NO_SIGNOFF, verifyFix: { fixCheck: fixCheck(false), reading: FROM_MONITORING.reading } });
   const step = await show(NextStep, REQUESTED);
   await step.click('Verify the fix');
   assert.deepEqual(step.messages(), [{ title: 'The fix did not clear it', appearance: 'warning',
@@ -100,11 +115,11 @@ test('without Sherlog in Confluence the review step says how to get it', async (
   const step = await show(NextStep, DONE); // a sample's verdict: no rollback of anyone's system, straight to the review
   assert.deepEqual(step.decision(), ['Root cause: cache', 'Very likely']); // no button: there is nowhere to write it
   assert.match(step.text(), /^Install Sherlog in Confluence on this site, and the review can be written there\.$/m);
-  assert.deepEqual(step.buttons(), []);
+  assert.deepEqual(step.buttons(), [HOW_SURE]); // nothing to skip, and a sample's verdict waits on no fix check
 });
 
 test('a team that will not roll back skips straight to the review', async () => {
-  answer({ spaces: SPACES });
+  answer({ ...NO_SIGNOFF, spaces: SPACES });
   const step = await show(NextStep, FROM_MONITORING);
   await step.click('Skip to the post-incident review');
   assert.deepEqual(step.decision(), LINE);
