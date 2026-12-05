@@ -150,6 +150,13 @@ test('no incident project, or projects that cannot be read, are said, and the bu
 
 // --- the glance ------------------------------------------------------------------------------------------------
 
+test('the glance says in one short line that a verdict is outside its measured record, and only then', async () => {
+  answer({ get: { ...FROM_MONITORING, quietLastMinute: true }, 'gate:glance': { on: false } });
+  assert.match((await openPage('glance')).text(), /^Outside Sherlog's measured record: check before acting\.$/m);
+  answer({ get: FROM_MONITORING, 'gate:glance': { on: false } });
+  assert.ok(!(await openPage('glance')).text().includes('measured record'));
+});
+
 test('the glance has one line on the gate only when it is on, saying whether it holds this incident open', async () => {
   answer({ get: FROM_MONITORING, 'gate:glance': { on: true, project: 'INC' } });
   let glance = await openPage('glance');

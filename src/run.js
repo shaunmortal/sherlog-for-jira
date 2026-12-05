@@ -12,7 +12,7 @@ import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
 import { readLogs } from './loki.js';
-import { REQUESTS, nothingStandsOut } from './nothing-stands-out.js';
+import { REQUESTS, nothingStandsOut, quietLastMinute } from './nothing-stands-out.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
@@ -26,17 +26,19 @@ const MAX_TRAIL_CALLS = 24; // 8 rounds of calls at most; 24 held every cited ca
 const TRAIL_LINE_CHARS = 140;
 
 /** The final investigation's read-only tool calls, as a person reads them: the call and the first line it saw.
-    An auto-route hand-over starts a fresh investigation whose call ids restart, so only calls after it count. */
+    An auto-route hand-over starts a fresh investigation whose call ids restart, so only calls after it count; unless
+    the strong model could not be reached, when the verdict is the cheap model's and so are the calls it cites. */
 export function trailOf(events) {
-  const start = events.map((e) => e.type).lastIndexOf('handoff') + 1;
-  return events.slice(start).filter((e) => e.type === 'tool').slice(0, MAX_TRAIL_CALLS).map((e) => ({
+  const handoff = events.map((e) => e.type).lastIndexOf('handoff');
+  const own = events.some((e) => e.type === 'verdict' && e.unreached) ? events.slice(0, handoff) : events.slice(handoff + 1);
+  return own.filter((e) => e.type === 'tool').slice(0, MAX_TRAIL_CALLS).map((e) => ({
     id: e.id,
     call: `${e.name}(${Object.values(e.args || {}).join(', ')})`,
     saw: e.error ? 'the call failed' : String((e.text || '').split('\n')[1] || '').trim().slice(0, TRAIL_LINE_CHARS),
   }));
 }
 
-const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model'];
+const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model', 'unreached'];
 
 /** The parts of a Sherlog verdict a person or Rovo needs, and nothing that quotes the telemetry. */
 export function summarizeVerdict(v) {
@@ -208,7 +210,9 @@ function deployFor(store, verdict, began, end, get) {
     looks stopped. A save that throws (a newer run took over) ends the run with that error, untouched by the engine.
     With `quiet` (the site's setting, off unless an admin turns it on), a run where nothing stands out
     (src/nothing-stands-out.js) ends there, naming no root cause, with Claude not asked; unless `anyway`, a person's
-    request to investigate anyway, which such a run then keeps. */
+    request to investigate anyway, which such a run then keeps. A run whose last minute read shows no service's
+    latency or error rate abnormal is marked `quietLastMinute` from its start: what "how sure" has meant was measured
+    on outages that show there, so its verdict says it is outside that record (src/calibration.js OUTSIDE_RECORD). */
 export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet = false, anyway = false } = {}) {
   const inc = incidentOf(doc, extra.onset?.guard);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
@@ -216,7 +220,8 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
   // the no-AI first look is saved with the first progress, so the panel shows it while Claude works, and it stays
   // on the finished run beside the verdict that agreed with it or overruled it (what is kept: src/evidence.js)
   /** @type {Record<string, any>} the run as it is saved: fields are added as it goes */
-  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc), ...(nothing && anyway ? { anyway } : {}) };
+  let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc), ...(quietLastMinute(inc) ? { quietLastMinute: true } : {}),
+    ...(nothing && anyway ? { anyway } : {}) };
   if (nothing && !anyway) {
     state = { ...state, phase: 'done', verdict: { causes: [], nothing } };
     await save(state);

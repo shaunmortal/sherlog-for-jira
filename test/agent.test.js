@@ -56,6 +56,20 @@ test("the cheap model blaming a victim hands over to the strong model, whose ver
   assert.equal(events.filter((e) => e.type === 'verdict').length, 1);
 });
 
+test("the strong model out of reach: the cheap model's answer is not named on its own, it goes to a person", async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const lost = () => new TypeError('fetch failed');
+  const { chat } = scripted({
+    [CHEAP]: [reply(call('get_metric', { service: 'cart', metric: 'latency_ms' })), submit('cart', ['c1'])],
+    [STRONG]: [lost(), lost(), lost()],
+  });
+  const events = await investigateAuto(readDoc(structuredClone(sample)), patient(chat, async () => {}, () => 0));
+  const verdict = events.find((e) => e.type === 'verdict');
+  assert.deepEqual([verdict.answer, verdict.escalation, verdict.unreached], [null, 'the stronger model could not be reached, so a person decides', STRONG]);
+  assert.deepEqual(verdict.causes.map((c) => [c.service, c.confidence, c.verified, c.evidence]), [['cart', 0.9, true, ['c1']]]);
+  assert.match(events.find((e) => e.type === 'handoff').reason, /cache would explain more of the outage than cart/);
+});
+
 test("Atlassian's Claude refusing or failing stops the run: no verdict is made up from it", async () => {
   const refused = Object.assign(new Error('no'), { status: 403 });
   const { chat } = scripted({ [CHEAP]: [refused] });

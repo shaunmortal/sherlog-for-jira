@@ -3,15 +3,15 @@ import {
   Box, Button, Code, DynamicTable, Heading, Inline, Link, Lozenge, SectionMessage, Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { sureRecord, sureWords } from '../calibration.js';
+import { OUTSIDE_RECORD, sureRecord, sureWords } from '../calibration.js';
 import { graphLine } from '../callgraph.js';
 import { logsLine } from '../loki.js';
 import { deployLine, graphDeployParts } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
 import {
-  ANYWAY_NOTE, QUIET_RECORD, checksOf, citedBy, decisionOf, duelWords, firstLookVersus, readOf, reasonWords, roleOf, rollbackWords, routeLine,
-  sawOf, sentence, truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, checksOf, citedBy, decisionOf, duelWords, firstLookVersus, outsideRecord, readOf, reasonWords, roleOf, rollbackWords,
+  routeLine, sawOf, sentence, truthWords,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -26,7 +26,8 @@ const sureLook = (words) => (words === 'very likely' ? 'success' : words === 'li
 
 /** The verdict in one line, above everything else: the cause and when it was deployed, how sure in words, and
     `children`, the loop's one next step as its primary button when it needs no field filled first (src/frontend/
-    next-step.jsx puts it here). A hand-over says why, and which suspect to look at first. */
+    next-step.jsx puts it here). A hand-over says why, and which suspect to look at first. A verdict outside what "how
+    sure" was measured on says so under the lozenge. */
 export function DecisionLine({ run, children = null }) {
   const d = decisionOf(run);
   return (
@@ -36,6 +37,7 @@ export function DecisionLine({ run, children = null }) {
         {d.sure && <Lozenge appearance={sureLook(d.words)} maxWidth={LOZENGE_MAX}>{d.sure}</Lozenge>}
         {children}
       </Inline>
+      {outsideRecord(run) && <SectionMessage appearance="warning"><Text>{OUTSIDE_RECORD}</Text></SectionMessage>}
       {d.why && <Text>{d.why}</Text>}
     </Stack>
   );
@@ -90,13 +92,13 @@ function Disclosure({ label, children }) {
   );
 }
 
-/** How sure, and from what: what "how sure" has meant on real outages, then what ran and why it started. Closed at
-    first, so the verdict and its next step lead. */
+/** How sure, and from what: what "how sure" has meant on real outages, or that this run is outside it, then what ran
+    and why it started. Closed at first, so the verdict and its next step lead. */
 export function HowSure({ run, automatic = null }) {
   const top = run.verdict?.causes?.[0];
   return (
     <Disclosure label="how sure, and from what">
-      {top && <Text>{howSure(top.confidence, run.kind)}</Text>}
+      {top && <Text>{outsideRecord(run) ? OUTSIDE_RECORD : howSure(top.confidence, run.kind)}</Text>}
       {run.verdict?.nothing && <Text>{QUIET_RECORD}</Text>}
       {run.anyway && <Text>{ANYWAY_NOTE}</Text>}
       <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>

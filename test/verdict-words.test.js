@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   LATE_RECORD, QUIET_RECORD, anywayRequest, checksOf, citedBy, decisionOf, duelWords, explainsWords, handoverWhy, metricsInWords, modelName,
-  nextStepOf, progressLine, quietWhy, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
+  nextStepOf, outsideRecord, progressLine, quietWhy, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
 } from '../src/frontend/verdict-words.js';
 
 const VERDICT = {
@@ -57,6 +57,23 @@ test('a hand-over from the cheap model says why the strong one looked again', ()
   assert.equal(checksOf(routed).at(-1).label, 'Re-checked by Claude Opus');
   assert.equal(routeLine(RUN), null);
   assert.equal(modelName(undefined), 'Claude Opus');
+});
+
+test('the strong model out of reach: no "checked twice", and the check it could not make is shown as not made', () => {
+  const run = { ...RUN, handoffs: [{ from: 'claude-haiku-5-5', to: 'claude-opus-5-5', reason: 'confidence 70% is below 80%' }],
+    verdict: { ...VERDICT, answer: null, escalation: 'the stronger model could not be reached, so a person decides', unreached: 'claude-opus-5-5' } };
+  assert.equal(routeLine(run), "Claude Haiku's first answer did not stand (confidence 70% is below 80%), and Claude Opus could not be "
+    + 'reached to investigate afresh, so a person decides.');
+  assert.deepEqual(checksOf(run).at(-1), { label: 'Not re-checked: Claude Opus could not be reached', ok: false });
+  assert.deepEqual(decisionOf(run), { cause: 'Handed to a person', sure: 'cart: very likely', words: 'very likely',
+    why: 'The stronger model could not be reached, so a person decides. Look at cart first.' });
+});
+
+test("a verdict is outside its measured record only when its run's last minute read showed no latency or error rate abnormal and it names a suspect", () => {
+  assert.equal(outsideRecord({ ...RUN, quietLastMinute: true }), true);
+  assert.equal(outsideRecord(RUN), false);
+  assert.equal(outsideRecord({ ...RUN, quietLastMinute: true, verdict: { causes: [], nothing: { why: 'calm' } } }), false);
+  assert.equal(outsideRecord({ quietLastMinute: true, phase: 'investigating' }), false);
 });
 
 test('while Claude investigates, the panel says how many calls so far and who is re-checking', () => {

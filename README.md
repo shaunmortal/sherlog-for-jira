@@ -48,7 +48,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/demo.png" alt="Try Sherlog on a demo: investigate a sample outage, or break Sherlog's real eight-service system (service payments, fault errors) with Break it for real or Summon Moriarty"></td>
-<td width="50%"><img src="docs/screenshots/rovo.png" alt="Rovo chat with the Sherlog agent: root cause recommend at 85% confidence, a memory leak from about 380 MB to 625 MB, latency up to 116 ms, downstream and upstream healthy, and rolling back recommend stopped the outage"></td>
+<td width="50%"><img src="docs/screenshots/rovo.png" alt="Rovo chat with the Sherlog agent on the published app: root cause checkout, memory rising from about 259 MB to 507 MB since 10 seconds before the incident, a deploy of checkout 4 minutes before the outage began, and under Verification: on the demo store, Sherlog replayed the outage with checkout rolled back, and the outage stopped"></td>
 </tr>
 <tr>
 <td align="center"><sub>Demos run on Sherlog's own systems, not yours</sub></td>
@@ -91,7 +91,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, and the demo fix check: Sherlog replayed the outage with checkout rolled back and it stopped; on your own store the check reads the store again after your rollback"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
-<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: four tiles, accuracy here, incident to verdict, handed to a person and fixes verified, each a figure and what it is out of in words, a line on the practice runs, then one row per incident whose cells say why there is no proof, word from the team or review yet"></p>
+<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: four tiles, accuracy here, incident to verdict, handed to a person and fixes verified, each a figure and what it is out of in words, the services named more than once, a line on the practice runs, then one row per incident whose cells say why there is no proof, word from the team or review yet"></p>
 <p align="center"><sub>Apps → Sherlog: how Sherlog has done on the site, then every run, each cell in words</sub></p>
 
 ## Who it is for, and what it costs
@@ -186,7 +186,10 @@ run.
 **When Sherlog answers, and when it hands over.** Of the 38 hand-overs on the 252 outages, 37 came from the confidence
 rule and 1 from the citation check. The citation check is a guard against invented evidence, not what usually
 decides. What tells a cause from its victims is the blast-radius check (does the answer explain every abnormal
-service through the call graph?) and, in drills and fix checks, the rollback.
+service through the call graph?) and, in drills and fix checks, the rollback. When Haiku's answer does not stand and
+the call to Claude Opus is lost with no status (a dropped connection) through two retries with jitter, Haiku's verdict
+goes to a person with its suspects and checked evidence, saying the stronger model could not be reached; only a run
+with no verdict at all says "investigation failed".
 
 **When there is nothing to find.** Every case above is an outage whose cause is a service Sherlog can see. Two
 controls ask what it does otherwise, on this app's own path from monitoring (four metrics, with the call graph). First
@@ -285,8 +288,21 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
     cost failed it, on the held-out outages alone. Applied, it would have kept the bands a verdict quotes in order
     (from metrics alone, "very likely" right 66 times in 67, "likely" 27 in 30).
   - So a verdict on a quiet window can still say "very likely". What stands against that is still "nothing stands
-    out", off unless an admin turns it on, and that an incident is opened by a person or an alert, not by Sherlog's
-    alarm.
+    out", off unless an admin turns it on, that an incident is opened by a person or an alert, not by Sherlog's
+    alarm, and that the verdict now says it is outside its record (next).
+- **Outside the measured record: said, not hidden.** In place of a guard, a verdict whose run read no service's
+  latency or error rate abnormal in its last minute (the reading above, which the app computes as the run reads the
+  telemetry, with the function "nothing stands out" uses in [`src/nothing-stands-out.js`](src/nothing-stands-out.js))
+  does not quote what "how sure" has meant. Its answer, how sure and any hand-over stay as they are. Under the lozenge in the panel, in the internal comment, in
+  Rovo's answer and in the rollback request it says instead: "No service's latency or error rate was abnormal in the
+  last minute read. Sherlog's measured record covers outages that show there; on quiet windows like this it named a
+  service on its own 22 times in 37. Check before acting." The side glance says "Outside Sherlog's measured record:
+  check before acting." Measured with no model call on the records above ([`eval/score.mjs`](eval/score.mjs)
+  `outsideFigures`), it shows on **15 of the 252 real outages (14 of them right answers given alone, none wrong and
+  1 handed over)**, the same whether read from metrics with the call graph, without it or with Loki's logs; and on
+  **22 of the 28 wrong names on quiet windows** (12 of the 13 said "very likely"), and on 5 of the 27 with the cause
+  out of sight. So it asks a person to check 14 right answers in 252, and flags most of the services Claude named on
+  quiet windows.
 
 **Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
 a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own
@@ -838,9 +854,11 @@ Jira calls anything.
 - **Checked on the platform.** The edition is registered as its own app
   (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
   answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
-  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
-  production check follows its production deploy. That version had no web trigger or scheduled trigger: the version
-  with the alert intake and the sweep is checked the same way once deployed.
+  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)), and after
+  its production deploy, "The version of your app [2.1.0] that's deployed to [production] is eligible for the Runs on
+  Atlassian program." ([`docs/eligibility/2026-12-05-production.txt`](docs/eligibility/2026-12-05-production.txt)).
+  Those versions had no web trigger or scheduled trigger: the version with the alert intake and the sweep is put to
+  `forge eligibility` the same way once deployed.
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
@@ -860,7 +878,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,264 tests with no login, in about half a minute on a laptop: 4,262 pass, and 2 are marked todo because they record
+`npm test` runs 4,282 tests with no login, in about half a minute on a laptop: 4,280 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -868,12 +886,12 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 957 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
-| Rendered UI | 87 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
+| Unit and integration | 972 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
+| Rendered UI | 90 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 634 of 639 changes caught (99.2%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 626 of 631 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
   Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
   410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
@@ -932,7 +950,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,264 tests, no login
+npm test                                            # 4,282 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

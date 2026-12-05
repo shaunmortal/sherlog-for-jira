@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readDoc } from '../src/engine/incident.js';
-import { CALM_Z, WEAK_Z, nothingStandsOut, quietSigns } from '../src/nothing-stands-out.js';
+import { CALM_Z, WEAK_Z, nothingStandsOut, quietLastMinute, quietSigns } from '../src/nothing-stands-out.js';
 import { DEMO_QUERIES } from '../src/run.js';
 import { demoGet } from '../src/demo-store.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
@@ -49,6 +49,9 @@ test('a calm alarm: a reading between 10 and 30 standard deviations that slows n
 test('with no latency or error rate reported, only the weak clause can hold', () => {
   const inc = incident('memory_mb', 120, { requests: false });
   assert.equal(quietSigns(inc).requestsHurt, null);
+  assert.equal(quietLastMinute(inc), false);
+  assert.equal(quietLastMinute(incident('memory_mb', 120)), true);
+  assert.equal(quietLastMinute(incident('cpu_pct', 0)), false); // no alarm
   assert.equal(nothingStandsOut(inc), null);
   assert.equal(nothingStandsOut(incident('cpu_pct', 12, { requests: false }))?.why, 'weak');
 });
@@ -60,13 +63,15 @@ test('no alarm, nothing to say: the run already ends there', () => {
   assert.equal(nothingStandsOut(inc), null);
 });
 
-test("the demo store's six outages and the sample always stand out, so a demo never ends there", async () => {
+test("the demo store's six outages and the sample always stand out, so a demo never ends there, nor is said outside its record", async () => {
   for (let hour = 0; hour < 6; hour += 1) {
     const at = 1_765_000_000 + hour * 3600;
     const inc = readDoc(await fetchDocument({ url: DEMO_URL, queries: DEMO_QUERIES, simulated: true }, at, demoGet(at)));
     assert.equal(nothingStandsOut(inc), null, `hour ${hour}`);
+    assert.equal(quietLastMinute(inc), false, `hour ${hour}`);
   }
   assert.equal(nothingStandsOut(readDoc(structuredClone(SAMPLE))), null);
+  assert.equal(quietLastMinute(readDoc(structuredClone(SAMPLE))), false);
 });
 
 // --- the records ---------------------------------------------------------------------------------------------

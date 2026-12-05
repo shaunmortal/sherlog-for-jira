@@ -361,16 +361,41 @@ test('a model still down after two retries is unavailable, in words that say wha
   assert.equal(asked.length, 3);
 });
 
-test('a failure with no status is passed on at once, untouched and unretried', async () => {
-  const bug = new TypeError('boom');
-  const { chat, asked } = scripted(bug, 'never reached');
+/** What a call lost on the way throws: no status, as a dropped connection gives. */
+const lost = () => new TypeError('fetch failed');
 
-  await assert.rejects(patient(chat, async () => {})({}), (err) => err === bug);
+test('a call lost with no status is tried again with the same jitter, and the answer that then comes is returned', async () => {
+  const { chat, asked } = scripted(lost(), lost(), 'the answer');
+  const waits = [];
+
+  const answer = await patient(chat, async (ms) => { waits.push(ms); }, () => 0.5)({});
+
+  assert.equal(answer, 'the answer');
+  assert.deepEqual(waits, [1000, 2000]);
+  assert.equal(asked.length, 3);
+});
+
+test('a call still lost after two retries is passed on untouched, not as unavailable', async () => {
+  const last = lost();
+  const { chat, asked } = scripted(lost(), lost(), last, 'never reached');
+
+  await assert.rejects(patient(chat, async () => {}, () => 0)({}), (err) => err === last && !(err instanceof SherlogError));
+  assert.equal(asked.length, 3);
+});
+
+test('an error status that is not busy or down is passed on at once, untouched and unretried', async () => {
+  const bad = withStatus(400);
+  const { chat, asked } = scripted(bad, 'never reached');
+
+  await assert.rejects(patient(chat, async () => {})({}), (err) => err === bad);
   assert.equal(asked.length, 1);
 });
 
-test('a thrown null is passed on as it is', async () => {
-  await assert.rejects(patient(async () => { throw null; }, async () => {})({}), (err) => err === null);
+test('a thrown null, which has no status either, is passed on as it is after the retries', async () => {
+  let asked = 0;
+
+  await assert.rejects(patient(async () => { asked += 1; throw null; }, async () => {})({}), (err) => err === null);
+  assert.equal(asked, 3);
 });
 
 // --- the auto route -------------------------------------------------------------------------------------------
@@ -432,4 +457,53 @@ test('with no alarm both models are spared, and the result is a hand-over with n
   assert.deepEqual(events.map((e) => e.type), ['error', 'handoff', 'error', 'verdict', 'agent_end']);
   assert.equal(events[3].escalation, 'no suspects submitted');
   assert.equal(asked.length, 0);
+});
+
+// --- the strong model out of reach --------------------------------------------------------------------------------
+
+const noWait = (chat) => patient(chat, async () => {}, () => 0);
+
+test("the strong model's calls lost through the retries: the cheap model's verdict goes to a person, its suspects and checked evidence kept", async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const alone = await run(outage(), scripted(submits(0.5)).chat);
+  const { chat, asked } = scripted(submits(0.5), lost(), lost(), lost());
+
+  const events = await investigateAuto(outage(), noWait(chat));
+
+  const verdict = events.find((e) => e.type === 'verdict');
+  assert.deepEqual(asked.map((r) => r.model), [CHEAP, STRONG, STRONG, STRONG]);
+  assert.deepEqual([verdict.answer, verdict.escalation, verdict.route, verdict.unreached, verdict.model],
+    [null, 'the stronger model could not be reached, so a person decides', [CHEAP, STRONG], STRONG, CHEAP]);
+  assert.deepEqual(verdict.causes, alone.verdict.causes);
+  assert.equal(verdict.causes[0].verified, true);
+  assert.deepEqual([verdict.ticket_note, verdict.update_flags, 'blast' in verdict, 'why_not' in verdict], ['db doubled its qps.', [], false, false]);
+  assert.deepEqual(events.map((e) => e.type), ['tool', 'handoff', 'tool', 'error', 'verdict', 'agent_end']);
+});
+
+test('a call to the strong model lost once and then answered: its verdict is final, as if nothing was lost', async () => {
+  const { chat } = scripted(submits(0.5), lost(), submits(0.9));
+
+  const events = await investigateAuto(outage(), noWait(chat));
+
+  const verdict = events.find((e) => e.type === 'verdict');
+  assert.deepEqual([verdict.answer, verdict.model, verdict.route, 'unreached' in verdict], ['db', STRONG, [CHEAP, STRONG], false]);
+});
+
+test('an error status from the strong model still stops the run: only a call lost with no status is handed over', async () => {
+  await assert.rejects(investigateAuto(outage(), noWait(scripted(submits(0.5), withStatus(403)).chat)),
+    (err) => err instanceof SherlogError && !(err instanceof LlmUnavailable) && err.message === "This app may not use Atlassian's Claude models right now.");
+  await assert.rejects(investigateAuto(outage(), noWait(scripted(submits(0.5), withStatus(503), withStatus(503), withStatus(503)).chat)),
+    (err) => err instanceof LlmUnavailable);
+});
+
+test('with no verdict from the cheap model either, the run still says the investigation failed', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { chat, asked } = scripted(lost(), lost(), lost(), lost(), lost(), lost());
+
+  const events = await investigateAuto(outage(), noWait(chat));
+
+  const verdict = events.find((e) => e.type === 'verdict');
+  assert.equal(asked.length, 6);
+  assert.deepEqual([verdict.answer, verdict.escalation, verdict.causes, 'unreached' in verdict],
+    [null, 'investigation failed: The investigation hit an unexpected error.', [], false]);
 });
