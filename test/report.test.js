@@ -38,10 +38,18 @@ test("an automatic run on a new incident says where its start came from, in the 
   assert.ok(!texts(toAdf(DONE)).some((t) => t.startsWith('Start taken')));
 });
 
-test('a hand-over says so and names the first suspect', () => {
-  const handed = { ...DONE, verdict: { ...DONE.verdict, answer: null, escalation: 'confidence 70% is below 80%' } };
-  assert.match(headline(handed), /Handed to a person: confidence 70% is below 80%\. First suspect: payments \(very likely: suspects this sure were right 165 times in 167 on 252 real outages \(the model said 90%\)\)/);
-  assert.ok(texts(toAdf(handed)).join('').includes('Handed to a person'));
+test('a hand-over says why in plain words, and which suspect to look at first, how sure and what that has meant', () => {
+  const handed = { ...DONE, verdict: { ...DONE.verdict, answer: null, escalation: 'confidence 70% is below 80%',
+    causes: [{ ...DONE.verdict.causes[0], confidence: 0.7 }] } };
+  const said = 'Handed to a person: the model was under 80% sure, so Sherlog names no cause. Look at payments first: unsure '
+    + '(the model said 70%). Suspects this sure were right 24 times in 38 on 252 real outages.';
+  assert.equal(headline(handed), said);
+  const comment = texts(toAdf(handed)).join('');
+  assert.ok(comment.includes('Handed to a person: the model was under 80% sure, so Sherlog names no cause.'));
+  assert.ok(comment.includes('Look at payments first: unsure (the model said 70%). Suspects this sure were right 24 times in 38 on 252 real outages.'));
+  const unchecked = { ...handed, verdict: { ...handed.verdict, escalation: 'top suspect failed verification (none of c3 shows payments abnormal)' } };
+  assert.match(headline(unchecked), /^Handed to a person: the code check of the first suspect's evidence failed \(none of c3 shows payments abnormal\)\. Look at payments first/);
+  assert.equal(headline({ ...DONE, verdict: { answer: null, escalation: 'no suspects submitted', causes: [] } }), 'Handed to a person: Claude named no suspect.');
 });
 
 test('Rovo gets text, and why-not answers from the run', () => {
@@ -49,6 +57,10 @@ test('Rovo gets text, and why-not answers from the run', () => {
   assert.match(toText(undefined), /has not investigated/);
   assert.match(toText({ phase: 'investigating' }), /still working/);
   assert.equal(whyNot(DONE, 'Orders'), 'Why not orders: it calls payments');
+  const metric = { ...DONE, verdict: { ...DONE.verdict, why_not: { orders: 'it calls payments, so its latency_ms can come from payments' } } };
+  assert.equal(whyNot(metric, 'orders'), 'Why not orders: it calls payments, so its latency can come from payments'); // no metric ids
+  assert.ok(toText(metric).includes('Why not orders: it calls payments, so its latency can come from payments'));
+  assert.ok(texts(toAdf(metric)).includes(': it calls payments, so its latency can come from payments'));
   assert.match(whyNot(DONE, 'payments'), /is Sherlog's answer/);
   assert.match(whyNot(DONE, 'ledger'), /not among Sherlog's suspects/);
 });
@@ -77,14 +89,17 @@ test('the review carries the evidence trail: each read-only call, and the code c
     verdict: { ...DONE.verdict, causes: [{ ...DONE.verdict.causes[0], evidence: ['c2'], verify_note: 'c2 shows payments abnormal' }] } };
   const words = texts(toPirAdf(run, { key: 'INC-1', summary: 'Checkout slow' })).join('');
   assert.match(words, /Evidence trail/);
-  assert.match(words, /c2 get_metric\(payments, latency_ms\): now 401 ms/);
+  assert.match(words, /c2 Read the latency of payments: now 401 ms/); // the call in plain words, as the panel reads it
   assert.match(words, /✓ payments cites c2: c2 shows payments abnormal/);
 });
 
 test('what the fix check found reads plainly, for a team store and for the demo replay', () => {
   assert.equal(fixLine(null), null);
   assert.match(fixLine({ cleared: true, service: 'checkout', method: 'monitoring' }), /rolled back checkout.*every reading is back/);
-  assert.match(fixLine({ cleared: false, service: 'cart', method: 'monitoring', stillAbnormal: ['cache latency_ms'] }), /still abnormal: cache latency_ms/);
+  assert.equal(fixLine({ cleared: false, service: 'cart', method: 'monitoring', stillAbnormal: ['cache latency_ms'] }),
+    'After the team rolled back cart, still abnormal: cache latency. The fix did not clear it.');
+  assert.equal(fixLine({ cleared: false, service: 'db', method: 'replay', stillAbnormal: ['cart error_rate'] }),
+    'Demo store: Sherlog replayed the outage with db rolled back, and it went on (cart error rate). The fix did not work.');
   assert.match(fixLine({ cleared: true, service: 'db', method: 'replay' }), /demo.*replayed.*stopped/i);
   assert.match(toText({ phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] },
     fixCheck: { cleared: true, service: 'db', method: 'replay' } }), /stopped/);
@@ -98,19 +113,22 @@ test('the report says where the investigation ran: inside Atlassian for the team
 
 test('how sure is said in words, with what that level has meant on real outages, and no "1 of the 1"', () => {
   const sure = (c) => headline({ ...DONE, verdict: { ...DONE.verdict, causes: [{ ...DONE.verdict.causes[0], confidence: c }] } });
-  assert.match(sure(0.85), /Root cause: payments · very likely · citations checked by code/);
-  assert.match(sure(0.84), /· likely ·/);
-  const one = { ...DONE, verdict: { ...DONE.verdict, blast: { abnormal: ['payments'], explained: ['payments'] } } };
-  assert.match(headline(one), /explains the 1 abnormal service$/);
-  const all = { ...DONE, verdict: { ...DONE.verdict, blast: { abnormal: ['payments', 'orders'], explained: ['payments', 'orders'] } } };
-  assert.match(headline(all), /explains all 2 abnormal services$/);
-  assert.ok(texts(toAdf(DONE)).join('').includes('How sure: '));
+  assert.equal(sure(0.85), 'Root cause: payments, very likely. Plain code checked its evidence, and it explains both abnormal services.');
+  assert.match(sure(0.84), /^Root cause: payments, likely\. /);
+  const blast = (abnormal, explained) => headline({ ...DONE, verdict: { ...DONE.verdict, blast: { abnormal, explained } } });
+  assert.match(blast(['payments'], ['payments']), /, and it explains the only abnormal service\.$/);
+  assert.match(blast(['payments', 'orders', 'web'], ['payments', 'orders', 'web']), /, and it explains all 3 abnormal services\.$/);
+  assert.match(blast(['payments', 'orders', 'web'], ['payments']), /, and it explains 1 of the 3 abnormal services\.$/);
+  assert.match(blast([], []), /^Root cause: payments, very likely\. Plain code checked its evidence\.$/);
+  const comment = texts(toAdf(DONE)).join('');
+  assert.ok(comment.includes('Root cause: payments, very likely. Plain code checked its evidence, and it explains both abnormal services.'));
+  assert.ok(comment.includes('How sure: very likely (the model said 90%). Suspects this sure were right 165 times in 167 on 252 real outages.'));
 });
 
 test('a fix check that ran by itself says so first, naming the request whose resolution started it', () => {
   const found = { cleared: true, service: 'checkout', method: 'monitoring' };
   assert.equal(fixLine({ ...found, auto: 'INC-7' }),
-    'Checked by itself when INC-7 was resolved. After the team rolled back checkout, every reading is back to its healthy baseline: the fix worked.');
+    'Checked by itself when INC-7 was resolved. After the team rolled back checkout, every reading is back to normal: the fix worked.');
   assert.ok(!fixLine(found).includes('by itself')); // the button's own check reads as before
   assert.match(fixLine({ cleared: false, service: 'db', method: 'replay', auto: 'OPS-2' }), /^Checked by itself when OPS-2 was resolved\. Demo store:/);
   const run = { kind: 'monitoring', phase: 'done', verdict: { answer: 'checkout', causes: [] }, fixCheck: { ...found, auto: 'INC-7' } };

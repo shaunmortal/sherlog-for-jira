@@ -132,7 +132,9 @@ holds('every check the panel shows is a short label marked passed, failed or nei
   const [n, k] = [r.verdict?.blast?.abnormal.length ?? 0, r.verdict?.blast?.explained.length ?? 0];
   const explains = checks.filter((c) => c.label.startsWith('Explains'));
   assert.equal(explains.length, n ? 1 : 0);
-  if (n) assert.deepEqual(explains[0], k >= n ? { label: `Explains ${{ 1: 'the only abnormal service', 2: 'both abnormal services' }[n] ?? `all ${n} abnormal services`}`, ok: true } : { label: `Explains ${k} of ${n} abnormal services`, ok: null });
+  const all = { 1: 'the only abnormal service', 2: 'both abnormal services' }[n] ?? `all ${n} abnormal services`;
+  const part = k ? `${k} of the ${n} abnormal services` : 'no abnormal service';
+  if (n) assert.deepEqual(explains[0], k >= n ? { label: `Explains ${all}`, ok: true } : { label: `Explains ${part}`, ok: null });
   const failed = [r.verdict?.causes[0]?.verified === false, r.rollback?.proves === false, r.fixCheck?.cleared === false].filter(Boolean).length;
   assert.equal(checks.filter((c) => c.ok === false).length, failed);
 });
@@ -199,7 +201,7 @@ holds('every service ruled out has one place in the outage: affected by the answ
   const found = blastRadius(o.inc, answer);
   for (const s of o.services) {
     const role = roleOf({ answer, blast: found }, s);
-    const expected = found.unexplained.includes(s) ? ['Abnormal, not explained', 'removed'] : found.abnormal.includes(s) ? [`Affected by ${answer}`, 'moved'] : ['Looked normal', 'default'];
+    const expected = found.unexplained.includes(s) ? [`Abnormal, not explained by ${answer}`, 'removed'] : found.abnormal.includes(s) ? [`Affected by ${answer}`, 'moved'] : ['Looked normal', 'default'];
     assert.deepEqual([role.label, role.appearance], expected);
   }
 });

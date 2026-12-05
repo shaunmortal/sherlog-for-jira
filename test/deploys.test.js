@@ -3,7 +3,7 @@
 // becomes in the comment, Rovo's text, the review and the rollback request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOK_BACK_MINUTES, SLACK_SECONDS, beganAt, deployLine, deployOf, deployQuery, rolloutBefore } from '../src/deploys.js';
+import { LOOK_BACK_MINUTES, SLACK_SECONDS, beganAt, deployLine, deployOf, deployQuery, deployedWhen, rolloutBefore } from '../src/deploys.js';
 import { toAdf, toPirAdf, toRollbackAdf, toText } from '../src/report.js';
 import { runStore } from '../src/run.js';
 import { cleanSettings } from '../src/settings.js';
@@ -85,6 +85,17 @@ test('the line names the deploy, when it was, how long before the outage, and sa
   assert.equal(deployLine(answered({ ...FOUND, at: BEGAN - 61, replicaset: null })), 'email was deployed at 05:42 UTC, 1 minute before the outage began: roll back that deploy.');
   assert.equal(deployLine(answered({ ...FOUND, at: BEGAN - 20, namespace: null })), 'email was deployed at 05:43 UTC, as the outage began (ReplicaSet email-7c9d8f6b5d): roll back that deploy.');
   assert.match(deployLine(answered({ ...FOUND, at: BEGAN + 20 })), /^email was deployed at 05:44 UTC, as the outage began \(/);
+});
+
+test("the verdict's one line says how long before the outage the service it names was deployed, and only when that is sure", () => {
+  assert.equal(deployedWhen(answered(FOUND), 'email'), '4 minutes before the outage began');
+  assert.equal(deployedWhen(answered({ ...FOUND, at: BEGAN - 61 }), 'email'), '1 minute before the outage began');
+  assert.equal(deployedWhen(answered({ ...FOUND, at: BEGAN + 20 }), 'email'), 'as the outage began');
+  assert.equal(deployedWhen(answered(FOUND), 'checkout'), null); // another service's deploy
+  assert.equal(deployedWhen(answered({ service: 'email', began: BEGAN, at: null }), 'email'), null); // none in the look-back
+  assert.equal(deployedWhen(answered({ ...FOUND, namespaces: 2 }), 'email'), null); // which one broke is for a person to check
+  assert.equal(deployedWhen(answered(undefined), 'email'), null);
+  assert.equal(deployedWhen(null, 'email'), null);
 });
 
 test('a name that is in more than one namespace is named with its namespace, and a person is asked to check before rolling back', () => {

@@ -19,7 +19,7 @@ function Glance() {
       <Lozenge appearance={v.answer ? 'success' : 'moved'}>{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Lozenge>
       <Text>{headline(run)}</Text>
       {run.fixCheck && <Text>{fixLine(run.fixCheck)}</Text>}
-      <Text>The evidence, why not each other service, and the drafts are in the Sherlog panel.</Text>
+      <Text>The evidence, what was ruled out and the drafts are in the Sherlog panel.</Text>
     </Stack>
   );
 }

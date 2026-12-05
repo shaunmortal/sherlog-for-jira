@@ -68,6 +68,19 @@ export async function deployOf(url, service, began, end, get, label = null) {
   }
 }
 
+/** How long before the outage began a deploy went out: "6 minutes before the outage began", "as the outage began". */
+function beforeOutage(d) {
+  const minutes = Math.round((d.began - d.at) / 60);
+  return minutes < 1 ? 'as the outage began' : `${minutes} minute${minutes === 1 ? '' : 's'} before the outage began`;
+}
+
+/** For the verdict's one line: when `service` was deployed, "6 minutes before the outage began". Null when Sherlog
+    found no new deploy of it, or its name is in more than one namespace (the deploy line then says which to check). */
+export function deployedWhen(run, service) {
+  const d = run?.deploy;
+  return d && d.at != null && d.service === service && !(d.namespaces > 1) ? beforeOutage(d) : null;
+}
+
 /** For the comment, the panel, Rovo and the rollback request: the deploy to roll back, or that there was none; null
     for a run whose store could not say. "Roll back that deploy" only when the deployed service is the answer and its
     name is in one namespace. */
@@ -78,8 +91,7 @@ export function deployLine(run) {
     return `No new version of ${d.service} was deployed in the ${LOOK_BACK_MINUTES} minutes before the outage began: `
       + 'kube-state-metrics shows no new ReplicaSet for it then (a return to an earlier version makes none, so it would not show).';
   }
-  const minutes = Math.round((d.began - d.at) / 60);
-  const when = minutes < 1 ? 'as the outage began' : `${minutes} minute${minutes === 1 ? '' : 's'} before the outage began`;
+  const when = beforeOutage(d);
   const which = d.replicaset ? ` (ReplicaSet ${d.replicaset}${d.namespace ? `, namespace ${d.namespace}` : ''})` : '';
   const said = `${d.service} was deployed at ${clockTime(d.at)}, ${when}${which}`;
   if (d.namespaces > 1) {

@@ -8,7 +8,8 @@ import { deployLine } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
 import {
-  checksOf, citedBy, duelWords, firstLookVersus, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
+  checksOf, citedBy, decisionOf, duelWords, firstLookVersus, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence,
+  truthWords,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -19,18 +20,32 @@ const tabBody = xcss({ paddingBlockStart: 'space.150' });
 
 /** "Very likely: suspects this sure were right 165 times in 167 on 252 real outages." */
 const howSure = (confidence, kind) => `${sentence(sureWords(confidence))}: ${sureRecord(confidence, kind)}.`;
+const sureLook = (words) => (words === 'very likely' ? 'success' : words === 'likely' ? 'inprogress' : 'moved');
 
-/** The verdict at a glance: the answer or the hand-over, how sure in words, and the checks it passed. */
-export function VerdictHeader({ run, automatic }) {
-  const v = run.verdict || {};
-  const top = v.causes?.[0];
+/** The verdict in one line, above everything else: the cause and when it was deployed, how sure in words, and
+    `children`, the loop's one next step as its primary button (src/frontend/next-step.jsx puts it here). A hand-over
+    says why, and which suspect to look at first. */
+export function DecisionLine({ run, children = null }) {
+  const d = decisionOf(run);
+  return (
+    <Stack space="space.050">
+      <Inline space="space.100" alignBlock="center" shouldWrap>
+        <Heading as="h3">{d.cause}</Heading>
+        {d.sure && <Lozenge appearance={sureLook(d.words)} maxWidth={LOZENGE_MAX}>{d.sure}</Lozenge>}
+        {children}
+      </Inline>
+      {d.why && <Text>{d.why}</Text>}
+    </Stack>
+  );
+}
+
+/** Below the one line: what ran, what "how sure" has meant on real outages, the deploy, and the checks it passed. */
+export function VerdictSummary({ run, automatic }) {
+  const top = run.verdict?.causes?.[0];
   return (
     <Stack space="space.100">
       <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>
-      <Heading as="h3">{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Heading>
-      {v.answer && <Text>{howSure(top?.confidence, run.kind)}</Text>}
-      {!v.answer && <Text>{sentence(`${v.escalation || 'no verified answer'}.`)}</Text>}
-      {!v.answer && top && <Text>{`First suspect: ${top.service}. ${howSure(top.confidence, run.kind)}`}</Text>}
+      {top && <Text>{howSure(top.confidence, run.kind)}</Text>}
       {deployLine(run) && <Text>{deployLine(run)}</Text>}
       <Inline space="space.075" shouldWrap>
         {checksOf(run).map((c) => (

@@ -14,7 +14,7 @@ Sherlog reads the monitoring again by itself and says whether the outage stopped
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog issue panel on an incident: root cause recommend, 85% sure, citations checked by code, explains 1 of the 1 abnormal services; why, what was really broken, a draft ticket note and a draft customer update"></p>
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog issue panel on an incident: root cause recommend, very likely, evidence checked by code, explains the only abnormal service; why, what was really broken, a draft ticket note and a draft customer update"></p>
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
 [The incident loop](#the-incident-loop) · [How accurate is it](#how-accurate-is-it) ·
@@ -27,7 +27,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as
    you (labelled `sherlog-demo`) and investigates it by itself from its demo shop's monitoring: no admin setup, and
    nothing of yours is touched. Open it: the verdict arrives in its **Sherlog** panel in about a minute. Then click
-   **Request a rollback of …**, **Verify the fix**, and **Write it in Confluence** for a post-incident review, linked
+   **Request a rollback**, **Verify the fix**, and **Write the review**: a post-incident review in Confluence, linked
    from the incident.
 3. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean), and
    find the **Sherlog** panel. Click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a
@@ -44,7 +44,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 7. The same loop on any new incident (needs a Jira admin):
    1. Open **Apps → Sherlog settings** and click **Use the demo store**, then **Save**.
    2. Create a work item of type Incident, or label one `incident`. Sherlog investigates it by itself.
-   3. Click **Request a rollback of …** to file a linked Change, then **Verify the fix** (or move the Change to Done:
+   3. Click **Request a rollback** to file a linked Change, then **Verify the fix** (or move the Change to Done:
       Sherlog checks by itself within a few minutes).
 
 <table>
@@ -292,7 +292,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,974 tests with no login, in about 10 seconds: 3,972 pass, and 2 are marked todo because they record
+`npm test` runs 3,983 tests with no login, in about 10 seconds: 3,981 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -300,8 +300,8 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 714 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 42 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
+| Unit and integration | 719 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -341,7 +341,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,974 tests, no login
+npm test                                            # 3,983 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

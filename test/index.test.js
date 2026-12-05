@@ -239,7 +239,7 @@ test('verifying the fix replays the demo outage in the app, keeps the answer, an
   assert.deepEqual([fixCheck.cleared, fixCheck.method, fixCheck.stillAbnormal], [true, 'replay', []]);
   assert.equal(store.get('run:INC-4').fixCheck.cleared, true);
   assert.deepEqual(commented.map(([key]) => key), ['INC-4', 'INC-5']);
-  assert.ok(commented.every(([, body]) => body.includes('replayed with email rolled back, stopped. The fix is proven.')));
+  assert.ok(commented.every(([, body]) => body.includes('Sherlog replayed the outage with email rolled back, and it stopped. The fix is proven.')));
   store.set('run:INC-6', { phase: 'done', kind: 'sample', verdict: { answer: 'cache', causes: [] }, rollbackKey: 'INC-7' });
   assert.match((await call('verifyFix', {}, 'INC-6')).error, /monitoring/);
   store.set('run:INC-8', { phase: 'done', kind: 'monitoring', verdict: { answer: 'db', causes: [] }, rollbackKey: 'INC-9' });
@@ -735,7 +735,7 @@ test('when the rollback request is moved to a done status the fix is checked by 
   assert.equal(fixCheck.auto, 'INC-5');
   assert.deepEqual(seen.comments.map((c) => [c.on, c.as, c.internal]), [['INC-4', 'app', true], ['INC-5', 'app', true]]);
   assert.equal(seen.comments[0].text, 'Checked by itself when INC-5 was resolved. After the team rolled back checkout, '
-    + 'every reading is back to its healthy baseline: the fix worked.');
+    + 'every reading is back to normal: the fix worked.');
   assert.equal(seen.properties.at(-1).proof, 'fix_verified');
   assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
   assert.deepEqual(await index.fixGate(transition('INC-4')), { result: true }); // the incident can now be resolved

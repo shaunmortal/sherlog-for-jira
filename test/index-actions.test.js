@@ -90,9 +90,9 @@ test('asked what Sherlog found, or why not a service, Rovo answers from the stor
   assert.match(await index.getVerdict({ issueKey: 'INC-1' }), /^Sherlog has not investigated this issue yet/);
   store.set('run:INC-1', DONE);
   const found = await index.getVerdict({ context: { jira: { issueKey: 'INC-1' } } }); // the issue open in Rovo's chat
-  assert.match(found, /Root cause: cache · very likely · citations checked by code/);
+  assert.match(found, /Root cause: cache, very likely\. Plain code checked its evidence/);
   assert.match(found, /Why not checkout: it calls cache/);
-  assert.equal(await index.whyNotService({ issueKey: 'INC-1', service: 'Checkout' }), 'Why not checkout: it calls cache, so its latency_ms can come from cache');
+  assert.equal(await index.whyNotService({ issueKey: 'INC-1', service: 'Checkout' }), 'Why not checkout: it calls cache, so its latency can come from cache');
   assert.match(await index.whyNotService({ issueKey: 'INC-1', service: 'cache' }), /^cache is Sherlog's answer, not a ruled-out suspect/);
   assert.equal(await index.whyNotService({ issueKey: 'INC-1', service: 'billing' }), "billing was not among Sherlog's suspects (cache), so nothing pointed at it.");
   store.set('run:INC-1', { phase: 'investigating', kind: 'monitoring', updatedAt: Date.now() });

@@ -13,22 +13,22 @@ test('the glance shows the root cause as a lozenge, the one-line verdict, and wh
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Root cause: cache']);
   assert.equal(glance.text(), ['Root cause: cache',
-    'Root cause: cache · very likely · citations checked by code · explains all 4 abnormal services',
-    'The evidence, why not each other service, and the drafts are in the Sherlog panel.'].join('\n'));
+    'Root cause: cache, very likely. Plain code checked its evidence, and it explains all 4 abnormal services.',
+    'The evidence, what was ruled out and the drafts are in the Sherlog panel.'].join('\n'));
 });
 
 test("the glance of a hand-over says so, with the reason and the first suspect", async () => {
   answer({ get: HANDED });
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Handed to a person']);
-  assert.match(glance.text(), /^Handed to a person: confidence 70% is below 80%\. First suspect: cache \(unsure: /m);
+  assert.match(glance.text(), /^Handed to a person: the model was under 80% sure, so Sherlog names no cause\. Look at cache first: unsure \(the model said 70%\)\. /m);
 });
 
 test("the glance says what checking the fix found", async () => {
   answer({ get: { ...FROM_MONITORING, rollbackKey: 'OPS-42',
     fixCheck: { at: Date.now(), cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [], auto: 'OPS-42' } } });
   const glance = await openPage('glance');
-  assert.match(glance.text(), /^Checked by itself when OPS-42 was resolved\. After the team rolled back payment, every reading is back to its healthy baseline: the fix worked\.$/m);
+  assert.match(glance.text(), /^Checked by itself when OPS-42 was resolved\. After the team rolled back payment, every reading is back to normal: the fix worked\.$/m);
 });
 
 test('the glance before any run, during one, after a failed one, and while it reads', async () => {
