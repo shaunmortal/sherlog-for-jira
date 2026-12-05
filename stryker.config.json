@@ -17,7 +17,8 @@
     "eval/fixtures",
     "docs",
     "skills",
-    ".github"
+    ".github",
+    "tsconfig.json"
   ],
   "reporters": [
     "clear-text",

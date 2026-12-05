@@ -305,7 +305,7 @@ reaches. Here is what they are, so the number means something:
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 560 of 565 changes caught (99.1%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 569 of 574 changes caught (99.1%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
 - **Coverage** of `src/` but the pages' `.jsx`: 99.7% of lines, 96.6% of branches, 99.5% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
