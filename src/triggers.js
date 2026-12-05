@@ -11,8 +11,8 @@ import { start } from './start.js';
 import { verifyAttachedFix, verifyFix } from './fix-check.js';
 import { SOURCE_KEY, json, oneLine, postInternal, readAttachment, readRun, typeAndLabels } from './shared.js';
 
-/** Whether a work item is in a done status now, asked as the app. */
-async function inDoneStatus(issueKey) {
+/** Whether a work item is in a done status now, asked as the app (src/rollback.js isDoneStatus). */
+export async function inDoneStatus(issueKey) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}?fields=status`, { headers: json });
   if (!res.ok) throw new Error(`Jira answered ${res.status} for ${issueKey}.`);
   return isDoneStatus((await res.json()).fields?.status);

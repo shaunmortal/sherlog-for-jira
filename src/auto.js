@@ -13,7 +13,7 @@ export function maybeTelemetry(attachment) {
 // pushed by scripts/push-incident.mjs): a sherlog-incident/1 document with two more fields, "window": "after" and
 // "incident", the key of the incident it belongs to. The rest is read by the engine as any document is.
 const AFTER = 'after';
-const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[1-9]\d*$/;
+export const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[1-9]\d*$/;
 
 /** The after-window document of `incident`, from a document of 10 minutes. */
 export const afterWindow = (doc, incident) => ({ ...doc, window: AFTER, incident });

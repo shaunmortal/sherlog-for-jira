@@ -331,7 +331,7 @@ test('a Loki URL or LogQL that cannot work is shown beside its field, and nothin
   await page.type(LOGQL, '{app="cart"} |= "error"');
   await page.click('Test connection');
   assert.deepEqual(page.texts('ErrorMessage'), ['Give the LogQL with $service where each service\'s name goes, such as {service_name="$service"}.']);
-  assert.deepEqual([calls.map((c) => c.key), egressSet], [['settings:get', 'gate:projects'], []]);
+  assert.deepEqual([calls.map((c) => c.key), egressSet], [['settings:get', 'gate:projects', 'intake:get'], []]);
 });
 
 test("Test connection says what Loki gave, or that it could not be read; a refused approval for Loki's address stops it", async () => {
@@ -358,5 +358,5 @@ test("Test connection says what Loki gave, or that it could not be read; a refus
   await page.click('Test connection');
   assert.deepEqual(page.messages().at(-1), { title: 'Sherlog may not reach Loki', appearance: 'error',
     text: 'Atlassian did not allow the connection (The admin cancelled the dialog). Only a Jira admin can approve it.' });
-  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'gate:projects']);
+  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'gate:projects', 'intake:get']);
 });

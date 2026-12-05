@@ -89,6 +89,51 @@ modules:
     - key: sherlog-sweep
       function: sweep
       interval: hour
+  webtrigger:
+    # The alert intake (src/intake.js): Alertmanager, Grafana alerting or scripts/push-incident.mjs POST a firing or
+    # resolved alert group, or a sherlog-incident/1 document, straight into Forge with the secret a Jira admin makes in
+    # Sherlog settings, and no Jira API token. Inbound only: nothing is fetched. Static, as Forge's reference puts it:
+    # "When set to `static`, the web trigger will only be able to egress data as configured in Outputs", and "only
+    # `static` web triggers are eligible for the Runs on Atlassian program" (`forge eligibility` reports a dynamic one
+    # as HAS_EGRESS_WEBTRIGGER_MODULE). The function names one output below by its key; each says fixed words only.
+    - key: sherlog-intake
+      function: intake
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: accepted
+            statusCode: 202
+            contentType: text/plain
+            body: "Accepted. Sherlog files or investigates it inside Atlassian."
+          - key: not-post
+            statusCode: 405
+            contentType: text/plain
+            body: "Sherlog takes a POST here: an Alertmanager webhook or a sherlog-incident/1 document."
+          - key: unauthorized
+            statusCode: 401
+            contentType: text/plain
+            body: "Refused. Send the secret made in Sherlog settings as Authorization: Bearer and the secret."
+          - key: bad-request
+            statusCode: 400
+            contentType: text/plain
+            body: "Refused. Expected an Alertmanager or Grafana alerting webhook, or a sherlog-incident/1 document Sherlog can read, for a work item of the project picked in Sherlog settings."
+          - key: too-large
+            statusCode: 413
+            contentType: text/plain
+            body: "Refused. The body is over 2,000,000 bytes, the most Sherlog reads."
+          - key: rate-limited
+            statusCode: 429
+            contentType: text/plain
+            body: "Refused for now. This site's alert intake has taken its 240 requests for this hour."
+          - key: not-set-up
+            statusCode: 409
+            contentType: text/plain
+            body: "Refused. A Jira admin picks the project for new incidents in Sherlog settings first."
+          - key: failed
+            statusCode: 500
+            contentType: text/plain
+            body: "Sherlog could not take it just now. Send it again."
   consumer:
     - key: sherlog-runs-consumer
       queue: sherlog-runs
@@ -268,6 +313,8 @@ modules:
       handler: forge-only.fixGate
     - key: sweep
       handler: forge-only.sweep
+    - key: intake
+      handler: forge-only.intake
 resources:
   - key: icons
     path: static/icons

@@ -13,5 +13,5 @@ export function turnOffEgress() {
   forgeOnly = true;
 }
 
-export const NO_STORE = 'This edition reads no store over the internet: push incidents with scripts/push-incident.mjs.';
+export const NO_STORE = 'This edition reads no store over the internet: send incidents to its alert intake (Sherlog settings) from Alertmanager or scripts/push-incident.mjs.';
 export const NO_LAB = "This edition has no lab: drills and Moriarty need Sherlog's full edition. The sample outage still works.";

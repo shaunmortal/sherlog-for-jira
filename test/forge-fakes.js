@@ -22,8 +22,10 @@ export function mypermissions(path, lacking) {
   return { ok: true, status: 200, json: async () => ({ permissions }) };
 }
 
-/** Forge storage's `set` over a Map, with its option to hand back the value it replaced (in one step, as Forge does). */
+/** Forge storage's `set` over a Map, with its option to hand back the value it replaced (in one step, as Forge does),
+    which Forge's types allow only with keyPolicy OVERRIDE. */
 export const setIn = (store) => async (key, value, options) => {
+  if (options?.returnValue && options.keyPolicy !== 'OVERRIDE') throw new Error('Forge returns a value only with keyPolicy OVERRIDE');
   const before = store.get(key);
   store.set(key, structuredClone(value));
   return options?.returnValue === 'PREVIOUS' && before !== undefined ? { key, value: before } : undefined;

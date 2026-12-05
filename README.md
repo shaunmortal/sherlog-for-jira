@@ -356,6 +356,7 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 | Run | Where it runs | What leaves Atlassian |
 |---|---|---|
 | Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store, and Loki if you add it, are read from Atlassian's servers after your Jira admin approves each address in Atlassian's own dialog. Their tokens are Forge secrets and are never sent back to a page |
+| Alerts and incidents sent to the alert intake (its web trigger) | Inside Atlassian, as an attached file is | Nothing: the data comes in. The web trigger answers only with fixed words from the manifest (a static response), never with anything of the site's |
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
@@ -399,11 +400,14 @@ flowchart LR
         T[Triggers<br/>new incident, attached file,<br/>rollback request done]
         W[Workflow validator<br/>optional resolve gate]
     end
+    A[Your Alertmanager, Grafana alerting<br/>or push-incident.mjs]
     subgraph Forge["Forge, inside Atlassian"]
         Q[Queue + consumer<br/>up to 15 min, retried]
         E[Engine<br/>read-only tools,<br/>plain-code checks]
         L[Forge LLMs<br/>Claude Haiku, then Opus]
         S[(App storage<br/>run summaries)]
+        I[Alert intake<br/>web trigger, static answers]
+        H[Hourly sweep<br/>stopped runs marked failed]
     end
     M[(Your Prometheus-compatible store<br/>an address your admin approved)]
     K[(Your Grafana Loki, optional<br/>an address your admin approved)]
@@ -412,6 +416,9 @@ flowchart LR
     P --> Q
     R --> Q
     T --> Q
+    A -- alerts, 10 minutes, secret --> I
+    I --> Q
+    H --> S
     Q --> E
     E <--> L
     E -- reads 10 minutes --> M
@@ -442,8 +449,9 @@ by itself when the request is marked done.
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
+| `webtrigger` | The alert intake ([below](#store-not-reachable-from-the-internet)): Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST straight into Forge with a secret a Jira admin makes in settings, and no Jira API token. A firing alert group files one incident, investigated as any new one is; a `sherlog-incident/1` document is attached and investigated as an attached file is; a resolved group, or the 10 minutes after the rollback, checks the fix. Its response is static: it answers only with one of eight fixed outputs in the manifest |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `scheduledTrigger` | Every hour, a sweep: a run that made no progress for 8 minutes (the limit after which the panel calls it stopped and a new run may start) is marked failed, with "This run stopped without finishing: it made no progress for 8 minutes. Start it again in the Sherlog panel.", so the dashboard, the glance and Rovo say so too. It reads the run-times index over the day and an hour before that limit, at most 300 runs in batches of 25, writes only the runs that stopped (each read again first, so one that moved on is left alone), and logs anything storage refuses |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
@@ -457,7 +465,9 @@ for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `r
 endpoints ask for it to read a workflow, see which projects use it and which validators it offers, and update it. It
 is used only there, as the app, after Sherlog checks that the person clicking is a Jira admin, and only on the
 workflows of the incident project they pick.
-Egress: Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's.
+Egress: Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's. The alert
+intake adds no scope and no egress: a web trigger is inbound, and its static response sends back only the manifest's
+fixed words. The hourly sweep reads and writes the app's own storage only.
 
 **A major version.** Adding the Teamwork Graph scopes and `manage:jira-configuration` is a scope change, so this is a
 new major version of the app ([Forge versions](https://developer.atlassian.com/platform/forge/versions/)). A site that
@@ -566,13 +576,78 @@ Limits today:
 
 ### Store not reachable from the internet?
 
-Sherlog reads a connected store from Atlassian's servers, so a store in a private network cannot be connected. Push
-the incident's 10 minutes to Jira from inside your network instead, with
-[`scripts/push-incident.mjs`](scripts/push-incident.mjs). Run it on any machine that reaches the store, with Node.js 24
-and a copy of this repository (no `npm install`). It takes the settings page's JSON (`queries`, `service_label`, and
-optionally `calls` and `rename`) or a preset, and builds the `sherlog-incident/1` file with the app's own code: the
-file the app would build from the store itself. It checks the file with the app's own reader and 2 MB limit before
-sending anything. Four modes:
+Sherlog reads a connected store from Atlassian's servers, so a store in a private network cannot be connected. Send
+the incident's 10 minutes from inside your network instead. There are two ways in, and the first needs no Jira API
+token.
+
+**The alert intake: straight into Forge, with no Jira API token.** Sherlog has a web trigger of its own
+([`src/intake.js`](src/intake.js)). Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST to it with a
+secret a Jira admin makes in Sherlog settings:
+- a **firing alert group** (Alertmanager's webhook, version 4, or Grafana alerting's webhook contact point, version 1)
+  files one incident in the project picked in settings, titled and described from its earliest alert, as `--serve`
+  below does. With a store Sherlog can read (or the demo store) and automatic runs on, it is investigated from it at
+  once, as any new incident is; otherwise its description says to send its 10 minutes. A repeat notification of a
+  group already filed adds nothing; its **resolved** notification lets the group go (so its next outage is a new
+  incident) and, for an incident investigated from monitoring whose rollback request is done and whose fix is not yet
+  verified, checks the fix again from the store, as moving the request to done does. That record is kept in the
+  app's storage, so a restart forgets nothing;
+- a **`sherlog-incident/1` document** is checked as an attached file is (the engine's own reader, the 2 MB limit, an
+  after-window's two fields) before anything is written, then attached as the app to the work item `?issue=KEY`
+  names, or to the incident an after-window names, or to a new incident (`?summary=` its title), and investigated,
+  or its fix checked, exactly as an attached file is. Only work items of the intake's project are written to.
+
+Set it up in **Apps → Sherlog settings**, as a Jira admin:
+1. Under **Project for new incidents**, type the project's key and click **Save the project**. Sherlog asks Jira
+   whether it knows it.
+2. Click **Make the secret**. Sherlog shows it once, in a warning: copy it then. **Rotate the secret** makes a new
+   one, and the old one stops working at once. It is kept as a Forge secret and never sent back to a page.
+3. Copy the **Address, to POST to** (the URL Forge gives this installation's web trigger) and the receiver the page
+   shows for Alertmanager, which reads the secret from a file rather than holding it:
+
+```yaml
+receivers:
+  - name: sherlog
+    webhook_configs:
+      - url: https://…/x1/…   # the address in Sherlog settings
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/sherlog-intake-secret
+```
+
+For Grafana alerting, add a webhook contact point with the address, and the secret as the Authorization header's
+credentials (scheme Bearer). Then `push-incident.mjs` sends the 10 minutes with `--to-webtrigger`:
+
+```bash
+export SHERLOG_INTAKE_SECRET=...   # the secret from Sherlog settings
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --to-webtrigger https://…/x1/…              # a new incident
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --to-webtrigger https://…/x1/… --issue OPS-123
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --to-webtrigger https://…/x1/… --after --issue OPS-123
+```
+
+How it is kept safe. Forge's own documentation says "Web trigger URLs are publicly available and are not
+authenticated by the Forge platform", so the intake refuses everything until a secret is made, and then anything
+without it. Each check comes before the next, and the body is read only after the secret: a POST; one
+`Authorization: Bearer` header holding the secret, compared in constant time (their SHA-256 digests, so its length
+does not show); a body of at most 2,000,000 bytes; 240 requests an hour for the site (an alert group is sent again
+every few minutes while it fires, and the investigations it starts still count toward the site's 20 an hour); JSON
+that is one of the two shapes above; a project picked.
+Its response is static (`response: type: static` in the manifest): the function names one of eight outputs, each with
+fixed words, so nothing of the site's goes back to whoever calls it, and the Forge-only edition stays eligible for
+Runs on Atlassian ("only `static` web triggers are eligible", Forge's manifest reference). The caller learns 202
+(taken), 400 (not something Sherlog reads, or a work item outside the intake's project), 401 (no secret), 405 (not a
+POST), 409 (no project picked yet), 413, 429, or 500 (Sherlog or Jira failed: Alertmanager sends it again).
+Atlassian attaches no user to a web trigger's call, so every write is the app's, and Jira tells Sherlog's own
+triggers nothing of the app's own work items and attachments: the intake hands each to them itself. A web trigger
+runs for at most 55 seconds, so the investigation is queued as every other is.
+
+**Jira's REST API, with an API token.** [`scripts/push-incident.mjs`](scripts/push-incident.mjs) also attaches the
+file to Jira itself. Run it on any machine that reaches the store, with Node.js 24 and a copy of this repository (no
+`npm install`). It takes the settings page's JSON (`queries`, `service_label`, and optionally `calls` and `rename`) or
+a preset, and builds the `sherlog-incident/1` file with the app's own code: the file the app would build from the
+store itself. It checks the file with the app's own reader and 2 MB limit before sending anything, to the intake as
+above or to Jira. Four modes with Jira:
 
 ```bash
 export STORE_TOKEN=...   # only if the store needs one, as settings take it
@@ -597,8 +672,8 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   notification for a group already filed adds nothing; its resolved notification (keep `send_resolved` on) lets the
   next one file anew. This is kept in memory. When the store or Jira fails, the script answers 500 and Alertmanager
   sends the notification again.
-- **Tokens** come from the environment and are never printed. The Jira account needs Create attachments (and Create
-  work items for a new incident).
+- **Tokens** come from the environment and are never printed, the intake's secret too. The Jira account needs Create
+  attachments (and Create work items for a new incident).
 - **What the app does.** The attachment starts an investigation by itself, as any attached `sherlog-incident/1` file
   does: the app reads the file inside Atlassian and fetches nothing for that incident. The verdict, comment, rollback
   request and review work as usual. The deploy check reads the store, so these incidents don't get it. If the site
@@ -619,9 +694,9 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   KEY (Sherlog)") reaches a done status, it attaches the after-window once. A declined or cancelled request does not
   count, as in the app. A failed read or attach is tried again at the next poll. It stops asking after a week, and
   like the alert groups this is kept in memory: after a restart, push with `--after`.
-- **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
-  lab and the store address an admin approves), so it is still not eligible. The
-  [Forge-only edition](#forge-only-edition-runs-on-atlassian) is this path alone, with no egress declared.
+- **Not Runs on Atlassian.** Neither way in changes the egress the app declares. As published it still declares
+  egress (Sherlog's lab and the store address an admin approves), so it is still not eligible. The
+  [Forge-only edition](#forge-only-edition-runs-on-atlassian) is these paths alone, with no egress declared.
 
 ## Optional: keep incidents open until the fix is verified
 
@@ -734,14 +809,19 @@ Jira calls anything.
 - **What it drops.** The whole `permissions.external` block: no store address an admin approves, and no lab. The
   panel's demos are the sample outage alone (no drills, no Moriarty), and the Rovo agent and MCP have 5 tools, without
   the drill. Settings keep no store but Sherlog's demo store: any other URL is refused, on the server too, with "This
-  edition reads no store over the internet: push incidents with scripts/push-incident.mjs." A Loki URL is refused the
-  same way. With no store of your own there is no deploy check.
-- **How incidents get in.** As attached `sherlog-incident/1` files, which
-  [`scripts/push-incident.mjs`](scripts/push-incident.mjs) builds from inside your network and attaches
-  ([above](#store-not-reachable-from-the-internet)): by hand, from Alertmanager with `--serve`, and the after-window
-  with `--after` for the fix check. The demo store, built into the app, still works. Everything else is the same:
-  Atlassian-hosted Claude, the verdict and its checks, the Rovo agent and MCP, the glance, the dashboard, the rollback
-  request, the review and the resolve gate.
+  edition reads no store over the internet: send incidents to its alert intake (Sherlog settings) from Alertmanager
+  or scripts/push-incident.mjs." A Loki URL is refused the same way. With no store of your own there is no deploy
+  check.
+- **How incidents get in: the alert intake.** This edition's settings page opens with it, as its way in
+  ([above](#store-not-reachable-from-the-internet)): Alertmanager or Grafana alerting POST their alert groups to its
+  web trigger, which files one incident per firing group, and
+  [`scripts/push-incident.mjs`](scripts/push-incident.mjs) `--to-webtrigger`, run inside your network, sends each
+  incident's 10 minutes (`--issue KEY`), and the 10 minutes after the rollback (`--after --issue KEY`) for the fix
+  check. No Jira API token anywhere, and nothing fetched: the data comes in, and the web trigger's response is static.
+  Attaching the file through Jira's REST API (`--issue`, `--project`, `--serve` with an API token) still works too.
+  The demo store, built into the app, still works. Everything else is the same: Atlassian-hosted Claude, the verdict
+  and its checks, the Rovo agent and MCP, the glance, the dashboard, the rollback request, the review, the resolve
+  gate and the hourly sweep.
 - **Register and deploy it.** With the Forge CLI, after `npm install` at the repository's root:
 
   ```bash
@@ -759,13 +839,16 @@ Jira calls anything.
   (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
   answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
   program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
-  production check follows its production deploy.
+  production check follows its production deploy. That version had no web trigger or scheduled trigger: the version
+  with the alert intake and the sweep is checked the same way once deployed.
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
-  address of any host, no remotes, Connect modules or providers, no web trigger and no SQL. It also checks that the
-  manifest has every module of the full edition's but the drill, the same scopes, and that only `src/shared.js`
-  imports Forge's fetch, where both guards stand. The platform decides the rules, so only `forge eligibility` after a
+  address of any host, no remotes, Connect modules or providers, no SQL, and one web trigger whose response is
+  `static`, each of its outputs a key, a status code and fixed words, and exactly the outputs the code answers with
+  (Forge's reference: "only `static` web triggers are eligible for the Runs on Atlassian program"). It also checks
+  that the manifest has every module of the full edition's but the drill, the same scopes, and that only
+  `src/shared.js` imports Forge's fetch, where both guards stand. The platform decides the rules, so only `forge eligibility` after a
   deploy proves the badge, and the program's data residency requirement rests on Forge's own storage.
 - **The full edition stays not eligible.** It reads a team's store, which is configurable egress, and Forge does not
   let an app that turned that on in production turn it off again; its lab's host is declared too.
@@ -785,16 +868,18 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 957 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
-| Rendered UI | 87 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, and the Forge-only edition's panel and settings page |
+| Unit and integration | 957 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
+| Rendered UI | 87 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 622 of 627 changes caught (99.2%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 634 of 639 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
   Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
   410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
-  reads the same.
+  reads the same. Run on its own against their tests, the alert intake (`src/intake.js`), the webhook reader it shares
+  with the push script (`src/alerts.js`), the hourly sweep (`src/sweep.js`), the intake's limit and the gate's rule
+  for transitions it leaves alone: 597 of 597 caught (100%), one of them by a timeout (a loop made endless).
 - **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.1% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and

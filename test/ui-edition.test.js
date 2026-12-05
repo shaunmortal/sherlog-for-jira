@@ -31,14 +31,14 @@ test("the edition's demos are the sample alone: no lab, no drill, no Moriarty, a
 test('with no store, the panel says incidents arrive as files, and where the demo store is turned on', async () => {
   answer({ ...PANEL_OPENS, 'source:status': SOURCE });
   const panel = await openPage('panel');
-  assert.match(panel.text(), new RegExp(`^${NO_STORE.replace(/[.]/g, '\\.')} A Jira admin can turn on Sherlog's demo store in Jira settings, Apps, Sherlog settings\\.$`, 'm'));
+  assert.match(panel.text(), new RegExp(`^${NO_STORE.replace(/[.()]/g, '\\$&')} A Jira admin can turn on Sherlog's demo store in Jira settings, Apps, Sherlog settings\\.$`, 'm'));
   assert.doesNotMatch(panel.text(), /adds your Prometheus/);
 });
 
 test("the edition's settings page says how incidents get in, and has no store's fields, token or approval to give", async () => {
   answer({ 'settings:get': SETTINGS });
   const page = await openPage('settings');
-  assert.match(page.text(), /^This edition reads no store over the internet: push incidents with scripts\/push-incident\.mjs\. Each attached sherlog-incident\/1 file is investigated by itself, inside Atlassian, on Atlassian-hosted Claude, and its fix is checked from the file attached after the rollback\.$/m);
+  assert.match(page.text(), /^This edition reads no store over the internet: send incidents to its alert intake \(Sherlog settings\) from Alertmanager or scripts\/push-incident\.mjs\. Each sherlog-incident\/1 file it is sent, or that is attached, is investigated by itself, inside Atlassian, on Atlassian-hosted Claude, and its fix is checked from the file of the 10 minutes after the rollback\.$/m);
   for (const gone of ['Token (optional)', 'What sends metrics to your store', 'Service label', 'Queries', 'Loki URL (optional)']) {
     assert.ok(!page.texts('Label').includes(gone), gone);
   }
@@ -57,7 +57,7 @@ test("a store's URL is refused beside the field, with what to do instead, and no
     await page.click(button);
     assert.deepEqual(page.texts('ErrorMessage'), [NO_STORE]);
   }
-  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'gate:projects']);
+  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'intake:get', 'gate:projects']);
   assert.deepEqual(bridged.filter((cmd) => cmd.startsWith('__permission__')), []);
   // the full edition, for contrast: the same URL asks Atlassian's dialog, then tests the store
   answer({ 'settings:get': { ...SETTINGS, noEgress: undefined }, 'settings:test': { services: ['cart'], alarm: false } });

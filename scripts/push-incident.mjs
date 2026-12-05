@@ -2,10 +2,11 @@
 // Atlassian's servers cannot reach. It reads the store from where it runs, builds the sherlog-incident/1 document with
 // the app's own code (src/run.js readStore over src/engine/prometheus.js fetchDocument, and with no `calls` given the
 // call graph from the store's service-graph metrics, as a run does), checks it with the app's own readDoc, and then
-// writes it to a file or attaches it to a work item. The app investigates an attached sherlog-incident/1 file by
-// itself, inside Atlassian, and fetches nothing for it. After the team's rollback, the 10 minutes to now are attached
-// the same way as an after-window (src/auto.js), and the app checks the fix from them. Node 24, no dependencies, no
-// npm install:
+// writes it to a file, attaches it to a work item, or sends it to the app's alert intake (its web trigger, with the
+// secret made in Sherlog settings and no Jira API token: src/intake.js attaches it as the app). The app investigates
+// an attached sherlog-incident/1 file by itself, inside Atlassian, and fetches nothing for it. After the team's
+// rollback, the 10 minutes to now are sent the same way as an after-window (src/auto.js), and the app checks the fix
+// from them. Node 24, no dependencies, no npm install:
 //
 //   npm run push-incident -- --store URL (--config FILE | --preset ID [--label L]) [--at TIME] --out FILE
 //   npm run push-incident -- --store URL … --issue KEY                  attach to a work item
@@ -13,17 +14,21 @@
 //   npm run push-incident -- --store URL … --after --issue KEY          after the rollback: the 10 minutes to now
 //   npm run push-incident -- --store URL … --project KEY --serve PORT   an Alertmanager webhook receiver, which also
 //                                                                       pushes the after-window when the rollback is done
+//   npm run push-incident -- --store URL … --to-webtrigger URL [--issue KEY | --after --issue KEY | --summary S]
+//                                                                       the same, through the app's alert intake
 //
 // Environment: STORE_TOKEN (the store's token as the app's settings take it: user:password for Basic auth, else a
-// bearer token); JIRA_SITE, JIRA_EMAIL and JIRA_API_TOKEN for Jira; WEBHOOK_TOKEN, with --serve, the bearer token
-// Alertmanager must send. No secret is ever printed, and none is taken as an argument (arguments show in `ps`).
+// bearer token); JIRA_SITE, JIRA_EMAIL and JIRA_API_TOKEN for Jira; SHERLOG_INTAKE_SECRET with --to-webtrigger;
+// WEBHOOK_TOKEN, with --serve, the bearer token Alertmanager must send. No secret is ever printed, and none is taken as
+// an argument (arguments show in `ps`).
 import { timingSafeEqual } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
+import { MAX_NOTE_CHARS, MAX_SUMMARY_CHARS, adf, alertText, clipped as oneLine, firingOf, incidentType, utc } from '../src/alerts.js';
 import { MAX_ATTACHMENT_BYTES, afterWindow, readAfterWindow } from '../src/auto.js';
 import { findGraph, withGraph } from '../src/callgraph.js';
-import { DEMO_LABEL, demoWorkType, isProjectKey } from '../src/demo.js';
+import { isProjectKey } from '../src/demo.js';
 import { TICK_SECONDS, WINDOW_TICKS, checkCalls, readDoc } from '../src/engine/incident.js';
 import { PRESETS, withPreset } from '../src/presets.js';
 import { incidentInSummary, isDoneStatus } from '../src/rollback.js';
@@ -37,8 +42,6 @@ import { authHeader, cleanConfig } from '../src/settings.js';
 const HALF_WINDOW_SECONDS = 5 * 60;
 const MAX_ANSWER_CHARS = 5_000_000; // one store answer, as the app allows one (src/index.js)
 const MAX_WEBHOOK_BYTES = 1_000_000;
-const MAX_SUMMARY_CHARS = 255; // Jira's limit
-const MAX_NOTE_CHARS = 1000;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[1-9]\d*$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']); // the only hosts Jira may be reached over plain http
 const TOKEN_PAGE = 'https://id.atlassian.com/manage-profile/security/api-tokens';
@@ -62,22 +65,22 @@ then one of:
   --project KEY --serve PORT   receive Alertmanager webhooks: one incident per firing alert group; when the rollback
                                request Sherlog filed for one is done, attach the 10 minutes after it
   --poll SECONDS     with --serve: how often Jira is asked whether a rollback request is done (default ${POLL_SECONDS})
+or, with no Jira API token, through the app's alert intake (its address in Sherlog settings):
+  --to-webtrigger URL          with --issue KEY, for that work item; with --after --issue KEY, the 10 minutes after the
+                               rollback; with neither, a new incident in the project picked there (--summary sets its title)
 
-Environment: STORE_TOKEN; JIRA_SITE, JIRA_EMAIL, JIRA_API_TOKEN (${TOKEN_PAGE}); WEBHOOK_TOKEN with --serve.`;
+Environment: STORE_TOKEN; JIRA_SITE, JIRA_EMAIL, JIRA_API_TOKEN (${TOKEN_PAGE}); WEBHOOK_TOKEN with --serve;
+SHERLOG_INTAKE_SECRET with --to-webtrigger.`;
 
 const OPTIONS = {
   store: { type: 'string' }, config: { type: 'string' }, preset: { type: 'string' }, label: { type: 'string' },
   at: { type: 'string' }, out: { type: 'string' }, issue: { type: 'string' }, project: { type: 'string' },
   summary: { type: 'string' }, serve: { type: 'string' }, after: { type: 'boolean' }, poll: { type: 'string' },
+  'to-webtrigger': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 };
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const utc = (t) => `${new Date(t * 1000).toISOString().slice(0, 19).replace('T', ' ')} UTC`;
-const oneLine = (text, max) => {
-  const line = String(text).replace(/\s+/g, ' ').trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-};
 const failed = (status, message) => Object.assign(new Error(message), { status });
 
 // --- what to read, and where from -----------------------------------------------------------------------------
@@ -194,18 +197,22 @@ function fileOf(doc, end, incident = null) {
 
 // --- Jira, as the account in JIRA_EMAIL -----------------------------------------------------------------------
 
+/** An https:// address, or http:// on this machine, with no user name or password in it; null for anything else. */
+function siteOf(raw) {
+  let site = null;
+  try {
+    site = new URL(String(raw).trim());
+  } catch { /* refused below */ }
+  return site && !site.username && !site.password && (site.protocol === 'https:' || (site.protocol === 'http:' && LOOPBACK.has(site.hostname))) ? site : null;
+}
+
 function jiraOf(env) {
   const missing = ['JIRA_SITE', 'JIRA_EMAIL', 'JIRA_API_TOKEN'].filter((k) => !env[k]?.trim());
   if (missing.length) {
     throw new Error(`set ${missing.join(', ')} in the environment to send it to Jira (an API token is made at ${TOKEN_PAGE}), or write a file with --out`);
   }
-  let site = null;
-  try {
-    site = new URL(env.JIRA_SITE.trim());
-  } catch { /* refused below */ }
-  if (!site || site.username || site.password || !(site.protocol === 'https:' || (site.protocol === 'http:' && LOOPBACK.has(site.hostname)))) {
-    throw new Error("JIRA_SITE must be your site's https:// address, such as https://your-team.atlassian.net");
-  }
+  const site = siteOf(env.JIRA_SITE);
+  if (!site) throw new Error("JIRA_SITE must be your site's https:// address, such as https://your-team.atlassian.net");
   if (!env.JIRA_EMAIL.includes('@')) throw new Error('JIRA_EMAIL must be the email of the Atlassian account the API token belongs to');
   return { site: site.origin, auth: `Basic ${Buffer.from(`${env.JIRA_EMAIL.trim()}:${env.JIRA_API_TOKEN.trim()}`).toString('base64')}` };
 }
@@ -242,16 +249,6 @@ function attach(jira, key, file) {
     { form, what: `the attachment on ${key}`, needs: 'Create attachments' });
 }
 
-/** As the app picks a demo incident's type (src/demo.js), without its demo label: an Incident, else a Task (or the
-    nearest plain work type) labelled incident. */
-function incidentType(types, skipIncident) {
-  const pick = demoWorkType(types, { skipIncident });
-  return pick && { type: pick.type, labels: pick.labels.filter((l) => l !== DEMO_LABEL) };
-}
-
-const adf = (lines) => ({ type: 'doc', version: 1,
-  content: lines.filter(Boolean).map((text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })) });
-
 /** File an incident in `project`: {key, type}. */
 async function createIncident(jira, project, summary, lines) {
   const meta = await jiraCall(jira, 'GET', `/rest/api/3/issue/createmeta/${encodeURIComponent(project)}/issuetypes`,
@@ -274,42 +271,61 @@ async function createIncident(jira, project, summary, lines) {
   }
 }
 
-/** After the rollback: the 10 minutes to now (to the second), attached to the incident `key` as its after-window. */
-async function pushAfter(jira, store, get, key) {
+/** After the rollback: the 10 minutes to now (to the second), as the after-window of the incident `key`. */
+async function afterFileOf(store, get, key) {
   const end = Math.floor(Date.now() / 1000);
-  const file = fileOf(await documentOf(store, end, get), end, key);
+  return fileOf(await documentOf(store, end, get), end, key);
+}
+
+/** The after-window, attached to the incident `key`. */
+async function pushAfter(jira, store, get, key) {
+  const file = await afterFileOf(store, get, key);
   await attach(jira, key, file);
   return file;
+}
+
+// --- the app's alert intake: its web trigger, with the secret made in Sherlog settings ---------------------------
+
+function intakeOf(raw, env) {
+  const url = siteOf(raw);
+  if (!url) throw new Error("--to-webtrigger must be the alert intake's https:// address, from Sherlog settings (Alert intake)");
+  const secret = env.SHERLOG_INTAKE_SECRET?.trim();
+  if (!secret) throw new Error('set SHERLOG_INTAKE_SECRET in the environment to the secret made in Sherlog settings (Alert intake)');
+  return { url, secret };
+}
+
+/** POST the file to the intake: `issue` for that work item, else a new incident titled `summary` (the app's own
+    title without one); an after-window names its incident itself. The intake answers 202, or says why not. */
+async function sendToIntake({ url, secret }, file, { issue, summary }) {
+  const to = new URL(url);
+  if (issue) to.searchParams.set('issue', issue);
+  if (summary) to.searchParams.set('summary', summary);
+  let res;
+  try {
+    res = await fetch(to, { method: 'POST', headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' }, body: file.text });
+  } catch (err) {
+    throw new Error(`could not reach the alert intake at ${to.origin} (${err.cause?.message ?? err.message})`, { cause: err });
+  }
+  if (res.status !== 202) throw new Error(`the alert intake answered ${res.status}: ${oneLine(await res.text(), MAX_NOTE_CHARS)}`);
+}
+
+async function toIntake(intake, opts, store, get, end) {
+  const intakeLine = "to Sherlog's alert intake";
+  if (opts.after) {
+    const file = await afterFileOf(store, get, opts.issue);
+    await sendToIntake(intake, file, {});
+    return console.log(`Sent ${file.name} (${file.about}) ${intakeLine}, the 10 minutes after the rollback: Sherlog checks the fix of ${opts.issue} by itself.`);
+  }
+  const file = fileOf(await documentOf(store, end, get), end);
+  await sendToIntake(intake, file, { issue: opts.issue, summary: opts.summary });
+  return console.log(`Sent ${file.name} (${file.about}) ${intakeLine}: ${opts.issue ? `it is attached to ${opts.issue} and investigated`
+    : 'it files an incident in the project picked in Sherlog settings, and investigates it'} by itself.`);
 }
 
 const readLine = (file) => `Sherlog for Jira investigates the attached ${file.name} by itself, inside Atlassian: ${file.about}, `
   + 'read from your monitoring inside your network.';
 
-// --- Alertmanager --------------------------------------------------------------------------------------------
-
-/** A webhook payload's group key and firing alerts, the earliest first; refuses anything but Alertmanager's v4. */
-function firingOf(payload) {
-  if (!isObject(payload) || payload.version !== '4' || !Array.isArray(payload.alerts) || typeof payload.groupKey !== 'string') {
-    throw failed(400, 'expected an Alertmanager webhook payload (version "4", with groupKey and alerts)');
-  }
-  const firing = payload.alerts.filter((a) => a?.status === 'firing').map((a) => ({ ...a, at: Date.parse(a.startsAt) / 1000 }));
-  if (firing.some((a) => !Number.isFinite(a.at))) throw failed(400, 'a firing alert has no readable startsAt');
-  return firing.sort((a, b) => a.at - b.at);
-}
-
-/** The incident's title and description from the earliest firing alert's labels and annotations. */
-function alertText(payload, alert) {
-  const name = alert.labels?.alertname ?? 'Alert';
-  const scope = Object.entries(isObject(payload.groupLabels) ? payload.groupLabels : {}).filter(([k]) => k !== 'alertname')
-    .map(([k, v]) => `${k}=${v}`).join(', ');
-  const said = alert.annotations?.summary ?? payload.commonAnnotations?.summary ?? scope;
-  const labels = Object.entries(isObject(alert.labels) ? alert.labels : {}).map(([k, v]) => `${k}=${v}`).join(', ');
-  return {
-    summary: oneLine(said ? `${name}: ${said}` : name, MAX_SUMMARY_CHARS),
-    lines: [`${name} firing since ${utc(alert.at)} (Alertmanager${typeof payload.externalURL === 'string' ? ` ${payload.externalURL}` : ''}).`,
-      alert.annotations?.description && oneLine(alert.annotations.description, MAX_NOTE_CHARS), labels && oneLine(`Labels: ${labels}`, MAX_NOTE_CHARS)],
-  };
-}
+// --- Alertmanager (its payload read by src/alerts.js, as the app's alert intake reads it) ------------------------
 
 async function bodyOf(req) {
   const chunks = [];
@@ -443,17 +459,24 @@ function optionsOf(argv) {
   if (values.after && (values.issue === undefined || modes.length > 1 || values.serve !== undefined || values.at !== undefined)) {
     throw new Error('--after takes --issue KEY, the incident, and no --at, --out, --project or --serve: it reads the 10 minutes to now');
   }
+  const intake = values['to-webtrigger'] !== undefined;
+  if (intake && (values.out !== undefined || values.project !== undefined || values.serve !== undefined)) {
+    throw new Error('--to-webtrigger takes --issue KEY, --after --issue KEY, or neither (a new incident in the project picked '
+      + 'in Sherlog settings), and no --out, --project or --serve');
+  }
   if (values.serve !== undefined) {
     if (values.project === undefined || modes.length > 1 || values.at !== undefined || values.summary !== undefined) {
       throw new Error('--serve takes --project KEY, and no --out, --issue, --at or --summary: each alert gives its own');
     }
     if (!/^\d{1,5}$/.test(values.serve) || Number(values.serve) > 65535) throw new Error('--serve must be a port number, such as 9095');
-  } else if (modes.length !== 1) {
+  } else if (modes.length !== 1 && !intake) {
     throw new Error('give one of --out FILE, --issue KEY or --project KEY (see --help)');
   }
   if (values.issue !== undefined && !ISSUE_KEY.test(values.issue)) throw new Error('--issue must be a work item key, such as OPS-123');
   if (values.project !== undefined && !isProjectKey(values.project)) throw new Error('--project must be a project key, such as OPS');
-  if (values.summary !== undefined && values.project === undefined) throw new Error('--summary goes with --project');
+  if (values.summary !== undefined && (intake ? values.issue !== undefined : values.project === undefined)) {
+    throw new Error('--summary goes with --project, or --to-webtrigger without --issue');
+  }
   return { ...values, store: storeUrlOf(values.store) };
 }
 
@@ -462,9 +485,12 @@ async function main(argv, env) {
   if (opts.help) return console.log(USAGE);
   const now = Date.now() / 1000;
   const started = startOf(opts.at, now);
-  const jira = opts.out === undefined ? jiraOf(env) : null; // refused before the store is read
+  // refused before the store is read
+  const intake = opts['to-webtrigger'] === undefined ? null : intakeOf(opts['to-webtrigger'], env);
+  const jira = opts.out === undefined && !intake ? jiraOf(env) : null;
   const store = { url: opts.store, config: await configOf(opts) };
   const get = storeGet(env.STORE_TOKEN?.trim() || null);
+  if (intake) return toIntake(intake, opts, store, get, endFor(started, now));
   if (opts.serve !== undefined) {
     return serve(Number(opts.serve), { project: opts.project, store, get, jira, secret: env.WEBHOOK_TOKEN?.trim() || null,
       pollMs: Number(opts.poll ?? POLL_SECONDS) * 1000 });
