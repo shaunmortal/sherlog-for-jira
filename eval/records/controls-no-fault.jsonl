@@ -1,0 +1,252 @@
+{"case_id":"re2-ob-0001","alarm":85,"fired":["shippingservice memory"],"rule_top":"shippingservice","abnormal":["shippingservice"],"unexplained":[]}
+{"case_id":"re2-ob-0002","alarm":74,"fired":["productcatalogservice memory"],"rule_top":"checkoutservice","abnormal":["checkoutservice","paymentservice"],"unexplained":["paymentservice"]}
+{"case_id":"re2-ob-0003","alarm":64,"fired":["redis memory"],"rule_top":"shippingservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0005","alarm":null}
+{"case_id":"re2-ob-0006","alarm":62,"fired":["productcatalogservice memory"],"rule_top":"shippingservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0007","alarm":null}
+{"case_id":"re2-ob-0008","alarm":null}
+{"case_id":"re2-ob-0009","alarm":null}
+{"case_id":"re2-ob-0010","alarm":null}
+{"case_id":"re2-ob-0011","alarm":105,"fired":["shippingservice memory"],"rule_top":"currencyservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0012","alarm":null}
+{"case_id":"re2-ob-0013","alarm":67,"fired":["frontend latency_ms"],"rule_top":"frontend","abnormal":["frontend"],"unexplained":[]}
+{"case_id":"re2-ob-0015","alarm":null}
+{"case_id":"re2-ob-0016","alarm":68,"fired":["checkoutservice memory"],"rule_top":"redis","abnormal":["redis"],"unexplained":[]}
+{"case_id":"re2-ob-0017","alarm":79,"fired":["cartservice cpu"],"rule_top":"cartservice","abnormal":["cartservice"],"unexplained":[]}
+{"case_id":"re2-ob-0018","alarm":72,"fired":["checkoutservice latency_ms"],"rule_top":"checkoutservice","abnormal":["checkoutservice"],"unexplained":[]}
+{"case_id":"re2-ob-0019","alarm":78,"fired":["frontend latency_ms"],"rule_top":"paymentservice","abnormal":["paymentservice","frontend"],"unexplained":[]}
+{"case_id":"re2-ob-0020","alarm":null}
+{"case_id":"re2-ob-0021","alarm":101,"fired":["shippingservice memory"],"rule_top":"paymentservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0022","alarm":null}
+{"case_id":"re2-ob-0023","alarm":null}
+{"case_id":"re2-ob-0024","alarm":78,"fired":["cartservice cpu"],"rule_top":"cartservice","abnormal":["cartservice"],"unexplained":[]}
+{"case_id":"re2-ob-0025","alarm":null}
+{"case_id":"re2-ob-0026","alarm":74,"fired":["adservice cpu"],"rule_top":"adservice","abnormal":["adservice"],"unexplained":[]}
+{"case_id":"re2-ob-0027","alarm":78,"fired":["redis memory"],"rule_top":"redis","abnormal":["redis"],"unexplained":[]}
+{"case_id":"re2-ob-0028","alarm":null}
+{"case_id":"re2-ob-0029","alarm":92,"fired":["checkoutservice latency_ms"],"rule_top":"checkoutservice","abnormal":["checkoutservice"],"unexplained":[]}
+{"case_id":"re2-ob-0030","alarm":null}
+{"case_id":"re2-ob-0031","alarm":97,"fired":["frontend memory"],"rule_top":"cartservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0032","alarm":77,"fired":["frontend memory"],"rule_top":"checkoutservice","abnormal":["checkoutservice","frontend"],"unexplained":[]}
+{"case_id":"re2-ob-0033","alarm":null}
+{"case_id":"re2-ob-0034","alarm":72,"fired":["redis memory"],"rule_top":"shippingservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0035","alarm":102,"fired":["currencyservice memory"],"rule_top":"currencyservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0036","alarm":null}
+{"case_id":"re2-ob-0037","alarm":null}
+{"case_id":"re2-ob-0038","alarm":94,"fired":["redis memory"],"rule_top":"emailservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0039","alarm":82,"fired":["shippingservice memory"],"rule_top":"productcatalogservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0040","alarm":null}
+{"case_id":"re2-ob-0041","alarm":75,"fired":["adservice memory"],"rule_top":"paymentservice","abnormal":["paymentservice","adservice"],"unexplained":["adservice"]}
+{"case_id":"re2-ob-0042","alarm":71,"fired":["cartservice cpu"],"rule_top":"cartservice","abnormal":["cartservice"],"unexplained":[]}
+{"case_id":"re2-ob-0044","alarm":102,"fired":["checkoutservice memory"],"rule_top":"checkoutservice","abnormal":["checkoutservice"],"unexplained":[]}
+{"case_id":"re2-ob-0045","alarm":null}
+{"case_id":"re2-ob-0046","alarm":70,"fired":["checkoutservice memory"],"rule_top":"checkoutservice","abnormal":["checkoutservice"],"unexplained":[]}
+{"case_id":"re2-ob-0047","alarm":78,"fired":["productcatalogservice memory"],"rule_top":"currencyservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0048","alarm":66,"fired":["shippingservice memory"],"rule_top":"shippingservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0049","alarm":110,"fired":["paymentservice memory"],"rule_top":"paymentservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0050","alarm":111,"fired":["paymentservice memory"],"rule_top":"paymentservice","abnormal":["paymentservice"],"unexplained":[]}
+{"case_id":"re2-ob-0051","alarm":77,"fired":["frontend latency_ms"],"rule_top":"cartservice","abnormal":["cartservice","frontend"],"unexplained":[]}
+{"case_id":"re2-ob-0052","alarm":null}
+{"case_id":"re2-ob-0053","alarm":81,"fired":["checkoutservice latency_ms"],"rule_top":"checkoutservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0054","alarm":69,"fired":["productcatalogservice memory"],"rule_top":"checkoutservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0055","alarm":null}
+{"case_id":"re2-ob-0056","alarm":66,"fired":["currencyservice memory"],"rule_top":"currencyservice","abnormal":["currencyservice"],"unexplained":[]}
+{"case_id":"re2-ob-0057","alarm":94,"fired":["shippingservice memory"],"rule_top":"redis","abnormal":["redis","shippingservice"],"unexplained":["shippingservice"]}
+{"case_id":"re2-ob-0058","alarm":111,"fired":["currencyservice memory"],"rule_top":"currencyservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0059","alarm":85,"fired":["adservice cpu"],"rule_top":"adservice","abnormal":["adservice"],"unexplained":[]}
+{"case_id":"re2-ob-0060","alarm":105,"fired":["checkoutservice latency_ms"],"rule_top":"paymentservice","abnormal":["paymentservice"],"unexplained":[]}
+{"case_id":"re2-ob-0061","alarm":93,"fired":["shippingservice memory"],"rule_top":"shippingservice","abnormal":["shippingservice"],"unexplained":[]}
+{"case_id":"re2-ob-0062","alarm":70,"fired":["redis memory"],"rule_top":"redis","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0063","alarm":113,"fired":["paymentservice memory"],"rule_top":"paymentservice","abnormal":["paymentservice"],"unexplained":[]}
+{"case_id":"re2-ob-0064","alarm":74,"fired":["paymentservice cpu"],"rule_top":"checkoutservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0065","alarm":62,"fired":["redis memory"],"rule_top":"frontend","abnormal":["frontend"],"unexplained":[]}
+{"case_id":"re2-ob-0066","alarm":null}
+{"case_id":"re2-ob-0067","alarm":93,"fired":["productcatalogservice memory"],"rule_top":"productcatalogservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0068","alarm":null}
+{"case_id":"re2-ob-0069","alarm":88,"fired":["frontend memory"],"rule_top":"checkoutservice","abnormal":["checkoutservice"],"unexplained":[]}
+{"case_id":"re2-ob-0070","alarm":null}
+{"case_id":"re2-ob-0071","alarm":null}
+{"case_id":"re2-ob-0072","alarm":62,"fired":["currencyservice memory"],"rule_top":"currencyservice","abnormal":["currencyservice"],"unexplained":[]}
+{"case_id":"re2-ob-0073","alarm":114,"fired":["currencyservice latency_ms"],"rule_top":"currencyservice","abnormal":["currencyservice"],"unexplained":[]}
+{"case_id":"re2-ob-0074","alarm":114,"fired":["adservice cpu"],"rule_top":"adservice","abnormal":["adservice"],"unexplained":[]}
+{"case_id":"re2-ob-0075","alarm":null}
+{"case_id":"re2-ob-0076","alarm":null}
+{"case_id":"re2-ob-0079","alarm":66,"fired":["checkoutservice latency_ms"],"rule_top":"redis","abnormal":["redis"],"unexplained":[]}
+{"case_id":"re2-ob-0080","alarm":80,"fired":["adservice cpu"],"rule_top":"adservice","abnormal":["adservice"],"unexplained":[]}
+{"case_id":"re2-ob-0081","alarm":null}
+{"case_id":"re2-ob-0083","alarm":null}
+{"case_id":"re2-ob-0084","alarm":69,"fired":["redis memory"],"rule_top":"shippingservice","abnormal":["shippingservice"],"unexplained":[]}
+{"case_id":"re2-ob-0085","alarm":null}
+{"case_id":"re2-ob-0086","alarm":61,"fired":["currencyservice latency_ms"],"rule_top":"currencyservice","abnormal":["currencyservice","frontend"],"unexplained":[]}
+{"case_id":"re2-ob-0087","alarm":88,"fired":["checkoutservice memory"],"rule_top":"emailservice","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ob-0088","alarm":null}
+{"case_id":"re2-ob-0089","alarm":null}
+{"case_id":"re2-ob-0090","alarm":null}
+{"case_id":"re2-ss-0001","alarm":81,"fired":["front-end latency_ms"],"rule_top":"carts","abnormal":["front-end","carts"],"unexplained":[]}
+{"case_id":"re2-ss-0002","alarm":114,"fired":["queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master","user","orders-db"],"unexplained":["user","orders-db"]}
+{"case_id":"re2-ss-0003","alarm":66,"fired":["carts cpu"],"rule_top":"front-end","abnormal":["front-end"],"unexplained":[]}
+{"case_id":"re2-ss-0004","alarm":null}
+{"case_id":"re2-ss-0005","alarm":67,"fired":["orders cpu","shipping cpu"],"rule_top":"shipping","abnormal":["shipping","orders"],"unexplained":["orders"]}
+{"case_id":"re2-ss-0006","alarm":71,"fired":["session-db memory"],"rule_top":"user-db","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ss-0007","alarm":93,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0008","alarm":67,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0009","alarm":67,"fired":["queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master"],"unexplained":[]}
+{"case_id":"re2-ss-0010","alarm":null}
+{"case_id":"re2-ss-0011","alarm":106,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db"],"unexplained":[]}
+{"case_id":"re2-ss-0012","alarm":65,"fired":["queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master"],"unexplained":[]}
+{"case_id":"re2-ss-0013","alarm":101,"fired":["carts cpu"],"rule_top":"carts","abnormal":["carts"],"unexplained":[]}
+{"case_id":"re2-ss-0014","alarm":67,"fired":["session-db memory"],"rule_top":"front-end","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ss-0016","alarm":110,"fired":["user memory"],"rule_top":"user","abnormal":["user","user-db"],"unexplained":["user-db"]}
+{"case_id":"re2-ss-0017","alarm":null}
+{"case_id":"re2-ss-0018","alarm":null}
+{"case_id":"re2-ss-0019","alarm":63,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0020","alarm":63,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0021","alarm":84,"fired":["orders cpu"],"rule_top":"orders","abnormal":["orders"],"unexplained":[]}
+{"case_id":"re2-ss-0022","alarm":76,"fired":["session-db memory"],"rule_top":"session-db","abnormal":["session-db"],"unexplained":[]}
+{"case_id":"re2-ss-0023","alarm":null}
+{"case_id":"re2-ss-0024","alarm":62,"fired":["carts cpu"],"rule_top":"carts","abnormal":["carts","queue-master"],"unexplained":["queue-master"]}
+{"case_id":"re2-ss-0025","alarm":null}
+{"case_id":"re2-ss-0026","alarm":61,"fired":["queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master"],"unexplained":[]}
+{"case_id":"re2-ss-0027","alarm":null}
+{"case_id":"re2-ss-0028","alarm":null}
+{"case_id":"re2-ss-0029","alarm":72,"fired":["orders cpu"],"rule_top":"orders","abnormal":["orders"],"unexplained":[]}
+{"case_id":"re2-ss-0030","alarm":62,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0031","alarm":null}
+{"case_id":"re2-ss-0032","alarm":78,"fired":["front-end error_rate","orders error_rate"],"rule_top":"catalogue","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ss-0033","alarm":94,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db","user"],"unexplained":["user"]}
+{"case_id":"re2-ss-0034","alarm":78,"fired":["orders cpu","queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master","carts","orders","shipping"],"unexplained":["carts","orders","shipping"]}
+{"case_id":"re2-ss-0036","alarm":89,"fired":["shipping cpu"],"rule_top":"queue-master","abnormal":["queue-master","shipping"],"unexplained":["shipping"]}
+{"case_id":"re2-ss-0037","alarm":80,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0038","alarm":null}
+{"case_id":"re2-ss-0039","alarm":null}
+{"case_id":"re2-ss-0040","alarm":89,"fired":["front-end latency_ms"],"rule_top":"front-end","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ss-0042","alarm":null}
+{"case_id":"re2-ss-0043","alarm":64,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0044","alarm":null}
+{"case_id":"re2-ss-0045","alarm":70,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0046","alarm":82,"fired":["shipping cpu"],"rule_top":"orders","abnormal":["orders","shipping","queue-master"],"unexplained":["shipping","queue-master"]}
+{"case_id":"re2-ss-0047","alarm":86,"fired":["carts cpu"],"rule_top":"carts","abnormal":["carts","user-db"],"unexplained":["user-db"]}
+{"case_id":"re2-ss-0048","alarm":72,"fired":["rabbitmq-exporter cpu"],"rule_top":"rabbitmq-exporter","abnormal":["rabbitmq-exporter","carts"],"unexplained":["carts"]}
+{"case_id":"re2-ss-0049","alarm":94,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db"],"unexplained":[]}
+{"case_id":"re2-ss-0050","alarm":65,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping","carts"],"unexplained":["carts"]}
+{"case_id":"re2-ss-0051","alarm":61,"fired":["orders cpu"],"rule_top":"orders","abnormal":["orders","payment"],"unexplained":["payment"]}
+{"case_id":"re2-ss-0052","alarm":66,"fired":["queue-master cpu"],"rule_top":"carts","abnormal":["queue-master","carts","orders"],"unexplained":["queue-master"]}
+{"case_id":"re2-ss-0053","alarm":105,"fired":["front-end latency_ms"],"rule_top":"front-end","abnormal":["front-end","user-db"],"unexplained":["user-db"]}
+{"case_id":"re2-ss-0054","alarm":65,"fired":["queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master","carts"],"unexplained":["carts"]}
+{"case_id":"re2-ss-0055","alarm":105,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0056","alarm":null}
+{"case_id":"re2-ss-0057","alarm":null}
+{"case_id":"re2-ss-0058","alarm":119,"fired":["user-db memory"],"rule_top":"user-db","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ss-0059","alarm":72,"fired":["queue-master cpu"],"rule_top":"queue-master","abnormal":["queue-master","orders","shipping","carts"],"unexplained":["orders","shipping","carts"]}
+{"case_id":"re2-ss-0060","alarm":null}
+{"case_id":"re2-ss-0061","alarm":null}
+{"case_id":"re2-ss-0063","alarm":70,"fired":["carts cpu"],"rule_top":"carts","abnormal":["carts","session-db"],"unexplained":["session-db"]}
+{"case_id":"re2-ss-0064","alarm":70,"fired":["carts cpu"],"rule_top":"carts","abnormal":["carts"],"unexplained":[]}
+{"case_id":"re2-ss-0065","alarm":null}
+{"case_id":"re2-ss-0066","alarm":107,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db"],"unexplained":[]}
+{"case_id":"re2-ss-0067","alarm":77,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0068","alarm":null}
+{"case_id":"re2-ss-0069","alarm":73,"fired":["orders cpu"],"rule_top":"orders","abnormal":["orders"],"unexplained":[]}
+{"case_id":"re2-ss-0070","alarm":111,"fired":["session-db memory"],"rule_top":"session-db","abnormal":["session-db"],"unexplained":[]}
+{"case_id":"re2-ss-0071","alarm":108,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db","user"],"unexplained":["user"]}
+{"case_id":"re2-ss-0072","alarm":96,"fired":["orders cpu"],"rule_top":"queue-master","abnormal":["queue-master","carts","orders","shipping"],"unexplained":["carts","orders","shipping"]}
+{"case_id":"re2-ss-0073","alarm":null}
+{"case_id":"re2-ss-0074","alarm":null}
+{"case_id":"re2-ss-0075","alarm":67,"fired":["orders cpu"],"rule_top":"orders","abnormal":["orders"],"unexplained":[]}
+{"case_id":"re2-ss-0076","alarm":null}
+{"case_id":"re2-ss-0077","alarm":105,"fired":["queue-master cpu"],"rule_top":"user","abnormal":[],"unexplained":[]}
+{"case_id":"re2-ss-0078","alarm":70,"fired":["carts cpu"],"rule_top":"carts","abnormal":["carts"],"unexplained":[]}
+{"case_id":"re2-ss-0080","alarm":62,"fired":["orders cpu"],"rule_top":"orders","abnormal":["orders"],"unexplained":[]}
+{"case_id":"re2-ss-0082","alarm":117,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db"],"unexplained":[]}
+{"case_id":"re2-ss-0083","alarm":66,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0084","alarm":99,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping"],"unexplained":[]}
+{"case_id":"re2-ss-0085","alarm":null}
+{"case_id":"re2-ss-0086","alarm":null}
+{"case_id":"re2-ss-0087","alarm":88,"fired":["shipping cpu"],"rule_top":"shipping","abnormal":["shipping","carts","user-db"],"unexplained":["carts","user-db"]}
+{"case_id":"re2-ss-0088","alarm":null}
+{"case_id":"re2-ss-0089","alarm":115,"fired":["user-db memory"],"rule_top":"user-db","abnormal":["user-db"],"unexplained":[]}
+{"case_id":"re2-ss-0090","alarm":null}
+{"case_id":"re2-tt-0001","alarm":67,"fired":["ts-admin-travel-service cpu"],"rule_top":"ts-admin-travel-service","abnormal":["ts-admin-travel-service"],"unexplained":[]}
+{"case_id":"re2-tt-0002","alarm":65,"fired":["ts-order-service cpu"],"rule_top":"ts-order-service","abnormal":["ts-inside-payment-service","ts-order-service","ts-admin-travel-service"],"unexplained":["ts-admin-travel-service"]}
+{"case_id":"re2-tt-0003","alarm":62,"fired":["ts-inside-payment-service latency_ms"],"rule_top":"ts-station-mongo","abnormal":["ts-station-mongo"],"unexplained":[]}
+{"case_id":"re2-tt-0004","alarm":81,"fired":["ts-route-service memory"],"rule_top":"ts-food-map-service","abnormal":[],"unexplained":[]}
+{"case_id":"re2-tt-0005","alarm":74,"fired":["ts-admin-travel-service latency_ms"],"rule_top":"ts-travel2-service","abnormal":["ts-admin-travel-service","ts-assurance-service","ts-travel2-service"],"unexplained":["ts-assurance-service"]}
+{"case_id":"re2-tt-0006","alarm":75,"fired":["ts-seat-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-seat-service","ts-inside-payment-service"],"unexplained":["ts-seat-service","ts-inside-payment-service"]}
+{"case_id":"re2-tt-0008","alarm":62,"fired":["ts-admin-travel-service memory"],"rule_top":"ts-payment-service","abnormal":["ts-payment-service","ts-admin-travel-service","ts-admin-basic-info-service"],"unexplained":["ts-admin-travel-service","ts-admin-basic-info-service"]}
+{"case_id":"re2-tt-0009","alarm":61,"fired":["ts-user-service cpu"],"rule_top":"ts-user-service","abnormal":["ts-user-service","ts-food-map-service"],"unexplained":["ts-food-map-service"]}
+{"case_id":"re2-tt-0010","alarm":63,"fired":["ts-consign-service latency_ms"],"rule_top":"ts-price-service","abnormal":["ts-price-service","ts-consign-service","ts-food-service","ts-config-service"],"unexplained":["ts-consign-service","ts-food-service","ts-config-service"]}
+{"case_id":"re2-tt-0011","alarm":61,"fired":["ts-seat-service latency_ms"],"rule_top":"ts-seat-service","abnormal":["ts-seat-service"],"unexplained":[]}
+{"case_id":"re2-tt-0012","alarm":62,"fired":["ts-consign-service cpu"],"rule_top":"ts-consign-service","abnormal":["ts-consign-service","ts-admin-route-service","ts-cancel-service","ts-admin-order-service"],"unexplained":["ts-admin-route-service","ts-cancel-service","ts-admin-order-service"]}
+{"case_id":"re2-tt-0014","alarm":61,"fired":["ts-price-service cpu"],"rule_top":"ts-admin-basic-info-service","abnormal":["ts-admin-basic-info-service","ts-price-service","ts-execute-service","ts-admin-user-service","ts-preserve-other-service"],"unexplained":["ts-price-service","ts-execute-service","ts-admin-user-service","ts-preserve-other-service"]}
+{"case_id":"re2-tt-0015","alarm":66,"fired":["ts-notification-service cpu"],"rule_top":"ts-notification-service","abnormal":["ts-notification-service"],"unexplained":[]}
+{"case_id":"re2-tt-0016","alarm":62,"fired":["ts-payment-service latency_ms"],"rule_top":"ts-payment-service","abnormal":["ts-payment-service","ts-consign-price-service"],"unexplained":["ts-consign-price-service"]}
+{"case_id":"re2-tt-0017","alarm":65,"fired":["ts-inside-payment-service cpu"],"rule_top":"ts-inside-payment-service","abnormal":["ts-inside-payment-service","ts-notification-service"],"unexplained":["ts-notification-service"]}
+{"case_id":"re2-tt-0018","alarm":63,"fired":["ts-admin-route-service cpu","ts-contacts-service cpu"],"rule_top":"ts-contacts-service","abnormal":["ts-contacts-service","ts-admin-route-service"],"unexplained":["ts-admin-route-service"]}
+{"case_id":"re2-tt-0019","alarm":91,"fired":["ts-food-map-service cpu"],"rule_top":"ts-food-map-service","abnormal":["ts-food-map-service","ts-ui-dashboard"],"unexplained":["ts-ui-dashboard"]}
+{"case_id":"re2-tt-0020","alarm":61,"fired":["ts-payment-service latency_ms"],"rule_top":"ts-payment-service","abnormal":["ts-payment-service","ts-food-map-service","ts-order-service"],"unexplained":["ts-food-map-service","ts-order-service"]}
+{"case_id":"re2-tt-0021","alarm":66,"fired":["ts-order-service cpu"],"rule_top":"ts-order-service","abnormal":["ts-order-service","ts-inside-payment-service","ts-security-service"],"unexplained":["ts-inside-payment-service","ts-security-service"]}
+{"case_id":"re2-tt-0022","alarm":61,"fired":["ts-preserve-other-service cpu"],"rule_top":"ts-preserve-other-service","abnormal":["ts-preserve-other-service"],"unexplained":[]}
+{"case_id":"re2-tt-0023","alarm":61,"fired":["ts-inside-payment-service cpu","ts-inside-payment-service memory","ts-user-service cpu"],"rule_top":"ts-inside-payment-service","abnormal":["ts-inside-payment-service","ts-payment-service","ts-user-service","ts-admin-basic-info-service"],"unexplained":["ts-payment-service","ts-user-service","ts-admin-basic-info-service"]}
+{"case_id":"re2-tt-0024","alarm":63,"fired":["ts-admin-user-service cpu"],"rule_top":"ts-user-service","abnormal":["ts-user-service","ts-admin-user-service","ts-auth-service"],"unexplained":["ts-admin-user-service","ts-auth-service"]}
+{"case_id":"re2-tt-0025","alarm":68,"fired":["ts-food-map-service cpu"],"rule_top":"ts-price-service","abnormal":["ts-price-service","ts-food-map-service","ts-inside-payment-service","ts-travel2-service"],"unexplained":["ts-food-map-service","ts-inside-payment-service","ts-travel2-service"]}
+{"case_id":"re2-tt-0026","alarm":71,"fired":["ts-assurance-service memory"],"rule_top":"ts-assurance-service","abnormal":["ts-assurance-service"],"unexplained":[]}
+{"case_id":"re2-tt-0028","alarm":60,"fired":["ts-admin-travel-service latency_ms"],"rule_top":"ts-user-service","abnormal":["ts-user-service","ts-admin-travel-service"],"unexplained":["ts-admin-travel-service"]}
+{"case_id":"re2-tt-0029","alarm":79,"fired":["ts-seat-service latency_ms"],"rule_top":"ts-seat-service","abnormal":["ts-seat-service","ts-travel-service"],"unexplained":[]}
+{"case_id":"re2-tt-0030","alarm":61,"fired":["ts-travel2-service latency_ms"],"rule_top":"ts-travel2-service","abnormal":["ts-travel2-service","ts-ui-dashboard","ts-seat-service","ts-admin-travel-service"],"unexplained":[]}
+{"case_id":"re2-tt-0031","alarm":66,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-food-service","abnormal":["ts-food-service","ts-consign-price-service"],"unexplained":["ts-consign-price-service"]}
+{"case_id":"re2-tt-0032","alarm":61,"fired":["ts-rebook-service cpu"],"rule_top":"ts-notification-service","abnormal":["ts-notification-service","ts-rebook-service","ts-admin-user-service","ts-route-plan-service","ts-travel-plan-service"],"unexplained":["ts-rebook-service","ts-admin-user-service","ts-route-plan-service","ts-travel-plan-service"]}
+{"case_id":"re2-tt-0033","alarm":83,"fired":["ts-admin-basic-info-service cpu"],"rule_top":"ts-admin-basic-info-service","abnormal":["ts-admin-basic-info-service"],"unexplained":[]}
+{"case_id":"re2-tt-0034","alarm":116,"fired":["ts-station-mongo cpu"],"rule_top":"ts-station-mongo","abnormal":["ts-station-mongo","ts-food-service","ts-contacts-service"],"unexplained":["ts-food-service","ts-contacts-service"]}
+{"case_id":"re2-tt-0036","alarm":62,"fired":["ts-admin-basic-info-service cpu","ts-admin-travel-service latency_ms","ts-auth-service cpu","ts-ui-dashboard latency_ms"],"rule_top":"ts-admin-travel-service","abnormal":["ts-admin-travel-service","ts-admin-basic-info-service","ts-ui-dashboard","ts-auth-service"],"unexplained":["ts-admin-basic-info-service","ts-auth-service"]}
+{"case_id":"re2-tt-0037","alarm":92,"fired":["ts-ticket-office-service cpu"],"rule_top":"ts-ticket-office-service","abnormal":["ts-ticket-office-service","ts-rebook-service"],"unexplained":["ts-rebook-service"]}
+{"case_id":"re2-tt-0038","alarm":63,"fired":["ts-ticketinfo-service memory"],"rule_top":"ts-food-map-service","abnormal":["ts-food-map-service"],"unexplained":[]}
+{"case_id":"re2-tt-0039","alarm":69,"fired":["ts-config-service cpu"],"rule_top":"ts-ui-dashboard","abnormal":["ts-ui-dashboard"],"unexplained":[]}
+{"case_id":"re2-tt-0040","alarm":69,"fired":["ts-consign-price-service memory"],"rule_top":"ts-auth-service","abnormal":["ts-auth-service","ts-consign-price-service","ts-security-service"],"unexplained":["ts-consign-price-service","ts-security-service"]}
+{"case_id":"re2-tt-0041","alarm":66,"fired":["ts-order-service latency_ms"],"rule_top":"ts-order-service","abnormal":["ts-order-service","ts-assurance-service","ts-consign-service","ts-consign-price-service","ts-station-mongo"],"unexplained":["ts-assurance-service","ts-consign-service","ts-consign-price-service","ts-station-mongo"]}
+{"case_id":"re2-tt-0042","alarm":61,"fired":["ts-config-service cpu"],"rule_top":"ts-config-service","abnormal":["ts-config-service"],"unexplained":[]}
+{"case_id":"re2-tt-0043","alarm":66,"fired":["ts-travel2-service cpu"],"rule_top":"ts-travel2-service","abnormal":["ts-travel2-service","ts-config-service"],"unexplained":["ts-config-service"]}
+{"case_id":"re2-tt-0044","alarm":69,"fired":["ts-inside-payment-service latency_ms"],"rule_top":"ts-inside-payment-service","abnormal":["ts-inside-payment-service"],"unexplained":[]}
+{"case_id":"re2-tt-0045","alarm":60,"fired":["ts-admin-route-service cpu","ts-cancel-service cpu","ts-execute-service cpu"],"rule_top":"ts-admin-order-service","abnormal":["ts-admin-order-service","ts-admin-user-service","ts-travel-plan-service","ts-admin-route-service","ts-cancel-service","ts-execute-service","ts-order-other-service"],"unexplained":["ts-admin-user-service","ts-travel-plan-service","ts-admin-route-service","ts-cancel-service","ts-execute-service","ts-order-other-service"]}
+{"case_id":"re2-tt-0047","alarm":84,"fired":["ts-consign-service cpu"],"rule_top":"ts-user-service","abnormal":["ts-user-service","ts-consign-service"],"unexplained":["ts-consign-service"]}
+{"case_id":"re2-tt-0049","alarm":63,"fired":["ts-admin-basic-info-service cpu"],"rule_top":"ts-admin-basic-info-service","abnormal":["ts-admin-basic-info-service","ts-contacts-service","ts-ui-dashboard"],"unexplained":["ts-contacts-service","ts-ui-dashboard"]}
+{"case_id":"re2-tt-0050","alarm":65,"fired":["ts-food-map-service cpu"],"rule_top":"ts-food-map-service","abnormal":["ts-food-map-service"],"unexplained":[]}
+{"case_id":"re2-tt-0051","alarm":84,"fired":["ts-auth-service latency_ms"],"rule_top":"ts-auth-service","abnormal":["ts-auth-service"],"unexplained":[]}
+{"case_id":"re2-tt-0052","alarm":61,"fired":["ts-order-service latency_ms","ts-preserve-service cpu","ts-seat-service latency_ms","ts-security-service latency_ms","ts-travel-service cpu"],"rule_top":"ts-order-service","abnormal":["ts-order-service","ts-travel-service","ts-seat-service","ts-preserve-service","ts-security-service","ts-inside-payment-service"],"unexplained":[]}
+{"case_id":"re2-tt-0053","alarm":74,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service"],"unexplained":[]}
+{"case_id":"re2-tt-0054","alarm":63,"fired":["ts-execute-service cpu"],"rule_top":"ts-execute-service","abnormal":["ts-execute-service","ts-travel-service","ts-basic-service"],"unexplained":["ts-travel-service","ts-basic-service"]}
+{"case_id":"re2-tt-0055","alarm":71,"fired":["ts-station-service cpu","ts-station-service memory"],"rule_top":"ts-station-service","abnormal":["ts-station-service"],"unexplained":[]}
+{"case_id":"re2-tt-0056","alarm":66,"fired":["ts-order-service latency_ms"],"rule_top":"ts-order-service","abnormal":[],"unexplained":[]}
+{"case_id":"re2-tt-0057","alarm":62,"fired":["ts-payment-service cpu"],"rule_top":"ts-payment-service","abnormal":["ts-payment-service","ts-food-map-service"],"unexplained":["ts-food-map-service"]}
+{"case_id":"re2-tt-0058","alarm":80,"fired":["ts-admin-travel-service cpu"],"rule_top":"ts-admin-travel-service","abnormal":["ts-admin-travel-service","ts-consign-price-service","ts-station-service","ts-station-mongo"],"unexplained":["ts-consign-price-service","ts-station-service","ts-station-mongo"]}
+{"case_id":"re2-tt-0059","alarm":63,"fired":["ts-config-service cpu"],"rule_top":"ts-config-service","abnormal":["ts-config-service"],"unexplained":[]}
+{"case_id":"re2-tt-0060","alarm":70,"fired":["ts-admin-basic-info-service cpu"],"rule_top":"ts-admin-basic-info-service","abnormal":["ts-admin-basic-info-service"],"unexplained":[]}
+{"case_id":"re2-tt-0061","alarm":62,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-payment-service","ts-preserve-other-service"],"unexplained":["ts-payment-service","ts-preserve-other-service"]}
+{"case_id":"re2-tt-0062","alarm":61,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-food-map-service"],"unexplained":["ts-food-map-service"]}
+{"case_id":"re2-tt-0063","alarm":65,"fired":["ts-consign-service latency_ms"],"rule_top":"ts-consign-service","abnormal":["ts-consign-service"],"unexplained":[]}
+{"case_id":"re2-tt-0064","alarm":65,"fired":["ts-assurance-service cpu"],"rule_top":"ts-assurance-service","abnormal":["ts-assurance-service","ts-consign-price-service"],"unexplained":["ts-consign-price-service"]}
+{"case_id":"re2-tt-0065","alarm":60,"fired":["ts-preserve-service cpu"],"rule_top":"ts-contacts-service","abnormal":["ts-preserve-service","ts-contacts-service"],"unexplained":[]}
+{"case_id":"re2-tt-0066","alarm":60,"fired":["ts-auth-service latency_ms"],"rule_top":"ts-contacts-service","abnormal":["ts-contacts-service","ts-auth-service","ts-inside-payment-service"],"unexplained":["ts-auth-service","ts-inside-payment-service"]}
+{"case_id":"re2-tt-0067","alarm":63,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service"],"unexplained":[]}
+{"case_id":"re2-tt-0068","alarm":65,"fired":["ts-security-service latency_ms"],"rule_top":"ts-security-service","abnormal":["ts-security-service","ts-route-plan-service","ts-admin-order-service","ts-inside-payment-service","ts-seat-service","ts-travel-plan-service"],"unexplained":["ts-route-plan-service","ts-admin-order-service","ts-inside-payment-service","ts-seat-service","ts-travel-plan-service"]}
+{"case_id":"re2-tt-0069","alarm":61,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-payment-service","ts-auth-service","ts-config-service"],"unexplained":["ts-payment-service","ts-auth-service","ts-config-service"]}
+{"case_id":"re2-tt-0070","alarm":63,"fired":["ts-user-service latency_ms"],"rule_top":"ts-user-service","abnormal":[],"unexplained":[]}
+{"case_id":"re2-tt-0071","alarm":63,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-auth-service"],"unexplained":["ts-auth-service"]}
+{"case_id":"re2-tt-0072","alarm":63,"fired":["ts-preserve-other-service cpu"],"rule_top":"ts-preserve-other-service","abnormal":["ts-preserve-other-service"],"unexplained":[]}
+{"case_id":"re2-tt-0073","alarm":112,"fired":["ts-inside-payment-service cpu"],"rule_top":"ts-inside-payment-service","abnormal":["ts-inside-payment-service"],"unexplained":[]}
+{"case_id":"re2-tt-0074","alarm":60,"fired":["ts-assurance-service cpu"],"rule_top":"ts-assurance-service","abnormal":["ts-assurance-service","ts-food-service"],"unexplained":["ts-food-service"]}
+{"case_id":"re2-tt-0075","alarm":60,"fired":["ts-assurance-service cpu"],"rule_top":"ts-assurance-service","abnormal":["ts-assurance-service"],"unexplained":[]}
+{"case_id":"re2-tt-0076","alarm":62,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-ticket-office-service","ts-consign-service"],"unexplained":["ts-ticket-office-service","ts-consign-service"]}
+{"case_id":"re2-tt-0077","alarm":66,"fired":["ts-payment-service latency_ms"],"rule_top":"ts-payment-service","abnormal":["ts-payment-service"],"unexplained":[]}
+{"case_id":"re2-tt-0078","alarm":61,"fired":["ts-payment-service cpu"],"rule_top":"ts-food-map-service","abnormal":["ts-food-map-service","ts-payment-service","ts-inside-payment-service","ts-user-service"],"unexplained":["ts-payment-service","ts-inside-payment-service","ts-user-service"]}
+{"case_id":"re2-tt-0079","alarm":67,"fired":["ts-consign-price-service cpu"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-inside-payment-service","ts-user-service"],"unexplained":["ts-inside-payment-service","ts-user-service"]}
+{"case_id":"re2-tt-0080","alarm":66,"fired":["ts-rebook-service cpu"],"rule_top":"ts-rebook-service","abnormal":["ts-rebook-service","ts-admin-order-service"],"unexplained":["ts-admin-order-service"]}
+{"case_id":"re2-tt-0081","alarm":60,"fired":["ts-payment-service memory"],"rule_top":"ts-consign-price-service","abnormal":["ts-consign-price-service","ts-payment-service"],"unexplained":["ts-payment-service"]}
+{"case_id":"re2-tt-0082","alarm":61,"fired":["ts-route-plan-service cpu"],"rule_top":"ts-execute-service","abnormal":["ts-execute-service","ts-route-plan-service","ts-admin-route-service","ts-admin-user-service","ts-user-service"],"unexplained":["ts-route-plan-service","ts-admin-route-service","ts-admin-user-service","ts-user-service"]}
+{"case_id":"re2-tt-0083","alarm":67,"fired":["ts-admin-basic-info-service cpu"],"rule_top":"ts-security-service","abnormal":["ts-security-service","ts-admin-basic-info-service","ts-ticketinfo-service"],"unexplained":["ts-admin-basic-info-service","ts-ticketinfo-service"]}
+{"case_id":"re2-tt-0084","alarm":62,"fired":["ts-travel-plan-service cpu"],"rule_top":"ts-admin-order-service","abnormal":["ts-admin-order-service","ts-travel-plan-service","ts-admin-route-service","ts-notification-service"],"unexplained":["ts-travel-plan-service","ts-admin-route-service","ts-notification-service"]}
+{"case_id":"re2-tt-0085","alarm":61,"fired":["ts-price-service latency_ms"],"rule_top":"ts-price-service","abnormal":["ts-admin-basic-info-service","ts-price-service","ts-auth-service"],"unexplained":["ts-auth-service"]}
+{"case_id":"re2-tt-0086","alarm":60,"fired":["ts-station-service cpu"],"rule_top":"ts-route-plan-service","abnormal":["ts-route-plan-service","ts-notification-service","ts-contacts-service","ts-seat-service","ts-execute-service","ts-station-service","ts-assurance-service","ts-admin-order-service","ts-preserve-other-service","ts-payment-service","ts-rebook-service","ts-admin-route-service"],"unexplained":["ts-notification-service","ts-contacts-service","ts-seat-service","ts-execute-service","ts-station-service","ts-assurance-service","ts-admin-order-service","ts-preserve-other-service","ts-payment-service","ts-rebook-service","ts-admin-route-service"]}
+{"case_id":"re2-tt-0087","alarm":60,"fired":["ts-notification-service cpu"],"rule_top":"ts-contacts-service","abnormal":["ts-contacts-service","ts-user-service","ts-notification-service","ts-travel-plan-service","ts-admin-order-service"],"unexplained":["ts-user-service","ts-notification-service","ts-travel-plan-service","ts-admin-order-service"]}
+{"case_id":"re2-tt-0088","alarm":80,"fired":["ts-order-service latency_ms"],"rule_top":"ts-food-map-service","abnormal":["ts-food-map-service","ts-consign-service","ts-order-service"],"unexplained":["ts-consign-service","ts-order-service"]}
+{"case_id":"re2-tt-0089","alarm":61,"fired":["ts-admin-basic-info-service latency_ms","ts-config-service cpu"],"rule_top":"ts-config-service","abnormal":["ts-config-service","ts-admin-basic-info-service","ts-price-service","ts-seat-service","ts-travel-service"],"unexplained":["ts-price-service"]}
+{"case_id":"re2-tt-0090","alarm":70,"fired":["ts-order-other-service cpu"],"rule_top":"ts-order-other-service","abnormal":["ts-order-other-service"],"unexplained":[]}

@@ -1,6 +1,6 @@
 // Every accuracy figure the README states, recomputed from the committed records in eval/records (no telemetry, no
 // model calls). A case counts as right when the method's first suspect is one of its true causes.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const DIR = new URL('./records/', import.meta.url);
 export const load = (name) => readFileSync(new URL(name, DIR), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -80,6 +80,57 @@ function appPathBands(rows, truth) {
   return bands(rows.map((r) => ({ case_id: r.case_id, causes: r.confidence == null ? [] : [{ service: r.top, confidence: r.confidence }] })), truth);
 }
 
+/** The no-AI controls (eval/controls-rule.mjs) on the app's path: a window before any fault, and an outage whose
+    cause is out of Sherlog's sight. Objected: the blast-radius check found an abnormal service the suspect does not
+    explain. */
+function controls(truth) {
+  const objected = (rows, pick = (r) => r) => rows.filter((r) => pick(r).unexplained.length).length;
+  const nofault = load('controls-no-fault.jsonl');
+  const fired = nofault.filter((r) => r.alarm !== null);
+  const kind = (m) => fired.filter((r) => r.fired.some((x) => x.split(' ')[1] === m)).length;
+  const hidden = load('controls-root-hidden.jsonl');
+  const hiddenFired = hidden.filter((r) => r.alarm !== null);
+  const outages = hidden.filter((r) => r.visible.alarm !== null);
+  const right = outages.filter((r) => truth.get(r.case_id).has(fold(r.visible.rule_top)));
+  const wrong = outages.filter((r) => !right.includes(r));
+  return {
+    noFault: {
+      n: nofault.length, fired: fired.length, pct: pct(fired.length, nofault.length),
+      bySystem: Object.fromEntries(Object.entries(Object.groupBy(nofault, (r) => r.case_id.split('-')[1]))
+        .map(([system, rows]) => [system, [rows.filter((r) => r.alarm !== null).length, rows.length]])),
+      firedBy: { cpu: kind('cpu'), memory: kind('memory'), latency: kind('latency_ms'), errors: kind('error_rate') },
+      oneService: fired.filter((r) => new Set(r.fired.map((x) => x.split(' ')[0])).size === 1).length,
+      objected: objected(fired),
+    },
+    rootHidden: {
+      n: hidden.length, fired: hiddenFired.length, wrong: hiddenFired.filter((r) => !truth.get(r.case_id).has(fold(r.rule_top))).length,
+      callsHidden: hiddenFired.filter((r) => r.calls_hidden).length, objected: objected(hiddenFired),
+      outagesFired: outages.length, right: right.length, rightObjected: objected(right, (r) => r.visible),
+      wrongRule: wrong.length, wrongObjected: objected(wrong, (r) => r.visible),
+    },
+  };
+}
+
+export const STABILITY_RUNS = 3;
+
+/** The controls on Claude (eval/controls.mjs), or null while there are no records: on a quiet window and with the
+    cause out of sight, how often it named a service on its own (answered) or handed over; and for outages run
+    STABILITY_RUNS times, in how many every run gave the same answer (or hand-over), and the same first suspect. */
+export function aiControls(rows = existsSync(new URL('controls-ai.jsonl', DIR)) ? load('controls-ai.jsonl') : null) {
+  if (!rows) return null;
+  const ok = rows.filter((r) => !r.error);
+  const named = (control) => {
+    const runs = ok.filter((r) => r.control === control);
+    const fired = runs.filter((r) => r.alarm !== null);
+    return { n: runs.length, fired: fired.length, answered: fired.filter((r) => r.answer).length, handedOver: fired.filter((r) => !r.answer).length };
+  };
+  const cases = Object.values(Object.groupBy(ok.filter((r) => r.control === 'stability'), (r) => r.case_id))
+    .filter((runs) => runs.length === STABILITY_RUNS);
+  const same = (pick) => cases.filter((runs) => new Set(runs.map(pick)).size === 1).length;
+  return { noFault: named('no-fault'), rootHidden: named('root-hidden'),
+    stability: { cases: cases.length, sameAnswer: same((r) => r.answer), sameTop: same((r) => r.top) } };
+}
+
 export function figures() {
   const re2 = truthOf(folded(load('re2-truth.jsonl')));
   const sherlog = folded(load('re2-sherlog.jsonl'));
@@ -102,6 +153,8 @@ export function figures() {
       appPath: Object.fromEntries([['graph', true], ['noGraph', false]].map(([k, g]) =>
         [k, appPath(folded(load('re2-app-path.jsonl')).filter((r) => r.graph === g), re2)])),
       appPathBands: appPathBands(folded(load('re2-app-path.jsonl')), re2),
+      controls: controls(re2),
+      controlsAi: aiControls(),
     },
     opsLite: {
       sherlog: ac1(load('ops-lite-sherlog.jsonl'), ops),

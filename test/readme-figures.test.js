@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { figures, load } from '../eval/score.mjs';
+import { figures, load, STABILITY_RUNS } from '../eval/score.mjs';
 import { BANDS, METRICS_ONLY } from '../src/calibration.js';
 
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
@@ -63,4 +63,33 @@ test('the cost per investigation the README quotes is what the records metered',
   says(`a median ${usd(median, 4)} and a mean ${usd(mean, 3)}. One in ten cost more than ${usd(p90, 2)}`);
   says(`the most was ${usd(max, 2)}`);
   says(`100 investigations a month use ${usd(mean * 100, 2)} of model calls`);
+});
+
+test('the README figures for the controls with nothing to find are what their records give', () => {
+  const { noFault: q, rootHidden: h } = f.re2.controls;
+  assert.equal(q.n, 252);
+  assert.equal(h.n, 252);
+  const [ob, ss, tt] = ['ob', 'ss', 'tt'].map((s) => q.bySystem[s]);
+  says(`Sherlog's alarm fired on ${q.fired} of the ${q.n} (${q.pct}%): ${ob[0]} of ${ob[1]}, ${ss[0]} of ${ss[1]} and ${tt[0]} of ${tt[1]} on the three systems, against all ${h.outagesFired} of the outages`);
+  assert.equal(h.outagesFired, h.n, 'the alarm fires on every outage');
+  says(`In ${q.oneService} of the ${q.fired} a single service set it off; the readings were CPU in ${q.firedBy.cpu}, memory in ${q.firedBy.memory}, latency in ${q.firedBy.latency} and error rate in ${q.firedBy.errors}`);
+  says(`The blast-radius check objected in ${q.objected} of the ${q.fired}:`);
+  assert.equal(h.wrong, h.fired, 'with the cause hidden, every service named is wrong');
+  says(`The alarm still fired on ${h.fired}, and the no-AI rule named a wrong service on all ${h.wrong}; on ${h.callsHidden} that service calls the hidden cause directly`);
+  says(`The blast-radius check objected in ${h.objected} of the ${h.fired}; in the rest the wrong service explained every abnormal service`);
+  says(`With the cause in view it objects to ${h.wrongObjected} of the rule's ${h.wrongRule} wrong answers, and to ${h.rightObjected} of its ${h.right} right ones`);
+});
+
+test('the README states AI figures for those controls only once eval/controls.mjs has recorded them', () => {
+  const ai = f.re2.controlsAi;
+  const pending = 'Not measured yet: what Claude does with these.';
+  if (ai === null) {
+    says(pending);
+    return;
+  }
+  assert.ok(!readme.includes(pending), 'the README should no longer say the AI controls are not measured');
+  const { noFault: q, rootHidden: h, stability: s } = ai;
+  says(`On the ${q.fired} quiet windows where the alarm fired, Claude named a service on its own ${q.answered} times and handed over ${q.handedOver}`);
+  says(`With the cause out of sight, on the ${h.fired} outages where the alarm fired, it named a (wrong) service on its own ${h.answered} times and handed over ${h.handedOver}`);
+  says(`Investigated ${STABILITY_RUNS} times each, ${s.sameAnswer} of ${s.cases} outages got the same answer (or hand-over) every time, and ${s.sameTop} the same first suspect`);
 });
