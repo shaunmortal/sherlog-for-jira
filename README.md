@@ -247,6 +247,38 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
     stops 14, with no truth in this repository to say how many were right; on the simulator's 176 outages, the
     demo store's shop, 3; on the demo store's six outages and the sample, none. The held-out quiet windows' telemetry
     is not committed (its size): of these records, theirs are the only ones CI cannot recompute.
+- **A guard on "very likely": measured, and not shipped.** Could a verdict be kept from saying "very likely" when no
+  service's latency or error rate is abnormal? Six variants, and the bar each had to pass, were written down before
+  any was measured ([`docs/very-likely-cap-protocol.md`](docs/very-likely-cap-protocol.md)). Each reads latency and
+  error rate by the engine's own rules, with nothing tuned and no model call
+  ([`eval/very-likely-cap.mjs`](eval/very-likely-cap.mjs), records in
+  [`eval/records/very-likely-cap.jsonl`](eval/records/very-likely-cap.jsonl)). None passed, so none ships.
+
+  | If no service's latency or error rate is abnormal… | Quiet windows | Cause out of sight | Real outages, design | Real outages, held out |
+  |---|---:|---:|---:|---:|
+  | in the last minute read: "likely" at most | 12 of 13 | 3 of 13 | 4 of 98 | **10 of 123 (8.1%)** |
+  | in the window Claude read: "likely" at most | 12 of 13 | 2 of 13 | 16 of 98 | 18 of 123 |
+  | at an entry point, in that window: "likely" at most | 13 of 13 | 10 of 13 | 60 of 98 | 106 of 123 |
+  | in the service named, in that window: "likely" at most | 10 of 13 | 1 of 13 | 19 of 98 | 33 of 123 |
+  | in the last minute read: hand over | 22 of 28 | 5 of 27 | 6 of 135 | 12 of 157 |
+  | in the window Claude read: hand over | 23 of 28 | 3 of 27 | 18 of 135 | 19 of 157 |
+
+  - **What it counts.** "Likely" at most: of the services Claude named on its own at "very likely" (each wrong, on a
+    quiet window or with the cause out of sight), and of its right answers given alone at "very likely" on real
+    outages, how many it would have said "likely". Hand over: the same, of every service named and every right answer
+    given alone. Design: the 60 cases Claude ran on this app's path, the real outages counted over metrics with the
+    call graph, without it, and with Loki's logs. Held out: the other 192 outages, with the engine of record's
+    verdicts, as Claude has not run this app's path on them.
+  - **The bar.** "Likely" at most had to change at least 7 of the 13 on quiet windows and at most 5% of the right
+    answers in each real-outage column; a hand-over, at least 14 of the 28 and at most 2%.
+  - **The closest, and why it failed.** The last minute read is the reading "nothing stands out" uses. It shows no
+    latency or error rate abnormal on most quiet windows (37 of the 46 where the alarm fired, 122 of the 148 held
+    out), and on 15 of the 252 outages, 14 of them disk or socket faults, where Claude was mostly right and sure. That
+    cost failed it, on the held-out outages alone. Applied, it would have kept the bands a verdict quotes in order
+    (from metrics alone, "very likely" right 59 times in 60, "likely" 26 in 29).
+  - So a verdict on a quiet window can still say "very likely". What stands against that is still "nothing stands
+    out", off unless an admin turns it on, and that an incident is opened by a person or an alert, not by Sherlog's
+    alarm.
 
 **Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
 a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own
@@ -344,7 +376,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 - Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
   reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
   lists it). The optional lab's host is the other reason. The [Forge-only edition](#forge-only-edition-runs-on-atlassian),
-  a separate app that reads no store and has no lab, can be.
+  a separate app that reads no store and has no lab, is: `forge eligibility` reports its deployed version
+  eligible.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
 
@@ -675,7 +708,8 @@ needs nothing more, and by hand Sherlog never edits your workflows.
 ## Forge-only edition (Runs on Atlassian)
 
 [`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog with a manifest of its own, registered as a
-separate app, that fetches nothing over the internet, so it can be eligible for Runs on Atlassian. Its `src/` and
+separate app, that fetches nothing over the internet, and `forge eligibility` reports it eligible for Runs on
+Atlassian ([below](#forge-only-edition-runs-on-atlassian)). Its `src/` and
 `static/` are links to this repository's own, so both editions run the same code. Its functions come from
 [`src/forge-only.js`](src/forge-only.js), which turns on one switch ([`src/edition.js`](src/edition.js)) before
 Jira calls anything.
@@ -704,6 +738,11 @@ Jira calls anything.
 
   It needs no Forge variables. `forge lint` in the folder works once the app is registered: its server-side check
   needs the app id.
+- **Checked on the platform.** The edition is registered as its own app
+  (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
+  answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
+  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
+  production check follows its production deploy.
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
@@ -721,7 +760,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,225 tests with no login, in about half a minute: 4,223 pass, and 2 are marked todo because they record
+`npm test` runs 4,233 tests with no login, in about half a minute: 4,231 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -729,7 +768,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 919 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
+| Unit and integration | 927 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
 | Rendered UI | 86 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
@@ -791,7 +830,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,225 tests, no login
+npm test                                            # 4,233 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
