@@ -319,7 +319,9 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
-  For the resolve gate it also keeps when the gate last ran, on which work item and what it decided.
+  For the resolve gate it also keeps when the gate last ran, on which work item and what it decided, and, once an
+  admin adds it from settings, which project, work types, workflows and transitions Sherlog changed (their IDs and
+  names), so that **Remove the gate** undoes only that.
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
   each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
   abnormal metric, the same two levels and a 24-point outline of the 10 minutes, plus the outline after a fix check
@@ -399,7 +401,7 @@ by itself when the request is marked done.
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), see whether the resolve gate has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
@@ -407,13 +409,19 @@ by itself when the request is marked done.
 | `rovo:mcp` | The same 6 tools for MCP clients through Atlassian's MCP server |
 | `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off; stricter if an admin chooses: it fails closed, and the person who signed off cannot resolve ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 
-Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`, and
-for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `read:graph:pull-request:external`.
+Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`,
+for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `read:graph:pull-request:external`, and
+`manage:jira-configuration` ("Manage Jira global settings") for **Add the resolve gate for me**: Jira's workflow
+endpoints ask for it to read a workflow, see which projects use it and which validators it offers, and update it. It
+is used only there, as the app, after Sherlog checks that the person clicking is a Jira admin, and only on the
+workflows of the incident project they pick.
 Egress: Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's.
 
-**A major version.** Adding the Teamwork Graph scopes is a scope change, so this is a new major version of the app
-([Forge versions](https://developer.atlassian.com/platform/forge/versions/)). A site that already has Sherlog keeps
-its version, without the Teamwork Graph line, until an admin approves the new scopes; a new install gets it at once.
+**A major version.** Adding the Teamwork Graph scopes and `manage:jira-configuration` is a scope change, so this is a
+new major version of the app ([Forge versions](https://developer.atlassian.com/platform/forge/versions/)). A site that
+already has Sherlog keeps its version, without the Teamwork Graph line or the one-click gate, until an admin approves
+the new scopes; a new install gets them at once. The Forge-only edition has the same scopes: they are Atlassian's
+own APIs, with no egress.
 Atlassian requires an organization admin to install an app with Teamwork Graph scopes.
 
 ### Teamwork Graph: the deploy and pull request
@@ -576,22 +584,60 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
 ## Optional: keep incidents open until the fix is verified
 
 The **Sherlog fix check** validator stops an incident from being resolved while Sherlog's answer from monitoring
-waits on its fix check. It is off until a Jira admin adds it to a workflow:
+waits on its fix check. It is off until a Jira admin adds it, in one click or by hand.
+
+**One click.** In **Sherlog settings**, a Jira admin picks the **Incident project** (already picked when only one
+project has a work type whose name says incident, the rule Sherlog uses for incidents) and clicks **Add the resolve
+gate for me**. Sherlog, as the app, after checking that the person asking is a Jira admin:
+1. reads the project's incident work types, and the workflow each uses (`POST /rest/api/3/workflows`, by project and
+   work type);
+2. refuses, changing nothing and saying why, a workflow that is read-only (such as Jira's built-in one), one that
+   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition into a status
+   in the Done category, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
+3. adds Sherlog fix check to each transition into a Done-category status that lacks it (not the create transition),
+   sending each workflow back as it read it, with that one validator more, at the version it read, so a change made
+   meanwhile is refused rather than overwritten (`POST /rest/api/3/workflows/update`). The workflow's history shows
+   "Sherlog added its fix check validator to Resolve, Close."
+
+It says exactly what it changed: "Added Sherlog fix check to "Incident workflow": Resolve, Close. Nothing else in the
+workflow changed." A second click finds it already there and changes nothing. Settings then say "Resolve gate: on for
+INC, fails open" with the workflow and transitions, and an incident's **Root cause** glance has one line, "Resolve gate
+on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel."
+**Remove the gate** takes off only the validators Sherlog added, from the transitions it added them to: one an admin
+added by hand stays. Sherlog keeps one project's gate at a time. Every failure is said in words, with what Sherlog
+was doing; Jira's own error is quoted.
+
+**Team-managed and company-managed.** Both go through the same endpoints: Jira's reference gives a workflow's scope as
+"`GLOBAL` for company-managed projects and `PROJECT` for team-managed projects", and its update takes both. A
+team-managed project's workflow is its own, so no other project is asked about; a company-managed workflow is changed
+only when no other project uses it. The validator itself is offered to both kinds (`projectTypes` in the manifest).
+The validator runs on every work type that shares the workflow, and lets through any work item Sherlog has not
+answered from monitoring.
+
+**Checked against Jira's documentation, not yet on a live site.** The endpoints and the validator's shape
+(`forge:expression-validator`, keyed by its ARI) are from Jira Cloud's REST API v3 reference, and the tests answer
+them with a fake Jira. After deploying to the development site and approving the new scope, check: the project list;
+an Add on a company-managed project with its own workflow, then the workflow editor (Sherlog fix check on each
+transition into Done, every other rule, screen and property unchanged, the change summary in its history); that
+resolving an incident Sherlog answered from monitoring is then blocked (settings then say "seen working"); a second
+Add ("already on"); Remove (only Sherlog's validators gone); a shared workflow and Jira's built-in one (refused); and
+the same on a team-managed project. If Jira refuses the app (401 or 403), its app user lacks the permission to edit
+workflows, and the gate is added by hand until that is fixed.
+
+**By hand,** as a fallback or for a workflow Sherlog refuses:
 1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
    project), then edit it.
-2. Select the transition that resolves an incident, for example the one to **Resolved** or **Done**.
+2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**.
 3. Add a rule, a validator, and pick **Sherlog fix check**.
 4. Save or publish the workflow.
 
-It can go on the workflows of company-managed and team-managed projects: Sherlog's manifest declares both
-(`projectTypes`). Forge offers an app's validator to company-managed workflows only unless the app declares
-team-managed too, so another app's validator can be missing from a team-managed project's editor. Forge's
-documentation says an app's validator is added in Jira's new workflow editor. We have checked this against that
-documentation and Sherlog's manifest, not on a live team-managed project.
+Forge offers an app's validator to company-managed workflows only unless the app declares team-managed too, so
+another app's validator can be missing from a team-managed project's editor. Forge's documentation says an app's
+validator is added in Jira's new workflow editor.
 
 **Seen working.** Once the gate has run, **Sherlog settings** shows when, on which work item and what it decided, for
-example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says "Resolve
-gate: not seen yet" with the steps above. Sherlog keeps only that: the last run's time, work item and decision.
+example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says nothing of
+it. Sherlog keeps only that: the last run's time, work item and decision.
 
 What a person then sees:
 - **Blocked.** Resolving an incident whose fix Sherlog has not verified shows Jira's error with the next step, for
@@ -623,7 +669,8 @@ and clicks **Save**:
   the gate is also set to fail closed. The panel says so before and after someone signs off.
 
 It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
-change. It needs no new permission: Sherlog never edits your workflows, so an admin adds the rule by hand.
+change. Adding it for you needs `manage:jira-configuration` ([permissions](#modules)); the gate itself
+needs nothing more, and by hand Sherlog never edits your workflows.
 
 ## Forge-only edition (Runs on Atlassian)
 
@@ -674,7 +721,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,186 tests with no login, in about half a minute: 4,184 pass, and 2 are marked todo because they record
+`npm test` runs 4,225 tests with no login, in about half a minute: 4,223 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -682,14 +729,17 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 888 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 78 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out", resolve gate and Loki fields, and the Forge-only edition's panel and settings page |
+| Unit and integration | 919 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
+| Rendered UI | 86 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
   at a time, and checks that some test fails: 622 of 627 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.8% of branches, 99.6% of functions. The pages are
+  Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
+  410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
+  reads the same.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.9% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -741,7 +791,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,186 tests, no login
+npm test                                            # 4,225 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
