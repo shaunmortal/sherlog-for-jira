@@ -194,8 +194,8 @@ test('on a busy site the dashboard lists the newest 300 runs by time, whatever o
 });
 
 test('runs kept before the index get their rows once, on the first read after the update', async (t) => {
-  store.set('run:ZED-1', { phase: 'done', kind: 'sample', updatedAt: 5, verdict: { answer: 'db', causes: [] } });
-  store.set('run:ABC-1', { phase: 'done', kind: 'sample', updatedAt: 9, verdict: { answer: 'cache', causes: [] } });
+  store.set('run:ZED-1', { phase: 'done', kind: 'sample', updatedAt: 5_000, verdict: { answer: 'db', causes: [] } });
+  store.set('run:ABC-1', { phase: 'done', kind: 'sample', updatedAt: 9_000, verdict: { answer: 'cache', causes: [] } });
   store.set('run:ABC-2', { phase: 'queued', kind: 'sample' }); // no time kept: listed last
   jira = async (path) => seesAll(path);
   const { kvs } = await import('@forge/kvs');
@@ -203,7 +203,7 @@ test('runs kept before the index get their rows once, on the first read after th
 
   assert.deepEqual((await call('dashboard')).runs.map((r) => r.issueKey), ['ABC-1', 'ZED-1', 'ABC-2']);
   assert.deepEqual([store.get('run-times/ZED-1'), store.get('run-times/ABC-1'), store.get('run-times/ABC-2')],
-    [{ updatedAt: 5 }, { updatedAt: 9 }, { updatedAt: 0 }]);
+    [{ updatedAt: 5 }, { updatedAt: 9 }, { updatedAt: 0 }]); // whole seconds: Forge's integer attribute is 32-bit
   assert.equal(store.get(FILLED).runs, 3);
   await call('dashboard');
   assert.equal(scans.mock.callCount(), 1, 'never scanned again');
@@ -263,7 +263,7 @@ test('a run is kept with its time in the index, in one write, from its start to 
   const at = Date.parse('2026-12-05T09:00:00Z');
   t.mock.timers.enable({ apis: ['Date'], now: at });
   await call('start', { kind: 'sample' });
-  assert.deepEqual(store.get('run-times/INC-1'), { updatedAt: at });
+  assert.deepEqual(store.get('run-times/INC-1'), { updatedAt: Math.floor(at / 1000) }); // whole seconds, as Forge's 32-bit integer takes
   assert.equal(store.get('run:INC-1').updatedAt, at);
 });
 
@@ -380,7 +380,7 @@ test("a new incident's run starts from the store's own firing alert, and the pan
   }
   const run = store.get('run:INC-7');
   assert.equal(run.phase, 'done', run.error);
-  assert.deepEqual(store.get('run-times/INC-7'), { updatedAt: run.updatedAt }); // the verdict's time, kept with it
+  assert.deepEqual(store.get('run-times/INC-7'), { updatedAt: Math.floor(run.updatedAt / 1000) }); // the verdict's time, kept with it, in whole seconds
   assert.equal(run.end, demo.end); // 5 minutes after the alert's start, not the moment the incident was filed
   assert.deepEqual(run.onset, { source: 'alert', alert: 'HighErrorRate', at: activeAt, guard: 0 });
   assert.equal(run.verdict.answer, 'email');

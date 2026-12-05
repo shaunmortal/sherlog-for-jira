@@ -18,11 +18,14 @@ export const historyKey = (issueKey) => `history:${issueKey}`;
 /** The custom entity with one row per issue: when its run was last kept, indexed newest first for the dashboard and
     "Seen before" (storedRuns in src/dashboard-page.js; declared in manifest.yml). */
 export const RUN_TIMES = 'run-times';
+/** A run's time as RUN_TIMES keeps it: whole seconds, since Forge's `integer` attribute is 32-bit and a time in ms does
+    not fit (Forge refuses it: INCORRECT_PROPERTY_TYPE). ponytail: fits until 2038; a `float` attribute then. */
+export const timeRow = (updatedAt) => ({ updatedAt: Math.floor((updatedAt ?? 0) / 1000) });
 /** Keep an issue's run, and its time in RUN_TIMES, in one transaction. Only writes that change `updatedAt` go through
     here: the team's word, a fix check, a review or a rollback request keep the time their run was kept, and its place. */
 export const saveRun = (issueKey, run) => kvs.transact()
   .set(runKey(issueKey), run)
-  .set(issueKey, { updatedAt: run.updatedAt }, { entityName: RUN_TIMES })
+  .set(issueKey, timeRow(run.updatedAt), { entityName: RUN_TIMES })
   .execute();
 const refuseLab = async () => { throw new SherlogError(NO_LAB); };
 /** Sherlog's lab; in the Forge-only edition, a refusal before anything is sent. */

@@ -41,6 +41,12 @@ const MOST_PER_BATCH = 25; // the keys Forge's storage takes at most in one batc
 export function entityStore(store, failed = []) {
   const at = (entityName, key) => (entityName ? `${entityName}/${key}` : key);
   const fail = (why) => { failed.push(why); throw new Error(why); };
+  // Forge's `integer` attribute is 32-bit, and every number an entity of this app keeps is declared `integer`
+  const INT32 = 2 ** 31 - 1;
+  const typed = (entityName, key, value) => {
+    const wrong = entityName && Object.entries(value ?? {}).find(([, v]) => typeof v === 'number' && !(Number.isInteger(v) && Math.abs(v) <= INT32));
+    if (wrong) fail(`${entityName}/${key}: INCORRECT_PROPERTY_TYPE (${wrong[0]} = ${wrong[1]} is not a 32-bit integer)`);
+  };
   const holds = (row, { property, condition, values }) => {
     if (condition !== 'EQUAL_TO') throw new Error(`this fake knows EQUAL_TO only, not ${condition}`);
     return row !== undefined && row[property] === values[0];
@@ -55,6 +61,7 @@ export function entityStore(store, failed = []) {
             fail(`a condition on ${entityName}/${key} does not hold`);
           }
         }
+        for (const { key, value, entityName } of sets) typed(entityName, key, value);
         for (const { key, value, entityName } of sets) store.set(at(entityName, key), structuredClone(value));
       },
     };
@@ -84,6 +91,7 @@ export function entityStore(store, failed = []) {
       value: structuredClone(store.get(at(entityName, key))) })), failedKeys: [] };
   }
   async function batchSet(items) {
+    for (const { key, value, entityName } of batch(items)) typed(entityName, key, value);
     for (const { key, value, entityName } of batch(items)) store.set(at(entityName, key), structuredClone(value));
     return { successfulKeys: items.map(({ key, entityName }) => ({ key, entityName })), failedKeys: [] };
   }
@@ -92,6 +100,7 @@ export function entityStore(store, failed = []) {
     get: async (key) => structuredClone(store.get(at(entityName, key))),
     async set(key, value, options) {
       if (options?.keyPolicy === 'FAIL_IF_EXISTS' && store.has(at(entityName, key))) fail(`${entityName}/${key} exists`);
+      typed(entityName, key, value);
       store.set(at(entityName, key), structuredClone(value));
     },
   });

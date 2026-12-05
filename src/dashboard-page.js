@@ -2,7 +2,7 @@
 import api, { route } from '@forge/api';
 import { kvs, Sort, WhereConditions } from '@forge/kvs';
 import { slim } from './dashboard.js';
-import { RUN_TIMES, json, runKey } from './shared.js';
+import { RUN_TIMES, json, runKey, timeRow } from './shared.js';
 
 const MAX_DASHBOARD_RUNS = 300;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-\d+$/;
@@ -33,7 +33,7 @@ async function fillOlderRuns() {
     if (cursor) query = query.cursor(cursor);
     const page = await query.getMany();
     const rows = page.results.map((r) => ({ entityName: RUN_TIMES, key: r.key.slice(runKey('').length),
-      value: { updatedAt: r.value.updatedAt ?? 0 } }));
+      value: timeRow(r.value.updatedAt) }));
     for (const slice of slices(rows, BATCH)) logFailed('run times not kept', await kvs.batchSet(slice));
     read += page.results.length;
     cursor = page.nextCursor;
