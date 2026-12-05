@@ -187,7 +187,7 @@ function App() {
       </Text>
       <SectionMessage appearance="information" title="No Prometheus to hand?">
         <Stack space="space.100">
-          <Text>Try Sherlog's demo store: a simulated online shop with a different outage every hour, live now.</Text>
+          <Text>Try Sherlog's demo store: a simulated online shop, built into the app, with a different outage each hour.</Text>
           <Button onClick={() => { setUrl(DEMO_URL); setFormKey((k) => k + 1); }}>Use the demo store</Button>
         </Stack>
       </SectionMessage>
@@ -196,6 +196,7 @@ function App() {
         <Textfield key={`url-${formKey}`} id="sherlog-url" defaultValue={url} placeholder="https://prometheus.example.com"
           isInvalid={!!urlProblem} onChange={(e) => setUrl(e.target.value)} />
         {urlProblem && <ErrorMessage>{urlProblem}</ErrorMessage>}
+        {demo && <Text>This address only names Sherlog's demo store. The store is built into the app: nothing is fetched from it.</Text>}
       </Stack>
       {!demo && (
         <>
