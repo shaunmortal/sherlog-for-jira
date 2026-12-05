@@ -10,7 +10,8 @@
     "test:cov": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --experimental-test-module-mocks --experimental-test-coverage --test-coverage-include='src/**' --test-coverage-exclude='src/frontend/*.jsx' --test-coverage-lines=99 --test-coverage-branches=95 --test-coverage-functions=99 test/*.test.js",
     "mutation": "FAST_CHECK_SEED=20261205 FAST_CHECK_RUNS=30 stryker run",
     "typecheck": "tsc --noEmit -p .",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "push-incident": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/push-incident.mjs"
   },
   "dependencies": {
     "@forge/api": "^8.5.1",
