@@ -92,7 +92,7 @@ const LOGS_FENCE = ['<<< log text from the uploaded telemetry >>>', '<<< end of 
 function topAnomalies(inc) {
   const rows = inc.services.flatMap((s) => inc.measured[s].map((m) => [inc.windowZ(s, m), s, m]));
   // Python sorts the (z, service, metric) tuples, largest first
-  rows.sort((a, b) => b[0] - a[0] || (b[1] > a[1]) - (b[1] < a[1]) || (b[2] > a[2]) - (b[2] < a[2]));
+  rows.sort((a, b) => b[0] - a[0] || Number(b[1] > a[1]) - Number(b[1] < a[1]) || Number(b[2] > a[2]) - Number(b[2] < a[2]));
   const top = rows.slice(0, TOP_ANOMALIES_SHOWN);
   const lines = top.map(([z, s, m]) => `${s.padEnd(10)} ${m.padEnd(11)} z=${fixed(z, 1, '+').padStart(6)}   normal `
     + `${general(inc.stats.get(`${s}|${m}`)[0], 4)} -> now ${general(inc.series[s][m][inc.now], 4)}`);

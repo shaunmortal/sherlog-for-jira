@@ -30,7 +30,8 @@ const DRILL_STEPS = [['queued', 'Start'], ['recording', 'Break and record'], ['i
   ['rolling_back', 'Roll back for real'], ['done', 'Verdict']];
 const UPLOAD_STEPS = [['queued', 'Start'], ['investigating', 'Investigate'], ['done', 'Verdict']];
 
-/** Where the run is, as the tracker's stages: done ones visited, this one current. */
+/** Where the run is, as the tracker's stages: done ones visited, this one current.
+    @returns {{ id: string, label: string, percentageComplete: number, status: 'visited' | 'current' | 'unvisited' }[]} */
 function stages(run) {
   const list = ['upload', 'sample', 'monitoring'].includes(run.kind) ? UPLOAD_STEPS : DRILL_STEPS;
   const at = Math.max(0, list.findIndex(([phase]) => phase === run.phase));
@@ -72,7 +73,7 @@ function Feedback({ run, onChange }) {
   if (!['upload', 'sample', 'monitoring'].includes(run.kind) || run.demo) return null;
   if (run.feedback) return <Text>{feedbackLine(run.feedback)}</Text>;
   const send = async (right) => {
-    const r = await invoke('feedback', { right, cause });
+    const r = /** @type {{ refused?: string }} */ (await invoke('feedback', { right, cause }));
     if (r?.refused) setNote(r.refused);
     else if (isRun(r)) onChange(r);
   };
@@ -219,7 +220,11 @@ function App() {
   const [source, setSource] = useState(null);
   const [history, setHistory] = useState([]);
   const [incident, setIncident] = useState(null); // a real incident: no demos here (null while asking)
-  const refresh = () => invoke('get').then((r) => setRun(isRun(r) ? r : null)).catch((e) => {
+  const [readAt, setReadAt] = useState(0); // when the run was last read
+  const refresh = () => invoke('get').then((r) => {
+    setRun(isRun(r) ? r : null);
+    setReadAt(Date.now());
+  }).catch((e) => {
     setNotice(e.message);
     setRun((was) => (was === undefined ? null : was));
   });
@@ -231,11 +236,11 @@ function App() {
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
     invoke('source:status').then((r) => setSource(r || { connected: false })).catch(() => setSource({ connected: false }));
     // unknown counts as not an incident: the server refuses a demo on a real one anyway
-    invoke('realIncident').then((r) => setIncident(!!r?.real)).catch(() => setIncident(false));
+    invoke('realIncident').then((/** @type {{ real: boolean }} */ r) => setIncident(!!r?.real)).catch(() => setIncident(false));
   }, []);
 
   const unfinished = isRun(run) && !['done', 'failed'].includes(run.phase);
-  const stalled = unfinished && Date.now() - (run.updatedAt || 0) > STALE_MS;
+  const stalled = unfinished && readAt - (run.updatedAt || 0) > STALE_MS; // no progress for that long when last read
   const working = unfinished && !stalled;
   useEffect(() => {
     if (!working) return undefined;
@@ -245,7 +250,7 @@ function App() {
 
   const onStart = async (request) => {
     setNotice(null);
-    const state = await invoke('start', request);
+    const state = /** @type {{ refused?: string }} */ (await invoke('start', request));
     if (state?.refused) setNotice(state.refused);
     if (isRun(state)) {
       setRun(state);

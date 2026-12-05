@@ -1,0 +1,237 @@
+// The issue panel (src/frontend/panel.jsx, with verdict.jsx and evidence.jsx inside it) rendered as Forge renders it,
+// each resolver answered as src/index.js answers it: what a person sees for a verdict, a hand-over, a run in
+// progress and an error, and what their clicks send.
+import { test, mock, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { DONE, FAILED, HANDED, PANEL_OPENS, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
+import { cleanFeedback } from '../src/feedback.js';
+import { slim } from '../src/dashboard.js';
+import { windowEnd } from '../src/settings.js';
+
+const POLL_MS = 3000;
+const TRY_DEMO = 'Try Sherlog on a demo (no outage of your own needed)';
+
+// no real interval ever runs: a run in progress polls on the mocked clock, ticked by the test that needs it
+beforeEach(() => mock.timers.enable({ apis: ['setInterval'] }));
+afterEach(() => mock.timers.reset());
+
+test('a finished verdict leads with the answer, how sure in words, and the checks it passed', async () => {
+  answer({ ...PANEL_OPENS, get: DONE, spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  assert.equal(panel.headings()[0], 'Root cause: cache');
+  assert.match(panel.text(), /^Very likely: suspects this sure were right 165 times in 167 on 252 real outages\.$/m);
+  assert.deepEqual(panel.lozenges().slice(0, 2), ['✓ Citations checked by code', '✓ Explains all 4 abnormal services']);
+  assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
+  // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
+  assert.ok(panel.buttons().includes('Investigate again, try a demo'));
+  assert.ok(!panel.headings().includes('Investigate this incident'));
+  assert.match(panel.text(), /Also added to this issue as an internal comment\./);
+});
+
+test("the verdict's tabs: why, what was ruled out and why, the read-only calls, and the drafts", async () => {
+  answer({ ...PANEL_OPENS, get: DONE, spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  const [why, ruledOut, evidence, drafts] = panel.all('TabPanel').map(panel.within);
+
+  assert.match(why.text(), /^Why cache: Its latency jumped from about 2 ms to 402 ms/m);
+  assert.match(why.text(), /^Latency of cache \(ms\)$/m); // the chart's title
+  assert.match(why.text(), /^Latency of cache rose from about 2\.03 ms to 402 ms during the incident's 10 minutes\.$/m);
+  assert.match(why.text(), /^The first look: Plain rules, with no AI, put cache first\. Claude agreed/m);
+
+  assert.deepEqual(ruledOut.texts('Code'), ['cart', 'checkout']);
+  assert.deepEqual(ruledOut.lozenges(), ['Affected by cache', 'Affected by cache']);
+  assert.match(ruledOut.text(), /^It calls cache \(through cart\), so its latency can come from cache$/m);
+
+  assert.deepEqual(evidence.texts('Code'), ['c1', 'c2', 'c3']);
+  assert.match(evidence.text(), /^Read the latency of cache\nNormal 2\.03, now 402: abnormal since 10 s before the alarm\n✓ cache$/m);
+  assert.match(evidence.text(), /^Checked what cart calls, and what calls it\ncart: its latency is abnormal\n✓ cart$/m);
+  assert.match(evidence.text(), /^✓ cache cites c1, c2: c1, c2 show cache abnormal$/m);
+
+  assert.deepEqual(drafts.messages().map((m) => [m.title, m.text]), [
+    ['Drafts only', 'Sherlog sends nothing. A person reviews these, then sends or edits them.'],
+    ['Check before sending', 'mentions cache, also an internal service name'],
+  ]);
+  assert.deepEqual(drafts.headings(), ['Ticket note', 'Customer update']);
+  assert.deepEqual(drafts.lozenges(), ['Draft', 'Draft for a person to send']);
+  assert.ok(drafts.texts('Text').includes(DONE.verdict.customer_update));
+});
+
+test('a hand-over names no root cause: it says why, who the first suspect was, and rules nothing out', async () => {
+  answer({ ...PANEL_OPENS, get: HANDED, spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  assert.equal(panel.headings()[0], 'Handed to a person');
+  assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
+  assert.match(panel.text(), /^Confidence 70% is below 80%\.$/m);
+  assert.match(panel.text(), /^First suspect: cache\. Unsure: suspects this sure were right 24 times in 38 on 252 real outages\.$/m);
+  assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (0)', 'Evidence (3)', 'Drafts']);
+  const ruledOut = panel.within(panel.all('TabPanel')[1]);
+  assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
+  assert.deepEqual(ruledOut.all('Row'), []);
+  assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /m);
+});
+
+test('while Sherlog works: where it is, what it is doing, and the no-AI first look, with no controls to start again', async () => {
+  answer({ ...PANEL_OPENS, get: RUNNING });
+  const panel = await openPage('panel');
+  const [tracker] = panel.all('ProgressTracker');
+  assert.deepEqual(tracker.props.items.map((s) => [s.label, s.status]), [['Start', 'visited'], ['Investigate', 'current'], ['Verdict', 'unvisited']]);
+  assert.match(panel.text(), /^Claude is investigating with read-only tools; plain code checks every call it cites…$/m);
+  assert.match(panel.text(), /^2 read-only calls so far$/m);
+  const [firstLook] = panel.messages();
+  assert.equal(firstLook.title, 'First look, by plain rules: no AI yet');
+  assert.match(firstLook.text, /1\. cache: latency about 402 ms, normally 2\.03 ms/);
+  assert.match(firstLook.text, /3\. checkout: latency about 553 ms, normally 143 ms/);
+  assert.deepEqual(panel.buttons(), []);
+});
+
+test("while Atlassian's Claude is busy, the panel says when Sherlog tries again", async () => {
+  // as the queue consumer saves a run it puts back on the queue (retryLater in src/index.js)
+  answer({ ...PANEL_OPENS, get: { phase: 'queued', kind: 'sample', startedAt: Date.now() - 90_000, retry: { attempt: 2, of: 4, wait: 75 },
+    requestId: RUNNING.requestId, by: 'person', updatedAt: Date.now() - 1_000 } });
+  const panel = await openPage('panel');
+  assert.match(panel.text(), /^Atlassian's Claude is busy, so Sherlog tries again in about 2 min \(attempt 2 of 4\)\.$/m);
+  assert.deepEqual(panel.all('ProgressTracker')[0].props.items.map((s) => s.status), ['current', 'unvisited', 'unvisited']);
+});
+
+test('a run in progress is read again every 3 seconds, and its verdict replaces the progress when it is done', async () => {
+  let stored = RUNNING;
+  answer({ ...PANEL_OPENS, get: () => stored, spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  assert.equal(panel.all('ProgressTracker').length, 1);
+  stored = DONE;
+  mock.timers.tick(POLL_MS - 1);
+  await settle();
+  assert.equal(panel.all('ProgressTracker').length, 1, 'not read again before 3 seconds');
+  mock.timers.tick(1);
+  await settle();
+  assert.equal(panel.all('ProgressTracker').length, 0);
+  assert.equal(panel.headings()[0], 'Root cause: cache');
+});
+
+test('a run with no progress for 8 minutes has stopped: the panel says so, stops reading it, and offers to start again', async () => {
+  answer({ ...PANEL_OPENS, get: { ...RUNNING, updatedAt: Date.now() - 9 * 60_000 } });
+  const panel = await openPage('panel');
+  assert.deepEqual(panel.messages().map((m) => [m.appearance, m.text]),
+    [['warning', 'The last run stopped without finishing. Start it again below.']]);
+  assert.equal(panel.all('ProgressTracker').length, 0);
+  assert.ok(panel.headings().includes('Investigate this incident'));
+  const reads = calls.filter((c) => c.key === 'get').length;
+  mock.timers.tick(POLL_MS);
+  await settle();
+  assert.equal(calls.filter((c) => c.key === 'get').length, reads);
+});
+
+test('a run that failed says so with its reason, and the controls to start again are open', async () => {
+  answer({ ...PANEL_OPENS, get: FAILED });
+  const panel = await openPage('panel');
+  assert.deepEqual(panel.messages(), [{ title: 'The run did not finish', appearance: 'error', text: FAILED.error }]);
+  assert.ok(panel.headings().includes('Investigate this incident'));
+  assert.ok(panel.buttons().includes(TRY_DEMO));
+});
+
+test('when the verdict cannot be read, the panel says why and still offers to investigate', async () => {
+  answer({ ...PANEL_OPENS, get: () => { throw new Error('There was an error invoking the function - Function timed out'); } });
+  const panel = await openPage('panel');
+  assert.deepEqual(panel.messages(), [{ title: undefined, appearance: 'warning', text: 'There was an error invoking the function - Function timed out' }]);
+  assert.ok(panel.headings().includes('Investigate this incident'));
+});
+
+test('the panel shows a spinner until the verdict is read', async () => {
+  answer({ ...PANEL_OPENS, get: () => new Promise(() => {}) });
+  const panel = await openPage('panel');
+  assert.equal(panel.text(), "Reading Sherlog's verdict on this issue");
+  assert.equal(panel.all('Spinner').length, 1);
+});
+
+test('with monitoring connected, a person picks when it started and investigates; the panel then follows the run', async () => {
+  const queued = { phase: 'queued', kind: 'monitoring', requestId: '1-a', by: 'person', startedAt: Date.now(), updatedAt: Date.now() };
+  answer({ ...PANEL_OPENS, 'source:status': { connected: true, demo: false, auto: true }, start: queued });
+  const panel = await openPage('panel');
+  assert.match(panel.text(), /^Sherlog reads 10 minutes of your monitoring, from 5 minutes before the incident started, and investigates them\. New incidents are investigated this way as they are created\.$/m);
+  assert.match(panel.text(), /attach a telemetry export of the outage/);
+  await panel.choose('When did it start?', 30);
+  await panel.click('Investigate from monitoring');
+  const [started] = calls.filter((c) => c.key === 'start');
+  assert.equal(started.payload.kind, 'monitoring');
+  assert.ok(Math.abs(started.payload.end - windowEnd(30)) < 5, 'reads the 10 minutes from 5 before the time picked');
+  assert.match(panel.text(), /^Queued\. Sherlog starts in a few seconds…$/m);
+  assert.ok(!panel.headings().includes('Investigate this incident'));
+});
+
+test('a start Sherlog refuses is said, and the panel stays as it was', async () => {
+  answer({ ...PANEL_OPENS, meta: { labOn: true, services: [], faults: [] },
+    start: { refused: 'This site has used its 30 investigations for today. Try again tomorrow.' } });
+  const panel = await openPage('panel');
+  await panel.click(TRY_DEMO);
+  await panel.click('Investigate a sample outage (about a minute)');
+  assert.deepEqual(calls.find((c) => c.key === 'start').payload, { kind: 'sample' });
+  assert.deepEqual(panel.messages().map((m) => [m.appearance, m.text]),
+    [['warning', 'This site has used its 30 investigations for today. Try again tomorrow.']]);
+  assert.equal(panel.all('ProgressTracker').length, 0);
+});
+
+test('with a telemetry file attached, the panel offers to investigate it by name', async () => {
+  answer({ ...PANEL_OPENS, attachments: [{ id: '10041', filename: 'checkout-outage.json', size: 51234 }], start: { refused: 'stop here' } });
+  const panel = await openPage('panel');
+  assert.doesNotMatch(panel.text(), /attach a telemetry export/);
+  await panel.click('Investigate checkout-outage.json');
+  assert.deepEqual(calls.find((c) => c.key === 'start').payload, { kind: 'upload', attachmentId: '10041' });
+});
+
+test('a person says Sherlog was wrong and names the real cause; the panel then shows what the team said', async () => {
+  answer({ ...PANEL_OPENS, get: DONE, spaces: { spaces: [] },
+    feedback: (payload) => ({ ...DONE, feedback: { ...cleanFeedback(payload, DONE), at: Date.now() } }) });
+  const panel = await openPage('panel');
+  assert.ok(panel.headings().includes('Was Sherlog right?'));
+  await panel.click('No');
+  assert.deepEqual(panel.options('What was the real cause?'), ['cache', 'cart', 'checkout', 'frontend', 'Something else']);
+  await panel.choose('What was the real cause?', 'cart');
+  await panel.click('Save');
+  assert.deepEqual(calls.find((c) => c.key === 'feedback').payload, { right: false, cause: 'cart' });
+  assert.match(panel.text(), /^The team marked this verdict wrong: the real cause was cart\.$/m);
+  assert.ok(!panel.headings().includes('Was Sherlog right?'));
+});
+
+test('on a real incident no demo is offered, only the way to a practice incident', async () => {
+  answer({ ...PANEL_OPENS, realIncident: { real: true } });
+  const panel = await openPage('panel');
+  assert.ok(!panel.buttons().includes(TRY_DEMO));
+  assert.ok(panel.buttons().includes('Create a demo incident'));
+  assert.match(panel.text(), /^New to Sherlog\? Demos never run on a real incident\./m);
+});
+
+test('the demos ask the lab what it can break only when opened, and a drill needs a service and a fault', async () => {
+  answer({ ...PANEL_OPENS, meta: { labOn: true, services: ['cart', 'payment'], faults: ['latency', 'errors'] }, start: { refused: 'stop here' } });
+  const panel = await openPage('panel');
+  assert.ok(!calls.some((c) => c.key === 'meta'), 'opening the panel calls no one');
+  await panel.click(TRY_DEMO);
+  assert.ok(calls.some((c) => c.key === 'meta'));
+  assert.ok(panel.headings().includes('Try Sherlog on a demo'));
+  assert.ok(panel.isDisabled('Break it for real'));
+  assert.ok(!panel.isDisabled('Summon Moriarty'));
+  await panel.choose('Service to break', 'payment');
+  await panel.choose('Fault', 'latency');
+  assert.ok(!panel.isDisabled('Break it for real'));
+  await panel.click('Break it for real');
+  assert.deepEqual(calls.find((c) => c.key === 'start').payload, { kind: 'drill', service: 'payment', fault: 'latency' });
+});
+
+test('with the lab switched off, its drills are disabled and the panel says why', async () => {
+  answer({ ...PANEL_OPENS, meta: { labOn: false, services: [], faults: [] } });
+  const panel = await openPage('panel');
+  await panel.click(TRY_DEMO);
+  assert.match(panel.text(), /^The real-system lab is switched off on the Sherlog server right now\.$/m);
+  assert.ok(panel.isDisabled('Break it for real'));
+  assert.ok(panel.isDisabled('Summon Moriarty'));
+  assert.ok(!panel.isDisabled('Investigate a sample outage (about a minute)'));
+});
+
+test("earlier runs wait behind the verdict's one button, and list what each found", async () => {
+  const earlier = { ...slim('run:INC-7', { ...DONE, feedback: { right: true, cause: null } }), updatedAt: Date.UTC(2026, 11, 4, 9, 30) };
+  answer({ ...PANEL_OPENS, get: DONE, history: [earlier], spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  await panel.click('Investigate again, try a demo, or see earlier runs (1)');
+  assert.ok(panel.headings().includes('Earlier runs on this issue'));
+  const line = `Sample outage: cache · very likely · Confirmed · ${new Date(earlier.updatedAt).toLocaleString()}`;
+  assert.ok(panel.texts('Text').includes(line), line);
+});

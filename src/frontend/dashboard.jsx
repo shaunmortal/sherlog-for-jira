@@ -7,7 +7,7 @@ import { summarize, toRow } from '../dashboard.js';
 import { CreateDemo } from './create-demo.jsx';
 
 const tile = xcss({
-  borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'border.radius',
+  borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'radius.small',
   padding: 'space.200', minWidth: '180px',
 });
 

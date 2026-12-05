@@ -1,0 +1,156 @@
+// The issue's glance (src/frontend/glance.jsx), "Create a demo incident" (create-demo.jsx) and the site's dashboard
+// (dashboard.jsx), rendered as Forge renders them, each resolver answered as src/index.js answers it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DONE, FAILED, FROM_MONITORING, HANDED, RUNNING, answer, calls, component, h, mount, openPage } from './ui-render.js';
+import { slim } from '../src/dashboard.js';
+import { DEMO_SUMMARY } from '../src/demo.js';
+
+const { CreateDemo } = component('create-demo');
+
+test('the glance shows the root cause as a lozenge, the one-line verdict, and where the rest is', async () => {
+  answer({ get: DONE });
+  const glance = await openPage('glance');
+  assert.deepEqual(glance.lozenges(), ['Root cause: cache']);
+  assert.equal(glance.text(), ['Root cause: cache',
+    'Root cause: cache · very likely · citations checked by code · explains all 4 abnormal services',
+    'The evidence, why not each other service, and the drafts are in the Sherlog panel.'].join('\n'));
+});
+
+test("the glance of a hand-over says so, with the reason and the first suspect", async () => {
+  answer({ get: HANDED });
+  const glance = await openPage('glance');
+  assert.deepEqual(glance.lozenges(), ['Handed to a person']);
+  assert.match(glance.text(), /^Handed to a person: confidence 70% is below 80%\. First suspect: cache \(unsure: /m);
+});
+
+test("the glance says what checking the fix found", async () => {
+  answer({ get: { ...FROM_MONITORING, rollbackKey: 'OPS-42',
+    fixCheck: { at: Date.now(), cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [], auto: 'OPS-42' } } });
+  const glance = await openPage('glance');
+  assert.match(glance.text(), /^Checked by itself when OPS-42 was resolved\. After the team rolled back payment, every reading is back to its healthy baseline: the fix worked\.$/m);
+});
+
+test('the glance before any run, during one, after a failed one, and while it reads', async () => {
+  answer({ get: {} }); // what the bridge hands back for "no run yet"
+  assert.equal((await openPage('glance')).text(), 'Not investigated yet. Investigate it from the Sherlog panel.');
+  answer({ get: RUNNING });
+  assert.equal((await openPage('glance')).text(), 'Sherlog is investigating. The verdict appears here when it is done.');
+  answer({ get: FAILED });
+  assert.equal((await openPage('glance')).text(), `The last run failed: ${FAILED.error}`);
+  answer({ get: () => new Promise(() => {}) });
+  assert.equal((await openPage('glance')).text(), "Reading Sherlog's verdict");
+});
+
+test('a demo incident is created in this project, and its key is linked', async () => {
+  answer({ 'demo:create': { key: 'OPS-43', summary: DEMO_SUMMARY } });
+  const demo = await mount(h(CreateDemo));
+  assert.ok(!calls.some((c) => c.key === 'demo:projects'), 'in a panel, nobody picks a project');
+  await demo.click('Create a demo incident');
+  assert.deepEqual(calls.find((c) => c.key === 'demo:create').payload, {});
+  assert.deepEqual(demo.messages(), [{ title: 'Created OPS-43', appearance: 'success',
+    text: 'Sherlog is investigating it from its demo store; the verdict is there in about a minute. Open OPS-43' }]);
+  assert.equal(demo.all('Link')[0].props.href, '/browse/OPS-43');
+});
+
+test('a demo incident filed but not investigated is a warning that says why', async () => {
+  const refused = "This site has used its 30 investigations for today. Try again tomorrow.";
+  answer({ 'demo:create': { key: 'OPS-43', summary: DEMO_SUMMARY, refused } });
+  const demo = await mount(h(CreateDemo));
+  await demo.click('Create a demo incident');
+  assert.deepEqual(demo.messages().map((m) => [m.title, m.appearance, m.text]), [['Created OPS-43', 'warning', `${refused} Open OPS-43`]]);
+});
+
+test('a demo incident Jira refuses is an error, and the button stays to try again', async () => {
+  answer({ 'demo:create': { error: 'Jira refused the demo incident (400): Summary is required.' } });
+  const demo = await mount(h(CreateDemo));
+  await demo.click('Create a demo incident');
+  assert.deepEqual(demo.messages(), [{ title: undefined, appearance: 'error', text: 'Jira refused the demo incident (400): Summary is required.' }]);
+  assert.ok(!demo.isDisabled('Create a demo incident'));
+  answer({ 'demo:create': () => { throw new Error('There was an error invoking the function'); } });
+  await demo.click('Create a demo incident');
+  assert.deepEqual(demo.messages().map((m) => m.text), ['The demo incident could not be created. Try again in a minute.']);
+});
+
+test('from the dashboard a person picks the project first', async () => {
+  answer({ 'demo:projects': { projects: [{ label: 'Operations (OPS)', value: 'OPS' }, { label: 'Web (WEB)', value: 'WEB' }] },
+    'demo:create': { key: 'WEB-7', summary: DEMO_SUMMARY } });
+  const demo = await mount(h(CreateDemo, { pickProject: true }));
+  assert.deepEqual(demo.options('Project'), ['Operations (OPS)', 'Web (WEB)']);
+  assert.ok(demo.isDisabled('Create a demo incident'));
+  await demo.choose('Project', 'WEB');
+  await demo.click('Create a demo incident');
+  assert.deepEqual(calls.find((c) => c.key === 'demo:create').payload, { project: 'WEB' });
+  assert.equal(demo.messages()[0].title, 'Created WEB-7');
+});
+
+test('with no project to file in, the dashboard says so and cannot create one', async () => {
+  answer({ 'demo:projects': { projects: [] } });
+  const demo = await mount(h(CreateDemo, { pickProject: true }));
+  assert.match(demo.text(), /^You can't create work items in any project, so there is nowhere to file it\.$/m);
+  assert.ok(demo.isDisabled('Create a demo incident'));
+});
+
+const at = Date.UTC(2026, 11, 4, 14, 2);
+/** 'dashboard': every stored run slimmed as src/index.js slims it, with the summary of an issue the viewer can see. */
+const SITE = [
+  { ...slim('run:OPS-12', { ...FROM_MONITORING, rollbackKey: 'OPS-42', updatedAt: at,
+    fixCheck: { at, cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [] },
+    pirUrl: 'https://acme.atlassian.net/wiki/spaces/OPS/pages/98411' }), summary: 'Checkout failing for some shoppers' },
+  { ...slim('run:OPS-9', { ...DONE, feedback: { right: true, cause: null, at }, updatedAt: at - 60_000 }), summary: 'Trying Sherlog on the sample' },
+  { ...slim('run:LAB-3', { kind: 'moriarty', phase: 'done', updatedAt: at - 120_000,
+    verdict: { answer: null, escalation: 'confidence 55% is below 80%', causes: [{ service: 'catalog', confidence: 0.55 }] },
+    rollback: { service: 'catalog', proves: false, stillAlarming: ['frontend'] },
+    duel: { sherlogWon: false, score: { sherlog: 3, moriarty: 4 } }, truth: { root: 'cart', fault: 'cpu', aiRight: false } }),
+    summary: 'Moriarty duel' },
+  { ...slim('run:OPS-15', RUNNING), summary: 'Search is slow' },
+];
+
+test('the dashboard totals say what each number is out of', async () => {
+  answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
+  const page = await openPage('dashboard');
+  const totals = page.text();
+  for (const stat of [
+    '3\nInvestigations\n1 running now',
+    '2 of 3\nAnswered by Sherlog\n1 handed to a person (under 80% sure, or unverified)',
+    '0 of 1\nRight where the truth is known',
+    '0 of 1\nProved by a real rollback\nthe outage stopped',
+    '1 of 1\nFixes verified\nafter the team\'s rollback',
+    '1 of 1\nConfirmed by the team',
+    '3 : 4\nSherlog vs Moriarty\nduels on the real system',
+  ]) assert.ok(totals.includes(stat), stat);
+});
+
+test('the dashboard has one row per investigation: the issue, what ran, the verdict, the proof, the team and the review', async () => {
+  answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
+  const page = await openPage('dashboard');
+  const rows = page.all('Row').map((r) => page.within(r).text().split('\n'));
+  assert.deepEqual(rows.map((r) => r.slice(0, -1)), [
+    ['OPS-12', 'Checkout failing for some shoppers', 'Your monitoring', 'payment · very likely', 'Fix verified', 'Not reviewed', 'Open'],
+    ['OPS-9', 'Trying Sherlog on the sample', 'Sample outage', 'cache · very likely', 'n/a', 'Confirmed', 'n/a'],
+    ['LAB-3', 'Moriarty duel', 'Moriarty duel', 'Handed to a person · first suspect catalog', 'Outage kept going', 'n/a: the lab knows the truth', 'n/a'],
+    ['OPS-15', 'Search is slow', 'Sample outage', 'Working…', 'n/a', 'Not reviewed', 'n/a'],
+  ]);
+  assert.equal(rows[0].at(-1), new Date(at).toLocaleString());
+  assert.deepEqual(page.all('Link').filter((l) => l.props.href.startsWith('/browse/')).map((l) => l.props.href),
+    ['/browse/OPS-12', '/browse/OPS-9', '/browse/LAB-3', '/browse/OPS-15']);
+});
+
+test('with no investigations the dashboard says so and points to the demo', async () => {
+  answer({ dashboard: { runs: [] }, 'demo:projects': { projects: [{ label: 'Operations (OPS)', value: 'OPS' }] } });
+  const page = await openPage('dashboard');
+  const [empty] = page.all('EmptyState');
+  assert.equal(empty.props.header, 'No investigations yet');
+  assert.ok(page.headings().includes('See the whole loop on a demo incident'));
+  assert.deepEqual(page.all('Row'), []);
+});
+
+test('the dashboard says when its investigations cannot be read', async () => {
+  answer({ dashboard: { error: 'Sherlog could not read its investigations right now. Try again in a minute.' }, 'demo:projects': { projects: [] } });
+  let page = await openPage('dashboard');
+  assert.deepEqual(page.messages().map((m) => [m.appearance, m.text]),
+    [['error', 'Sherlog could not read its investigations right now. Try again in a minute.']]);
+  answer({ dashboard: () => { throw new Error('There was an error invoking the function'); }, 'demo:projects': { projects: [] } });
+  page = await openPage('dashboard');
+  assert.deepEqual(page.messages().map((m) => m.text), ['Sherlog could not be reached. Try again in a minute.']);
+});

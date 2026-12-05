@@ -14,12 +14,16 @@ jobs:
       - run: npm ci  # the Forge packages, which the glue tests replace with fakes but Node must still find
       - name: tests, failing under the coverage floor of src/
         run: npm run test:cov
+      - name: types of src/, from its JSDoc (tsc)
+        run: npm run typecheck
+      - name: lint, failing on any warning (eslint)
+        run: npm run lint
       - name: no high or critical advisories in what ships
         run: npm audit --omit=dev --audit-level=high
       - name: every page bundles (the issue panel, the dashboard, the settings page)
         run: |
           for page in src/frontend/*.jsx; do
-            npx --yes esbuild@0.25.0 "$page" --bundle --outfile=/dev/null --log-level=error '--external:@forge/*' --external:react --jsx=automatic
+            npx --no-install esbuild "$page" --bundle --outfile=/dev/null --log-level=error '--external:@forge/*' --external:react --jsx=automatic
           done
       - name: every function the manifest names is exported
         run: node test/manifest-handlers.mjs

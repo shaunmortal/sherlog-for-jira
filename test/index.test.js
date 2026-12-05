@@ -432,7 +432,7 @@ test('Create a demo incident files it as the person, labelled, and queues its ow
 test("an Incident type with required fields of its own falls back to a Task labelled incident; the picker lists where the person can create", async () => {
   const filed = [];
   let refuseAll = false;
-  jira = workItems({ 'OPS-2': { issuetype: { name: 'Task' }, labels: ['incident', 'sherlog-demo'] } }, async (path, opts = {}, as) => {
+  jira = workItems({ 'OPS-2': { issuetype: { name: 'Task' }, labels: ['incident', 'sherlog-demo'] } }, async (path, opts = {}) => {
     const p = String(path);
     if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '10', name: 'Task' }, { id: '11', name: 'Incident' }] });
     if (p.includes('project/search')) return ok({ values: [{ id: '1', key: 'OPS', name: 'Operations' }] });

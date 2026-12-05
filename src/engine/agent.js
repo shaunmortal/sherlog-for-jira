@@ -128,7 +128,8 @@ export async function investigate(inc, chat, model, emit) {
 
 /** Cheapest model first; only when its answer does not stand does the strongest take over, afresh. Returns every
     event in order, the final verdict carrying the checks the server adds: update flags, blast radius, why not.
-    `onEvent` sees each event as it is emitted, so a run can save its progress while it goes. */
+    `onEvent` sees each event as it is emitted, so a run can save its progress while it goes.
+    @param {(event: object) => void} [onEvent] */
 export async function investigateAuto(inc, chat, onEvent = () => {}) {
   const events = [];
   const emit = (event) => {
