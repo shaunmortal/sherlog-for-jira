@@ -318,7 +318,7 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true });
   answering(ADMIN);
   assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false, hasToken: false,
-    gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null });
+    lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null });
   assert.match((await call('settings:save', { url: 'http://prom.example.com' })).error, /must start with https:\/\//);
   assert.equal(store.get('source'), undefined);
   const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };

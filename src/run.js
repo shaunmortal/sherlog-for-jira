@@ -11,6 +11,7 @@ import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
+import { readLogs } from './loki.js';
 import { REQUESTS, nothingStandsOut } from './nothing-stands-out.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
@@ -180,6 +181,21 @@ async function foundGraph(store, doc, end, get) {
   }
 }
 
+/** With a Loki in settings, the document with the WARN and ERROR lines of its services up to the moment Claude's tools
+    read to (src/loki.js), and what the run says of them: {read, lines, services}, or {read: false, why}. Best effort: a
+    Loki that fails leaves the document on metrics. Nothing is read without an alarm, as nothing is investigated. */
+export async function withLogs(store, doc, guard, end, get, clock) {
+  const inc = store.loki ? incidentOf(doc, guard) : null;
+  if (!inc || inc.alarm === null) return { doc };
+  try {
+    const logs = await readLogs(store.loki, inc.services, end, inc.now, get, { clock, rename: store.config?.rename });
+    return { doc: { ...doc, logs }, said: { read: true, lines: logs.length, services: new Set(logs.map((l) => l.service)).size } };
+  } catch (err) {
+    console.log('sherlog logs not read, so the run goes on with the metrics alone', err?.message ?? err);
+    return { doc, said: { read: false, why: String(err?.message ?? err) } };
+  }
+}
+
 /** After the verdict: whether the service it names (the answer, else the first suspect) was deployed shortly before
     the outage began, from the same store (src/deploys.js). Null when the store cannot say; never fails the run. */
 function deployFor(store, verdict, inc, end, get) {
@@ -241,15 +257,17 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
     time with the onset guard (src/onset.js). With no `calls` in settings, the store's own service-graph metrics are
     asked for the call graph first, and the run says it was found, not given (src/callgraph.js). After the verdict the
     store is asked whether the service it names was deployed shortly before the outage (src/deploys.js). With the
-    store's `nothingStandsOut` setting on, a run where nothing stands out ends there (runLocal), unless `anyway`. */
-export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false) {
+    store's `nothingStandsOut` setting on, a run where nothing stands out ends there (runLocal), unless `anyway`. With
+    a Loki in settings (never the demo store's), its log lines are read too, through `getLogs` (withLogs). */
+export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false, getLogs = get) {
   const onset = findOnset && !store.demo ? await onsetOf(store.url, end, get) : null; // the demo store has no alerts
   const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
   const read = await readStore(store, readEnd, get);
   const found = store.config?.calls ? null : await foundGraph(store, read, readEnd, get);
-  const doc = found ? withGraph(read, found.calls) : read;
+  const logs = await withLogs(store.demo ? {} : store, found ? withGraph(read, found.calls) : read, onset?.guard, readEnd, getLogs, clock);
+  const doc = logs.doc;
   let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
-    ...(found ? { graph: foundSummary(found) } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
+    ...(found ? { graph: foundSummary(found) } : {}), ...(logs.said ? { logs: logs.said } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
   const deploy = await deployFor(store, state.verdict, incidentOf(doc, onset?.guard), readEnd, get);
   if (deploy) state = { ...state, deploy };
   if (store.demo) {

@@ -116,7 +116,7 @@ export function zscoreRanking(inc) {
 
 const LEVELS = ['INFO', 'WARN', 'ERROR'];
 const MAX_LOG_LINES = 2000;
-const MAX_LOG_CHARS = 500;
+export const MAX_LOG_CHARS = 500;
 const MIN_SERVICES = 2;
 const MAX_SERVICES = 80;
 const MAX_METRICS = 10;

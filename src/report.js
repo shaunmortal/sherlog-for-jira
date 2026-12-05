@@ -6,6 +6,7 @@ import { sureRecord, sureWords } from './calibration.js';
 import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { deployLine } from './deploys.js';
+import { logsLine } from './loki.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, quietWhy, readOf, sawOf, sentence,
   truthWords,
@@ -154,6 +155,8 @@ export function toAdf(state) {
   if (state.anyway) content.push(para(text(ANYWAY_NOTE)));
   const deployed = deployLine(state); // which deploy to roll back, when the store could say
   if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
+  const logs = logsLine(state.logs); // what a run from monitoring read of the logs, with a Loki in settings
+  if (logs) content.push(para(strong('Logs: '), text(logs)));
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(panel(state.rollback.proves ? 'success' : 'error', para(strong('Proof by rollback. '), text(rb))));
   if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
@@ -178,7 +181,7 @@ export function toText(state, seen = null) {
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
   const lines = [title(state), headline(state), ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
-    state.anyway ? ANYWAY_NOTE : null, deployLine(state), graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
+    state.anyway ? ANYWAY_NOTE : null, deployLine(state), state.logs ? `Logs: ${logsLine(state.logs)}` : null, graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${metricsInWords(r)}`);

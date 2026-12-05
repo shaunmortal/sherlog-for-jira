@@ -3,20 +3,28 @@ import ForgeReconciler, {
   Button, ErrorMessage, Inline, Label, SectionMessage, Select, Spinner, Stack, Text, TextArea, Textfield, Toggle,
 } from '@forge/react';
 import { invoke, permissions } from '@forge/bridge';
-import { DEMO_URL, TEMPLATE, problemsOf } from '../settings.js';
+import { DEMO_URL, LOG_TEMPLATE, TEMPLATE, problemsOf } from '../settings.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
+import { MAX_LINES, PER_SERVICE_LINES } from '../loki.js';
+import { MAX_LOG_CHARS } from '../engine/incident.js';
 import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
     @typedef {{ issueKey?: string, at: number, result: boolean }} GateSeen
     @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean,
+      lokiUrl?: string, lokiQuery?: string, hasLokiToken?: boolean,
       gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null }} SettingsAnswer
-    @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[] }} TestAnswer
+    @typedef {{ error?: string, lines?: number, services?: string[] }} LogsAnswer
+    @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[], logs?: LogsAnswer }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
 
 const PRETTY = (config) => JSON.stringify(config, null, 2);
-const EGRESS_KEY = 'monitoring-store';
+// each address Sherlog's backend may reach, approved by the admin in Atlassian's own dialog, under a key of its own
+const STORE_EGRESS = { key: 'monitoring-store', what: 'this store',
+  description: 'Your monitoring store: Sherlog reads 10 minutes of metrics from it when it investigates an incident.' };
+const LOKI_EGRESS = { key: 'logs-store', what: 'Loki',
+  description: 'Your Loki: Sherlog reads the warning and error lines of 10 minutes of logs from it when it investigates an incident.' };
 const PRESET_OPTIONS = [...PRESETS.map((p) => ({ label: p.name, value: p.id })),
   { label: 'Custom: write the queries yourself, as JSON', value: CUSTOM }];
 const CUSTOM_ABOUT = 'Write the four queries yourself in the JSON below. Settings saved before presets existed are here.';
@@ -51,16 +59,24 @@ function objectOf(text) {
   }
 }
 
-/** Let Sherlog's backend reach the store: Atlassian asks the admin in its own dialog, once per store. */
-async function allowStore(url) {
+/** Let Sherlog's backend reach `url`'s origin: Atlassian asks the admin in its own dialog, once per address. */
+async function allow(url, { key, description }) {
   const origin = new URL(url.trim()).origin;
-  const kept = await permissions.egress.get({ keys: [EGRESS_KEY] }).catch(() => null);
+  const kept = await permissions.egress.get({ keys: [key] }).catch(() => null);
   if (kept?.results?.some((r) => r.configured?.some((c) => c.domain === origin))) return;
   await permissions.egress.set({ egresses: [{
-    key: EGRESS_KEY,
-    description: 'Your monitoring store: Sherlog reads 10 minutes of metrics from it when it investigates an incident.',
+    key,
+    description,
     configured: [{ domain: origin, type: [/** @type {import('@forge/egress').EgressType} */ ('FETCH_BACKEND_SIDE')] }],
   }] });
+}
+
+/** What Test connection found of the logs, in a sentence; '' without a Loki. @param {LogsAnswer} [logs] */
+function logsWords(logs) {
+  if (!logs) return '';
+  if (logs.error) return ` Loki could not be read: ${logs.error} Until it can, runs read the metrics alone.`;
+  return ` Loki: ${logs.lines} warning and error ${logs.lines === 1 ? 'line' : 'lines'} in the last 10 minutes from `
+    + `${logs.services.join(', ')}. A run reads every service's.`;
 }
 
 function App() {
@@ -69,6 +85,9 @@ function App() {
   const [config, setConfig] = useState(PRETTY(TEMPLATE));
   const [preset, setPreset] = useState(presetOf(TEMPLATE).id);
   const [token, setToken] = useState('');
+  const [lokiUrl, setLokiUrl] = useState(''); // optional: logs beside the metrics
+  const [lokiQuery, setLokiQuery] = useState(LOG_TEMPLATE);
+  const [lokiToken, setLokiToken] = useState('');
   const [auto, setAuto] = useState(true);
   const [quiet, setQuiet] = useState(false); // "nothing stands out": off unless turned on
   const [failsClosed, setFailsClosed] = useState(false); // the resolve gate's stricter mode: off unless turned on
@@ -95,6 +114,8 @@ function App() {
           setPreset(presetOf(r.config).id);
         }
         setAuto(r.auto !== false);
+        setLokiUrl(r.lokiUrl || '');
+        setLokiQuery(r.lokiQuery || LOG_TEMPLATE);
         setQuiet(r.nothingStandsOut === true);
         setFailsClosed(r.gateFailsClosed === true);
         setSeparate(r.gateSeparateDuties === true);
@@ -106,8 +127,10 @@ function App() {
   const demo = url.trim().replace(/\/+$/, '') === DEMO_URL;
   const parsed = objectOf(config);
   const chosen = PRESETS.find((p) => p.id === preset);
-  const problems = problemsOf({ url, config });
+  const problems = problemsOf({ url, config, lokiUrl, lokiQuery });
   const urlProblem = checked ? problems.url : null;
+  const lokiUrlProblem = checked ? problems.lokiUrl : null;
+  const lokiQueryProblem = checked ? problems.lokiQuery : null;
   const jsonProblem = checked || !parsed ? problems.config ?? problems.queries ?? problems.deploy_label : null;
   const showJson = advanced || !chosen || !!jsonProblem;
   const label = parsed?.service_label ?? '';
@@ -138,22 +161,25 @@ function App() {
   };
 
   const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto, nothingStandsOut: quiet,
-    gateFailsClosed: failsClosed, gateSeparateDuties: separate });
+    lokiUrl, lokiQuery, lokiToken: lokiToken || undefined, gateFailsClosed: failsClosed, gateSeparateDuties: separate });
   /** The same checks as the server's, shown beside each field; false when one fails. */
   const valid = () => {
     setChecked(true);
     return !Object.keys(problems).length && (demo || !labelProblem);
   };
-  /** For the team's own store, Atlassian's approval first; false (with a note) when it is not given. */
+  /** For the team's own store, and its Loki if given, Atlassian's approval first; false (with a note) when it is not
+      given. */
   const allowed = async () => {
     if (demo) return true;
-    try {
-      await allowStore(url);
-      return true;
-    } catch (err) {
-      setNote({ appearance: 'error', title: 'Sherlog may not reach this store', text: `Atlassian did not allow the connection${err?.message ? ` (${err.message})` : ''}. Only a Jira admin can approve it.` });
-      return false;
+    for (const egress of [{ ...STORE_EGRESS, url }, ...(lokiUrl.trim() ? [{ ...LOKI_EGRESS, url: lokiUrl }] : [])]) {
+      try {
+        await allow(egress.url, egress);
+      } catch (err) {
+        setNote({ appearance: 'error', title: `Sherlog may not reach ${egress.what}`, text: `Atlassian did not allow the connection${err?.message ? ` (${err.message})` : ''}. Only a Jira admin can approve it.` });
+        return false;
+      }
     }
+    return true;
   };
   const test = async () => {
     if (!valid()) return;
@@ -167,9 +193,9 @@ function App() {
       return;
     }
     setNote({
-      appearance: 'success',
+      appearance: r.logs?.error ? 'warning' : 'success',
       title: `Connected: ${r.services.length} services`,
-      text: r.alarm ? `An alarm is firing now. Most abnormal: ${r.abnormal.join(', ')}.` : 'No alarm in the last 10 minutes: all quiet.',
+      text: (r.alarm ? `An alarm is firing now. Most abnormal: ${r.abnormal.join(', ')}.` : 'No alarm in the last 10 minutes: all quiet.') + logsWords(r.logs),
     });
   };
   /** Fill "calls" from the store's own service-graph metrics, for the admin to read before saving. */
@@ -198,6 +224,7 @@ function App() {
     const r = /** @type {SettingsAnswer} */ (await invoke('settings:save', payload()));
     setBusy(false);
     setToken('');
+    setLokiToken('');
     setFormKey((k) => k + 1);
     setNote(r?.saved
       ? { appearance: 'success', title: 'Saved', text: auto ? 'New incidents will be investigated from this store as they are created.' : 'Saved. Investigations start from the Sherlog panel.' }
@@ -292,6 +319,42 @@ function App() {
               to the kube_replicaset_labels label that holds the service name.
             </Text>
           </Stack>
+          <Stack space="space.050">
+            <Label labelFor="sherlog-loki-url">Loki URL (optional)</Label>
+            <Textfield key={`loki-url-${formKey}`} id="sherlog-loki-url" defaultValue={lokiUrl} placeholder="https://logs-prod-012.grafana.net"
+              isInvalid={!!lokiUrlProblem} onChange={(e) => setLokiUrl(e.target.value)} />
+            {lokiUrlProblem ? <ErrorMessage>{lokiUrlProblem}</ErrorMessage> : (
+              <Text size="small">
+                With Grafana Loki, Sherlog also reads the warning and error lines each service logged in those 10 minutes,
+                up to just after the alarm, for Claude beside the metrics. If Loki cannot be read, the run goes on with the
+                metrics and says so. Leave it empty to read metrics only.
+              </Text>
+            )}
+          </Stack>
+          {lokiUrl.trim() && (
+            <>
+              <Stack space="space.050">
+                <Label labelFor="sherlog-loki-token">Loki token (optional)</Label>
+                <Textfield key={`loki-token-${formKey}`} id="sherlog-loki-token" type="password" defaultValue="" onChange={(e) => setLokiToken(e.target.value)}
+                  placeholder={loaded.hasLokiToken ? 'A token is saved; type a new one to replace it' : 'Leave empty if Loki needs none'} />
+                <Text size="small">A bearer token, or user:password for Basic auth. Grafana Cloud: your Loki user ID, a colon,
+                  then an access policy token with logs:read.</Text>
+              </Stack>
+              <Stack space="space.050">
+                <Label labelFor="sherlog-loki-query">LogQL for each service</Label>
+                <TextArea key={`loki-query-${formKey}`} id="sherlog-loki-query" defaultValue={lokiQuery} isMonospaced
+                  isInvalid={!!lokiQueryProblem} onChange={(e) => setLokiQuery(e.target.value)} />
+                {lokiQueryProblem ? <ErrorMessage>{lokiQueryProblem}</ErrorMessage> : (
+                  <Text size="small">
+                    {"$service is replaced by each service's name, as your queries' service label holds it. The filter "
+                      + 'lets through any line that may be a warning or an error; Sherlog keeps those whose level, stated or '
+                      + `read from their words, is WARN or ERROR: at most ${PER_SERVICE_LINES} a service and `
+                      + `${MAX_LINES.toLocaleString('en')} in all, each cut to ${MAX_LOG_CHARS} characters.`}
+                  </Text>
+                )}
+              </Stack>
+            </>
+          )}
         </>
       )}
       <Inline space="space.100" alignBlock="center">
@@ -331,9 +394,10 @@ function App() {
       </Inline>
       {note && <SectionMessage appearance={note.appearance} title={note.title}><Text>{note.text}</Text></SectionMessage>}
       <Text size="small">
-        The URL and queries are kept in this site's app storage, the token as a secret. Sherlog reads your store from
-        Atlassian's own servers, only after you approve it in Atlassian's dialog (you can remove it any time in
-        Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a summary of each verdict.
+        The URLs and queries are kept in this site's app storage, the tokens as secrets. Sherlog reads your store, and
+        Loki if you give it, from Atlassian's own servers, only after you approve each in Atlassian's dialog (you can
+        remove them any time in Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a
+        summary of each verdict, never a log line itself unless the verdict's own words quote one.
       </Text>
     </Stack>
   );

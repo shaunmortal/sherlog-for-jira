@@ -4,6 +4,7 @@ import {
 } from '@forge/react';
 import { sureRecord, sureWords } from '../calibration.js';
 import { graphLine } from '../callgraph.js';
+import { logsLine } from '../loki.js';
 import { deployLine } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
@@ -95,6 +96,7 @@ function Why({ run }) {
     ['The first look', firstLookVersus(run)],
     ['How it was checked', routeLine(run)],
     ['Call graph', graphLine(run.graph)],
+    ['Logs', logsLine(run.logs)],
   ].filter(([, line]) => line);
   return (
     <Stack space="space.100">
