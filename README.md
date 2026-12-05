@@ -128,6 +128,30 @@ rule and 1 from the citation check. The citation check is a guard against invent
 decides. What tells a cause from its victims is the blast-radius check (does the answer explain every abnormal
 service through the call graph?) and, in drills and fix checks, the rollback.
 
+**When there is nothing to find.** Every case above is an outage whose cause is a service Sherlog can see. Two
+controls ask what it does otherwise, so far without AI, on this app's own path from monitoring (four metrics, with the
+call graph): [`eval/controls-rule.mjs`](eval/controls-rule.mjs), records in
+[`eval/records/controls-no-fault.jsonl`](eval/records/controls-no-fault.jsonl) and
+[`controls-root-hidden.jsonl`](eval/records/controls-root-hidden.jsonl).
+- **No fault.** The 10 minutes ending a minute before each of the 252 RE2 faults was injected: the same systems under
+  the same load, before anything was broken (healthy as far as the benchmark records; nothing else vouches for it).
+  Sherlog's alarm fired on 194 of the 252 (77%): 52 of 84, 58 of 84 and 84 of 84 on the three systems, against all
+  252 of the outages. In 185 of the 194 a single service set it off; the readings were CPU in 107, memory in 55,
+  latency in 36 and error rate in 1 (a few windows had two). So a quiet window does not stop Sherlog: it investigates, and its no-AI first look names
+  a top suspect, wrong by definition here. The blast-radius check objected in 76 of the 194: it asks which service
+  explains the others, not whether anything is wrong at all.
+- **Cause out of sight.** Each of the 252 outages with its cause (and the database the scorer counts as it) taken out
+  of the monitoring and the call graph, as a failing dependency, DNS or a zone with no telemetry of its own would be.
+  The alarm still fired on 240, and the no-AI rule named a wrong service on all 240; on 157 that service calls the
+  hidden cause directly. The blast-radius check objected in 119 of the 240; in the rest the wrong service explained
+  every abnormal service, so nothing warned. With the cause in view it objects to 32 of the rule's 39
+  wrong answers, and to 87 of its 213 right ones.
+- **Not measured yet: what Claude does with these.** Whether it names a service on its own or hands over on a quiet
+  window or with the cause out of sight, and whether the same outage investigated again gets the same answer.
+  [`eval/controls.mjs`](eval/controls.mjs) measures all three (60 quiet windows, the 60 outages that followed them
+  with the cause hidden, and 30 of those outages investigated three times each); until its records are committed,
+  this README states no figure for them.
+
 **Check every number here, in this repository, with no API key:**
 - [`eval/records/`](eval/records) holds every case behind the table: the true cause, what each method named first,
   and for Sherlog's runs on the 252 outages the verdict and every tool call (no telemetry).
@@ -292,7 +316,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,974 tests with no login, in about 10 seconds: 3,972 pass, and 2 are marked todo because they record
+`npm test` runs 3,986 tests with no login, in about 10 seconds: 3,984 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -300,7 +324,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 714 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 726 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 42 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -341,7 +365,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,974 tests, no login
+npm test                                            # 3,986 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
