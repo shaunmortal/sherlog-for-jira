@@ -16,6 +16,7 @@
   "ignorePatterns": [
     "eval/fixtures",
     "docs",
+    "editions",
     "skills",
     ".github",
     "tsconfig.json"

@@ -4,6 +4,7 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke, permissions } from '@forge/bridge';
 import { DEMO_URL, TEMPLATE, problemsOf } from '../settings.js';
+import { NO_STORE } from '../edition.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 
@@ -11,7 +12,7 @@ import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
     services now) and settings:graph (how many services its call graph joins).
     @typedef {{ issueKey?: string, at: number, result: boolean }} GateSeen
     @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean,
-      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null }} SettingsAnswer
+      gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null, noEgress?: boolean }} SettingsAnswer
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[] }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
 
@@ -104,9 +105,10 @@ function App() {
   }, []);
 
   const demo = url.trim().replace(/\/+$/, '') === DEMO_URL;
+  const noEgress = !!loaded?.noEgress; // the Forge-only edition: no store but the demo store, as the server refuses
   const parsed = objectOf(config);
   const chosen = PRESETS.find((p) => p.id === preset);
-  const problems = problemsOf({ url, config });
+  const problems = noEgress && !demo ? { url: NO_STORE } : problemsOf({ url, config });
   const urlProblem = checked ? problems.url : null;
   const jsonProblem = checked || !parsed ? problems.config ?? problems.queries ?? problems.deploy_label : null;
   const showJson = advanced || !chosen || !!jsonProblem;
@@ -208,13 +210,20 @@ function App() {
   if (!loaded) return <Spinner label="Loading Sherlog settings" />;
   return (
     <Stack space="space.300">
-      <Text>
-        Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
-        minutes before the incident from your Prometheus-compatible store (Prometheus, Grafana Mimir, Thanos,
-        VictoriaMetrics, Grafana Cloud), finds the service that broke, and posts the verdict as an internal comment.
-        It all happens inside Atlassian, on Atlassian-hosted Claude: your metrics go to no one else.
-      </Text>
-      <SectionMessage appearance="information" title="No Prometheus to hand?">
+      {noEgress ? (
+        <Text>
+          {NO_STORE} Each attached sherlog-incident/1 file is investigated by itself, inside Atlassian, on
+          Atlassian-hosted Claude, and its fix is checked from the file attached after the rollback.
+        </Text>
+      ) : (
+        <Text>
+          Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
+          minutes before the incident from your Prometheus-compatible store (Prometheus, Grafana Mimir, Thanos,
+          VictoriaMetrics, Grafana Cloud), finds the service that broke, and posts the verdict as an internal comment.
+          It all happens inside Atlassian, on Atlassian-hosted Claude: your metrics go to no one else.
+        </Text>
+      )}
+      <SectionMessage appearance="information" title={noEgress ? 'Try it without a file' : 'No Prometheus to hand?'}>
         <Stack space="space.100">
           <Text>Try Sherlog's demo store: a simulated online shop, built into the app, with a different outage each hour.</Text>
           <Button onClick={() => { setUrl(DEMO_URL); setFormKey((k) => k + 1); }}>Use the demo store</Button>
@@ -227,7 +236,7 @@ function App() {
         {urlProblem && <ErrorMessage>{urlProblem}</ErrorMessage>}
         {demo && <Text>This address only names Sherlog's demo store. The store is built into the app: nothing is fetched from it.</Text>}
       </Stack>
-      {!demo && (
+      {!demo && !noEgress && (
         <>
           <Stack space="space.050">
             <Label labelFor="sherlog-token">Token (optional)</Label>
@@ -330,11 +339,13 @@ function App() {
         <Button appearance="primary" isDisabled={busy} onClick={save}>Save</Button>
       </Inline>
       {note && <SectionMessage appearance={note.appearance} title={note.title}><Text>{note.text}</Text></SectionMessage>}
-      <Text size="small">
-        The URL and queries are kept in this site's app storage, the token as a secret. Sherlog reads your store from
-        Atlassian's own servers, only after you approve it in Atlassian's dialog (you can remove it any time in
-        Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a summary of each verdict.
-      </Text>
+      {!noEgress && (
+        <Text size="small">
+          The URL and queries are kept in this site's app storage, the token as a secret. Sherlog reads your store from
+          Atlassian's own servers, only after you approve it in Atlassian's dialog (you can remove it any time in
+          Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a summary of each verdict.
+        </Text>
+      )}
     </Stack>
   );
 }

@@ -26,7 +26,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
 [The incident loop](#the-incident-loop) · [Who it is for](#who-it-is-for-and-what-it-costs) · [How accurate is it](#how-accurate-is-it) ·
 [Where your data goes](#where-your-data-goes) · [How it is built](#how-it-is-built) · [Modules](#modules) · [Connect your monitoring](#connect-your-monitoring) ·
-[Tests and CI](#tests-and-ci) · [Develop](#develop)
+[Forge-only edition](#forge-only-edition-runs-on-atlassian) · [Tests and CI](#tests-and-ci) · [Develop](#develop)
 
 ## For judges: 5 minutes, no outage of your own needed
 
@@ -315,7 +315,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   to edit the issue (for a demo incident, to create work items in the project). Without it, Sherlog writes nothing.
 - Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
   reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
-  lists it). The optional lab's host is the other reason.
+  lists it). The optional lab's host is the other reason. The [Forge-only edition](#forge-only-edition-runs-on-atlassian),
+  a separate app that reads no store and has no lab, can be.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
 
@@ -487,7 +488,8 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   count, as in the app. A failed read or attach is tried again at the next poll. It stops asking after a week, and
   like the alert groups this is kept in memory: after a restart, push with `--after`.
 - **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
-  lab and the store address an admin approves), so it is still not eligible.
+  lab and the store address an admin approves), so it is still not eligible. The
+  [Forge-only edition](#forge-only-edition-runs-on-atlassian) is this path alone, with no egress declared.
 
 ## Optional: keep incidents open until the fix is verified
 
@@ -541,9 +543,56 @@ and clicks **Save**:
 It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
 change. It needs no new permission: Sherlog never edits your workflows, so an admin adds the rule by hand.
 
+## Forge-only edition (Runs on Atlassian)
+
+[`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog with a manifest of its own, registered as a
+separate app, that fetches nothing over the internet, so it can be eligible for Runs on Atlassian. Its `src/` and
+`static/` are links to this repository's own, so both editions run the same code. Its functions come from
+[`src/forge-only.js`](src/forge-only.js), which turns on one switch ([`src/edition.js`](src/edition.js)) before
+Jira calls anything.
+
+- **What it drops.** The whole `permissions.external` block: no store address an admin approves, and no lab. The
+  panel's demos are the sample outage alone (no drills, no Moriarty), and the Rovo agent and MCP have 5 tools, without
+  the drill. Settings keep no store but Sherlog's demo store: any other URL is refused, on the server too, with "This
+  edition reads no store over the internet: push incidents with scripts/push-incident.mjs." With no store of your own
+  there is no deploy check.
+- **How incidents get in.** As attached `sherlog-incident/1` files, which
+  [`scripts/push-incident.mjs`](scripts/push-incident.mjs) builds from inside your network and attaches
+  ([above](#store-not-reachable-from-the-internet)): by hand, from Alertmanager with `--serve`, and the after-window
+  with `--after` for the fix check. The demo store, built into the app, still works. Everything else is the same:
+  Atlassian-hosted Claude, the verdict and its checks, the Rovo agent and MCP, the glance, the dashboard, the rollback
+  request, the review and the resolve gate.
+- **Register and deploy it.** With the Forge CLI, after `npm install` at the repository's root:
+
+  ```bash
+  cd editions/forge-only
+  forge register "Sherlog for Jira, Forge-only"   # writes this edition's own app id into its manifest.yml
+  forge deploy -e development                      # says whether this version is eligible for Runs on Atlassian
+  forge eligibility -e development                 # and if not, which rule it breaks
+  forge deploy -e production && forge eligibility -e production
+  forge install --site YOUR-SITE.atlassian.net --product jira -e production
+  ```
+
+  It needs no Forge variables. `forge lint` in the folder works once the app is registered: its server-side check
+  needs the app id.
+- **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
+  the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
+  `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
+  address of any host, no remotes, Connect modules or providers, no web trigger and no SQL. It also checks that the
+  manifest has every module of the full edition's but the drill, the same scopes, and that only `src/shared.js`
+  imports Forge's fetch, where both guards stand. The platform decides the rules, so only `forge eligibility` after a
+  deploy proves the badge, and the program's data residency requirement rests on Forge's own storage.
+- **The full edition stays not eligible.** It reads a team's store, which is configurable egress, and Forge does not
+  let an app that turned that on in production turn it off again; its lab's host is declared too.
+- **Never install both on one site.** They are two apps answering the same Jira events: every attached
+  `sherlog-incident/1` file, and every new incident while each has a store with automatic runs on, would be
+  investigated twice, with two internal comments, two verdicts and two Atlassian-hosted Claude bills (each app keeps
+  its own count of 20 an hour and 100 a day). Each has its own storage, so neither sees the other's runs, and Jira
+  would show two Sherlog panels, glances and Rovo agents.
+
 ## Tests and CI
 
-`npm test` runs 4,125 tests with no login, in about half a minute: 4,123 pass, and 2 are marked todo because they record
+`npm test` runs 4,144 tests with no login, in about half a minute: 4,142 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -551,8 +600,8 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 839 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 66 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard, and the settings page's "nothing stands out" and resolve gate |
+| Unit and integration | 853 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 71 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out" and resolve gate, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -572,7 +621,7 @@ How we know the tests would catch a mistake:
 - `npm audit` on what ships, failing on any high or critical advisory;
 - gitleaks, for secrets in what was pushed;
 - [Semgrep](https://semgrep.dev)'s JavaScript, React, Node.js and secrets rules over the code, failing on any finding;
-- every page bundles, and every function the manifest names is exported.
+- every page bundles, and every function either edition's manifest names is exported.
 
 ## Accessibility
 
@@ -604,7 +653,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,125 tests, no login
+npm test                                            # 4,144 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
