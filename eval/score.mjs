@@ -63,7 +63,16 @@ function appPath(rows, truth) {
     answered: answered.length,
     rightWhenAnswered: answered.filter((r) => truth.get(r.case_id).has(r.answer)).length,
     ruleWhenAnswered: ac1(answered, truth, rule).right,
+    wrongAlone: answered.filter((r) => !truth.get(r.case_id).has(r.answer)).length,
+    ruleWrong: rows.length - ac1(rows, truth, rule).right,
   };
+}
+
+/** What each run cost at the models' list prices (USD), as the engine of record metered it. */
+function costs(rows) {
+  const c = rows.map((r) => r.cost_usd).sort((x, y) => x - y);
+  const at = (q) => c[Math.floor(q * (c.length - 1))];
+  return { n: c.length, median: at(0.5), p90: at(0.9), max: c.at(-1), mean: c.reduce((x, y) => x + y, 0) / c.length };
 }
 
 /** The calibration bands on that path, over both conditions: the first suspect the verdict shows, by how sure. */
@@ -89,6 +98,7 @@ export function figures() {
       generalAgent: ac1(folded(load('re2-general-agent.jsonl')), re2),
       vsGeneralAgent: paired(sherlog, folded(load('re2-general-agent.jsonl')), re2),
       bands: bands(sherlog, re2),
+      cost: costs(load('re2-sherlog.jsonl')),
       appPath: Object.fromEntries([['graph', true], ['noGraph', false]].map(([k, g]) =>
         [k, appPath(folded(load('re2-app-path.jsonl')).filter((r) => r.graph === g), re2)])),
       appPathBands: appPathBands(folded(load('re2-app-path.jsonl')), re2),

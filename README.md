@@ -17,7 +17,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog issue panel on an incident: root cause recommend, 85% sure, citations checked by code, explains 1 of the 1 abnormal services; why, what was really broken, a draft ticket note and a draft customer update"></p>
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
-[The incident loop](#the-incident-loop) · [How accurate is it](#how-accurate-is-it) ·
+[The incident loop](#the-incident-loop) · [Who it is for](#who-it-is-for-and-what-it-costs) · [How accurate is it](#how-accurate-is-it) ·
 [Where your data goes](#where-your-data-goes) · [How it is built](#how-it-is-built) · [Modules](#modules) · [Connect your monitoring](#connect-your-monitoring) ·
 [Tests and CI](#tests-and-ci) · [Develop](#develop)
 
@@ -84,6 +84,31 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="The Sherlog dashboard: 5 investigations, 5 of 5 answered by Sherlog, 3 of 3 right where the truth is known, 1 of 1 proved by a real rollback, 1 of 2 fixes verified, 1 of 1 confirmed by the team, and one row per issue including a fix that did not clear the outage"></p>
 <p align="center"><sub>Apps → Sherlog: every count says what it is out of, failures included (INC-4: the fix did not clear it)</sub></p>
 
+## Who it is for, and what it costs
+
+- **The problem.** In PagerDuty's 2024 survey of 500 IT leaders, a customer-facing incident cost an estimated $4,537 a
+  minute and took 175 minutes on average to resolve
+  ([PagerDuty](https://www.pagerduty.com/newsroom/study-cost-of-incidents/)). In New Relic's 2025 survey of 1,700
+  teams, a high-impact outage cost a median $2 million an hour
+  ([New Relic](https://newrelic.com/press-release/20250917)). Both are vendors' surveys of self-reported estimates.
+- **Who uses it.** Teams that run incidents in Jira (an Incident work type, Jira Service Management, or a label) and
+  keep metrics in a Prometheus-compatible store: Prometheus, Grafana Cloud or Mimir, VictoriaMetrics. The on-call
+  engineer gets a first look in seconds and a checked answer in about a minute. The incident commander gets the
+  rollback request, the fix check and the review without leaving Jira.
+- **Who pays.** The platform or SRE lead who owns the incident process, from the Jira apps budget, not a new
+  observability contract.
+- **Why in Jira.** Monitoring vendors put root-cause analysis next to their own data. Sherlog puts it where the
+  incident is run: the verdict, the rollback Change, the fix check and the review are Jira and Confluence records. It
+  reads whichever Prometheus-compatible store the team already has, from Atlassian's servers, so no new vendor holds
+  the telemetry.
+- **What one investigation costs.** On the 252 RE2 outages, at the models' list prices: a median $0.0024 and a mean
+  $0.032. One in ten cost more than $0.13, when Claude Opus took over, and the most was $0.24 (`cost_usd` in
+  [`eval/records/re2-sherlog.jsonl`](eval/records/re2-sherlog.jsonl)). In the app the models are Atlassian-hosted
+  and billed to the app's developer. Each site is capped at 20 investigations an hour and 100 a day, so a site's
+  worst month is bounded.
+- **Proposed price.** Free for up to 10 users, then $1 per user a month on the Atlassian Marketplace. At the mean
+  cost, 100 investigations a month use $3.18 of model calls.
+
 ## How accurate is it
 
 These numbers were measured with Sherlog's engine of record (Python), on the same two models: Claude Haiku 5.5,
@@ -106,11 +131,14 @@ run.
   so the app's own path was measured on its own: 60 of the RE2 outages (20 per system), each served from a
   Prometheus-shaped store and read by this app's JavaScript engine on Claude, with the call graph and without
   ([`eval/live.mjs`](eval/live.mjs), records in [`eval/records/re2-app-path.jsonl`](eval/records/re2-app-path.jsonl)).
-  With the call graph Sherlog named the cause first in 80% (the no-AI rule 81.7%), and it answered 48 on its own and
-  46 were right; the rule was right on 43 of those 48. Without the call graph: 75% (the rule 78.3%); it answered 41
-  and 39 were right (the rule 38). On metrics alone the AI does not name the cause first more often than the rule.
-  What it adds is knowing when it is unsure: its suspects were right 61 times in 62 at "very likely" and 24 in 27 at
-  "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs with logs.
+  On metrics alone the AI names the cause first no more often than the no-AI rule: with the call graph Sherlog named
+  the cause first in 80% (the no-AI rule 81.7%), and without it 75% (the rule 78.3%). What it changes is how often a
+  team is sent the wrong way. **Sherlog named a wrong service on its own 2 times in 60 with the call graph, and 2
+  without; the rule, which always names one, was wrong 11 and 13 times.** The rest it was unsure of went to a person,
+  with its first suspect. With the call graph it answered 48 on its own and 46 were right (the rule was right on 43 of
+  those 48); without, it answered 41 and 39 were right (the rule 38). Its suspects were right 61 times in 62 at "very
+  likely" and 24 in 27 at "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs
+  with logs.
 - **The design matters, not just the model.** The same model, given a code sandbox and the same telemetry, scored
   85.7% on the 252 outages. Case by case, Sherlog was right where that agent was wrong 22 times, and the reverse 5
   times (p = 0.0015).
@@ -152,6 +180,9 @@ service through the call graph?) and, in drills and fix checks, the rollback.
   abnormal metric, its healthy level and a 24-point outline of the 10 minutes, plus the same after a fix check on
   your own store.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
+- Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
+  reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
+  lists it). The optional lab's host is the other reason.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
 
@@ -292,7 +323,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,974 tests with no login, in about 10 seconds: 3,972 pass, and 2 are marked todo because they record
+`npm test` runs 3,975 tests with no login, in under half a minute: 3,973 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -300,7 +331,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 714 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 715 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 42 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -341,7 +372,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,974 tests, no login
+npm test                                            # 3,975 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

@@ -43,9 +43,9 @@ test('the README figures for the app\'s own monitoring path are what its records
   const { graph, noGraph } = f.re2.appPath;
   assert.equal(graph.sherlog.n, 60);
   assert.equal(noGraph.sherlog.n, 60);
-  says(`With the call graph Sherlog named the cause first in ${graph.sherlog.pct}% (the no-AI rule ${graph.noAiRule.pct}%)`);
-  says(`it answered ${graph.answered} on its own and ${graph.rightWhenAnswered} were right; the rule was right on ${graph.ruleWhenAnswered} of those ${graph.answered}`);
-  says(`Without the call graph: ${noGraph.sherlog.pct}% (the rule ${noGraph.noAiRule.pct}%); it answered ${noGraph.answered} and ${noGraph.rightWhenAnswered} were right (the rule ${noGraph.ruleWhenAnswered})`);
+  says(`with the call graph Sherlog named the cause first in ${graph.sherlog.pct}% (the no-AI rule ${graph.noAiRule.pct}%), and without it ${noGraph.sherlog.pct}% (the rule ${noGraph.noAiRule.pct}%)`);
+  says(`Sherlog named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n} with the call graph, and ${noGraph.wrongAlone} without; the rule, which always names one, was wrong ${graph.ruleWrong} and ${noGraph.ruleWrong} times.`);
+  says(`With the call graph it answered ${graph.answered} on its own and ${graph.rightWhenAnswered} were right (the rule was right on ${graph.ruleWhenAnswered} of those ${graph.answered}); without, it answered ${noGraph.answered} and ${noGraph.rightWhenAnswered} were right (the rule ${noGraph.ruleWhenAnswered})`);
   const { high, mid } = f.re2.appPathBands;
   says(`right ${high[0]} times in ${high[1]} at "very likely" and ${mid[0]} in ${mid[1]} at "likely"`);
 });
@@ -54,4 +54,13 @@ test('the README says where the hand-overs came from, as the records do', () => 
   const handed = load('re2-sherlog.jsonl').filter((r) => r.escalation);
   const confidence = handed.filter((r) => /^confidence \d+% is below 80%/.test(r.escalation)).length;
   says(`Of the ${handed.length} hand-overs on the 252 outages, ${confidence} came from the confidence rule and ${handed.length - confidence} from the citation check`);
+});
+
+test('the cost per investigation the README quotes is what the records metered', () => {
+  const { median, mean, p90, max, n } = f.re2.cost;
+  assert.equal(n, 252);
+  const usd = (x, digits) => `$${x.toFixed(digits)}`;
+  says(`a median ${usd(median, 4)} and a mean ${usd(mean, 3)}. One in ten cost more than ${usd(p90, 2)}`);
+  says(`the most was ${usd(max, 2)}`);
+  says(`100 investigations a month use ${usd(mean * 100, 2)} of model calls`);
 });
