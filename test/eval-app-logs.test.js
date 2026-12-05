@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readDoc } from '../src/engine/incident.js';
 import { runTool } from '../src/engine/tools.js';
-import { appDocument, failedRun, frozenSample, logsChange, setAsideFailed } from '../eval/app-path.mjs';
+import { CHEAP, STRONG, patient } from '../src/engine/agent.js';
+import { appDocument, appIncident, failedRun, frozenSample, investigateApp, logsChange, setAsideFailed } from '../eval/app-path.mjs';
 import { re2Docs } from '../eval/re2-docs.mjs';
 import { load } from '../eval/score.mjs';
 
@@ -63,6 +64,24 @@ test('a run that failed with no answer is set aside to run again, never scored a
   const crashed = { case_id: 'd', error: 'no such file' };
   assert.deepEqual([answered, handed, lost, crashed].map(failedRun), [false, false, true, true]);
   assert.deepEqual(setAsideFailed([answered, lost, handed, crashed]), { kept: [answered, handed], failed: [lost, crashed] });
+});
+
+test('a run whose strong model could not be reached is a hand-over, kept and scored; with no verdict at all it still failed', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const inc = await appIncident(docs[ids[0]]);
+  const unsure = { choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: [{ id: 's', type: 'function',
+    function: { name: 'submit_ranking', arguments: JSON.stringify({ causes: [{ service: inc.services[0], fault_type: 'unknown', reason: 'r',
+      confidence: 0.5, evidence: ['c0'] }], ticket_note: 'n', customer_update: 'u' }) } }] } }], usage: { input_tokens: 1, output_tokens: 1 } };
+  const lost = async () => { throw new TypeError('fetch failed'); };
+  const noWait = (chat) => patient(chat, async () => {}, () => 0);
+  const handed = await investigateApp(inc, noWait(async (req) => (req.model === CHEAP ? unsure : lost())));
+  assert.deepEqual([handed.answer, handed.escalation, handed.route, handed.confidence],
+    [null, 'the stronger model could not be reached, so a person decides', [CHEAP, STRONG], 0.5]);
+  assert.equal(failedRun(handed), false);
+  assert.deepEqual(setAsideFailed([handed]).kept, [handed]);
+  const failed = await investigateApp(inc, noWait(lost));
+  assert.match(failed.escalation, /^investigation failed: /);
+  assert.equal(failedRun(failed), true);
 });
 
 test('the committed records of the app path hold answers and hand-overs only: failed runs are kept apart and ran again', () => {

@@ -44,7 +44,8 @@ export function checksOf(run) {
   if (run.rollback) checks.push(run.rollback.proves ? pass('Rollback stopped the outage') : fail('Rollback did not stop the outage'));
   if (run.fixCheck) checks.push(fixCheckOf(run.fixCheck));
   const handoff = handoffOf(run);
-  if (handoff) checks.push(pass(`Re-checked by ${modelName(handoff.to)}`));
+  const strong = handoff && modelName(handoff.to);
+  if (handoff) checks.push(v.unreached ? fail(`Not re-checked: ${strong} could not be reached`) : pass(`Re-checked by ${strong}`));
   return checks;
 }
 
@@ -54,11 +55,16 @@ function fixCheckOf(fix) {
   return fix.partly ? { label: 'Symptoms stopped, fix not verified', ok: null } : fail('Fix did not clear it');
 }
 
-/** Why a second model looked: "Checked twice: Claude Haiku's first answer did not stand (…), so Claude Opus …". */
+/** Why a second model looked: "Checked twice: Claude Haiku's first answer did not stand (…), so Claude Opus …", or
+    that it could not be reached, so a person decides. */
 export function routeLine(run) {
   const h = handoffOf(run);
   if (!h) return null;
   const why = h.reason ? ` (${h.reason})` : '';
+  if (run.verdict?.unreached) {
+    return `${modelName(h.from)}'s first answer did not stand${why}, and ${modelName(h.to)} could not be reached to investigate `
+      + 'afresh, so a person decides.';
+  }
   return `Checked twice: ${modelName(h.from)}'s first answer did not stand${why}, so ${modelName(h.to)} investigated afresh.`;
 }
 

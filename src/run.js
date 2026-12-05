@@ -26,17 +26,19 @@ const MAX_TRAIL_CALLS = 24; // 8 rounds of calls at most; 24 held every cited ca
 const TRAIL_LINE_CHARS = 140;
 
 /** The final investigation's read-only tool calls, as a person reads them: the call and the first line it saw.
-    An auto-route hand-over starts a fresh investigation whose call ids restart, so only calls after it count. */
+    An auto-route hand-over starts a fresh investigation whose call ids restart, so only calls after it count; unless
+    the strong model could not be reached, when the verdict is the cheap model's and so are the calls it cites. */
 export function trailOf(events) {
-  const start = events.map((e) => e.type).lastIndexOf('handoff') + 1;
-  return events.slice(start).filter((e) => e.type === 'tool').slice(0, MAX_TRAIL_CALLS).map((e) => ({
+  const handoff = events.map((e) => e.type).lastIndexOf('handoff');
+  const own = events.some((e) => e.type === 'verdict' && e.unreached) ? events.slice(0, handoff) : events.slice(handoff + 1);
+  return own.filter((e) => e.type === 'tool').slice(0, MAX_TRAIL_CALLS).map((e) => ({
     id: e.id,
     call: `${e.name}(${Object.values(e.args || {}).join(', ')})`,
     saw: e.error ? 'the call failed' : String((e.text || '').split('\n')[1] || '').trim().slice(0, TRAIL_LINE_CHARS),
   }));
 }
 
-const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model'];
+const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model', 'unreached'];
 
 /** The parts of a Sherlog verdict a person or Rovo needs, and nothing that quotes the telemetry. */
 export function summarizeVerdict(v) {

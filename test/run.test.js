@@ -79,6 +79,22 @@ test("the evidence trail is the final investigation's calls, one line each, and 
   assert.equal(v.causes[0].verify_note, 'c0, c1 show cache abnormal');
 });
 
+test("with Claude Opus out of reach the trail is Claude Haiku's, whose verdict went to a person, and the run keeps which model it could not reach", () => {
+  const tool = (id, name, args, text) => ({ type: 'tool', id, name, args, text, error: false });
+  const events = [
+    tool('c0', 'top_anomalies', {}, '[c0] top_anomalies()\nhaiku saw this'),
+    tool('c1', 'get_metric', { service: 'cart', metric: 'latency_ms' }, '[c1] get_metric(cart, latency_ms)\nhaiku saw that'),
+    { type: 'handoff', from: CHEAP, to: STRONG, reason: 'unsure' },
+    tool('c0', 'top_anomalies', {}, '[c0] top_anomalies()\nopus saw this'),
+    { type: 'error', message: 'The investigation hit an unexpected error.' },
+    { type: 'verdict', answer: null, causes: [], unreached: STRONG },
+    { type: 'agent_end' },
+  ];
+  assert.deepEqual(trailOf(events).map((x) => x.saw), ['haiku saw this', 'haiku saw that']);
+  assert.equal(summarizeVerdict(events[5]).unreached, STRONG);
+  assert.equal('unreached' in summarizeVerdict({ causes: [] }), false);
+});
+
 test("a drill that never finishes is stopped by one deadline for the whole run, inside Forge's 15 minutes", async () => {
   assert.ok(RUN_DEADLINE_MS < 15 * 60 * 1000);
   const c = clock();
@@ -161,6 +177,26 @@ test('a hand-over to Claude Opus is saved at once, its trail starting afresh', a
   assert.deepEqual(saved.map((s) => s.phase), ['investigating', 'investigating', 'done']);
   assert.deepEqual(saved[1].handoffs.map((h) => [h.from, h.to]), [[CHEAP, STRONG]]);
   assert.deepEqual(saved[1].trail.map((t) => t.call), ['top_anomalies()']);
+});
+
+test("Claude Opus out of reach: the run ends with Claude Haiku's verdict handed to a person, and Haiku's trail, the calls it cites", async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const c = clock();
+  const asked = [];
+  const script = [looking('cart'), submitting('cart')];
+  const chat = async (req) => {
+    asked.push(req.model);
+    if (req.model === STRONG) throw new TypeError('fetch failed');
+    return { choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] };
+  };
+  const final = await runLocal(structuredClone(SAMPLE), chat, async () => {}, c, 'sample');
+  assert.deepEqual(asked, [CHEAP, CHEAP, STRONG, STRONG, STRONG]);
+  assert.deepEqual([final.phase, final.verdict.answer ?? null, final.verdict.escalation, final.verdict.unreached],
+    ['done', null, 'the stronger model could not be reached, so a person decides', STRONG]);
+  assert.deepEqual(final.verdict.causes.map((x) => [x.service, x.verified, x.evidence]), [['cart', true, ['c1']]]);
+  assert.deepEqual(final.trail.map((x) => [x.id, x.call]), [['c0', 'top_anomalies()'], ['c1', 'get_metric(cart, latency_ms)']]);
+  assert.deepEqual(final.handoffs.map((h) => h.to), [STRONG]);
+  assert.ok(c.now() <= 6000, 'two retries, waiting at most 2 s and then 4 s');
 });
 
 test('a save that fails mid-run (a newer run took over) ends it with that error, before Claude is asked again', async () => {

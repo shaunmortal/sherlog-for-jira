@@ -13,6 +13,9 @@ const MAX_TOKENS = 16000;
 const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504, 529]); // busy or briefly down: worth another try
 const RETRIES = 2;
 const BACKOFF_MS = 2000;
+const FAILED = 'investigation failed: '; // a run with no verdict: the escalation says so, and why
+/** Why the cheap model's verdict went to a person: the strong model, asked to check it, could not be reached. */
+const UNREACHED = 'the stronger model could not be reached, so a person decides';
 
 /** Atlassian's Claude stayed busy or down through the retries: the run waits and tries again later. Never a verdict. */
 export class LlmUnavailable extends SherlogError {}
@@ -91,15 +94,18 @@ function failureMessage(err) {
   return 'The investigation hit an unexpected error.';
 }
 
-/** `chat`, retried with full jitter while Atlassian's Claude is busy or briefly down; still failing, LlmUnavailable. */
+/** `chat`, retried with full jitter while Atlassian's Claude is busy or briefly down (still so, LlmUnavailable), or
+    while the call is lost on the way with no status, as a dropped connection is (still so, that failure as it came:
+    investigate makes it a hand-over). Any other error status is passed on at once. */
 export function patient(chat, sleep, random = Math.random) {
   return async (request) => {
     for (let attempt = 0; ; attempt += 1) {
       try {
         return await chat(request);
       } catch (err) {
-        if (!TRANSIENT.has(err?.status)) throw err;
-        if (attempt >= RETRIES) throw new LlmUnavailable(failureMessage(err));
+        const lost = typeof err?.status !== 'number';
+        if (!lost && !TRANSIENT.has(err.status)) throw err;
+        if (attempt >= RETRIES) throw lost ? err : new LlmUnavailable(failureMessage(err));
         await sleep(Math.round(random() * BACKOFF_MS * 2 ** attempt));
       }
     }
@@ -122,13 +128,19 @@ export async function investigate(inc, chat, model, emit) {
     console.error('sherlog investigation failed', model, err?.status ?? '', err?.message ?? err);
     const message = failureMessage(err);
     emit({ type: 'error', message });
-    return emit({ ...buildVerdict({}, {}), escalation: `investigation failed: ${message}` });
+    return emit({ ...buildVerdict({}, {}), escalation: `${FAILED}${message}` });
   }
 }
 
+const failed = (verdict) => verdict.escalation?.startsWith(FAILED);
+
 /** Cheapest model first; only when its answer does not stand does the strongest take over, afresh. Returns every
     event in order, the final verdict carrying the checks the server adds: update flags, blast radius, why not.
-    `onEvent` sees each event as it is emitted, so a run can save its progress while it goes.
+    `onEvent` sees each event as it is emitted, so a run can save its progress while it goes. When the strong model's
+    run fails after the cheap one gave a verdict (its calls lost through patient's retries), that verdict goes to a
+    person, its suspects and checked evidence kept, never its answer on its own: `unreached` names the model. Only
+    with no verdict at all does the run say the investigation failed. The engine of record's auto route has no such
+    branch; parity holds, as it compares the tools, checks, verdicts and hand-over rule, and no replayed run fails.
     @param {(event: object) => void} [onEvent] */
 export async function investigateAuto(inc, chat, onEvent = () => {}) {
   const events = [];
@@ -146,7 +158,9 @@ export async function investigateAuto(inc, chat, onEvent = () => {}) {
   } else {
     emit({ type: 'handoff', from: CHEAP, to: STRONG, reason: doubt, usage: first.usage });
     const second = await investigate(inc, chat, STRONG, pass);
-    verdict = { ...second, route: [CHEAP, STRONG], first_usage: first.usage };
+    verdict = failed(second) && !failed(first)
+      ? { ...first, answer: null, escalation: UNREACHED, route: [CHEAP, STRONG], unreached: STRONG }
+      : { ...second, route: [CHEAP, STRONG], first_usage: first.usage };
   }
   const checked = { update_flags: updateFlags(verdict.customer_update, inc.services) };
   if (verdict.answer) Object.assign(checked, { blast: blastRadius(inc, verdict.answer), why_not: whyNot(inc, verdict.answer, verdict.causes) });
