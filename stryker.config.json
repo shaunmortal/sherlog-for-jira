@@ -22,7 +22,9 @@
   ],
   "reporters": [
     "clear-text",
-    "progress-append-only"
+    "progress-append-only",
+    "html",
+    "json"
   ],
   "thresholds": {
     "high": 99,

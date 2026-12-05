@@ -6,7 +6,7 @@ modules:
         function: resolver
       render: native
       title: Sherlog
-      icon: https://sherlog-jade.vercel.app/static/favicon.svg
+      icon: resource:icons;sherlog.svg
   jira:issueContext:
     - key: sherlog-glance
       resource: glance
@@ -15,7 +15,7 @@ modules:
       render: native
       title: Sherlog
       label: Root cause
-      icon: https://sherlog-jade.vercel.app/static/favicon.svg
+      icon: resource:icons;sherlog.svg
   jira:entityProperty:
     # the verdict as issue data, so JQL, filters, boards and Automation can use it; app storage stays the record
     - key: sherlog-verdict-index
@@ -47,7 +47,7 @@ modules:
         function: resolver
       render: native
       title: Sherlog settings
-      icon: https://sherlog-jade.vercel.app/static/favicon.svg
+      icon: resource:icons;sherlog.svg
   jira:globalPage:
     - key: sherlog-dashboard
       resource: dashboard
@@ -55,7 +55,7 @@ modules:
         function: resolver
       render: native
       title: Sherlog
-      icon: https://sherlog-jade.vercel.app/static/favicon.svg
+      icon: resource:icons;sherlog.svg
   trigger:
     - key: sherlog-auto
       function: on-attachment
@@ -276,6 +276,8 @@ modules:
     - key: fix-gate
       handler: index.fixGate
 resources:
+  - key: icons
+    path: static/icons
   - key: panel
     path: src/frontend/panel.jsx
   - key: dashboard
@@ -315,5 +317,5 @@ permissions:
       enabled: true
     fetch:
       backend:
-        # Sherlog's lab (drills, Moriarty) and its demo store: none of the team's data goes there
+        # Sherlog's optional lab (drills, Moriarty): none of the team's data goes there; the demo store is bundled
         - address: https://sherlog-jade.vercel.app

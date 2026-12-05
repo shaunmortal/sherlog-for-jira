@@ -39,6 +39,13 @@ jobs:
       - run: npm ci
       - name: mutation testing of the files that decide a verdict, failing under the score floor (stryker.config.json)
         run: npm run mutation
+      - name: the mutation report, every mutant and whether a test caught it
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mutation-report
+          path: reports/mutation/
+          if-no-files-found: error
   secrets:
     runs-on: ubuntu-latest
     steps:
