@@ -334,7 +334,7 @@ test('settings are shown to and tested by a Jira admin only; a bad URL is refuse
   assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true });
   answering(ADMIN);
   assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false, hasToken: false,
-    lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null });
+    lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null, gate: null });
   assert.match((await call('settings:save', { url: 'http://prom.example.com' })).error, /must start with https:\/\//);
   assert.equal(store.get('source'), undefined);
   const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };
@@ -361,8 +361,11 @@ test("the resolve gate's stricter mode is kept by a Jira admin, and settings sho
   await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', gateFailsClosed: true, gateSeparateDuties: true });
   assert.deepEqual(store.get('source'), { url: 'https://sherlog-jade.vercel.app/demo/prometheus', config: null, auto: true, demo: true,
     gateFailsClosed: true, gateSeparateDuties: true });
+  const gate = { projectKey: 'INC', projectId: '10000', issueTypes: ['10001'], ari: 'ari:cloud:ecosystem::extension/a/e/static/sherlog-fix-gate',
+    at: 1, workflows: [{ id: 'wf-inc', name: 'Incident workflow', transitions: [{ id: '21', name: 'Resolve' }] }] };
+  store.set('gate:installed', gate); // what "Add the resolve gate for me" keeps (src/gate-setup.js)
   const shown = await call('settings:get');
-  assert.deepEqual([shown.gateFailsClosed, shown.gateSeparateDuties, shown.gateSeen], [true, true, seen]);
+  assert.deepEqual([shown.gateFailsClosed, shown.gateSeparateDuties, shown.gateSeen, shown.gate], [true, true, seen, gate]);
   await call('settings:save', { url: 'https://sherlog-jade.vercel.app/demo/prometheus', gateFailsClosed: 'yes' });
   assert.deepEqual([(await call('settings:get')).gateFailsClosed, (await call('settings:get')).gateSeparateDuties], [false, false]);
 });

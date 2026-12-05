@@ -15,7 +15,8 @@ An outage starts and an Incident is opened in Jira. Before anyone opens it, Sher
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
 code checks each citation. Sherlog names a root cause only when the model is at least 80% sure of its first suspect
 and every tool call cited for it really showed it abnormal; otherwise it hands the incident to a person, with its
-first suspect. It names the deploy to roll back when your store shows one. When the rollback request is marked done,
+first suspect. It names the deploy to roll back when your store shows one, and the production deploy and its pull
+request when your code tool sends deployments to Jira. When the rollback request is marked done,
 Sherlog reads the monitoring again by itself and says whether the outage stopped.
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
@@ -61,10 +62,10 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 |---|---|---|
 | 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`, from your store's earliest firing alert (or the creation time when none fires, and it says which). Or click **Investigate from monitoring** and say when it started | Issue panel |
 | 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. A first look by plain rules, with no AI, shows at once: the top 3 suspects and each one's worst reading. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
-| 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which deploy to roll back, when your store has kube-state-metrics: the named service's new ReplicaSet from the 30 minutes before the outage began, or that there was none. Drafts of a ticket note and a customer update | Panel, an internal comment (never shown to JSM customers), Rovo |
+| 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which deploy to roll back, when your store has kube-state-metrics: the named service's new ReplicaSet from the 30 minutes before the outage began, or that there was none. Where Bitbucket, GitHub or GitLab is connected to Jira and sends deployments to it, also the production deploy of the root cause from those 30 minutes and its pull request, from Atlassian's Teamwork Graph, each linked: "Deployed with PR #128 "Raise the pool size" (acme/payment, Ana Lee, deployed 7 minutes before the outage began), in Deploy to production #212 for DEV-41" ([how it is matched](#teamwork-graph-the-deploy-and-pull-request)). Drafts of a ticket note and a customer update | Panel (the Teamwork Graph line as the person looking sees it), an internal comment (never shown to JSM customers), Rovo |
 | Seen before | Earlier incidents on this site whose root cause was the same service, those with the same abnormal reading first, each with when, whether its fix was verified and its review. Only incidents you can see in Jira, and in the review by key only. Demo incidents are compared only with each other | Panel, under the verdict; the review; Rovo |
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
-| 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It names the deploy: when it went out, how long before the outage, its ReplicaSet and namespace. Sherlog changes nothing in your systems | A new linked work item |
+| 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It names the deploy: when it went out, how long before the outage, its ReplicaSet and namespace, and the pull request and deploy Teamwork Graph shows the person filing it, linked. Sherlog changes nothing in your systems | A new linked work item |
 | 6. Fix check | Runs by itself when the rollback request is moved to a done status (not declined or cancelled), or when someone clicks **Verify the fix**. It reads the monitoring again, compares the last minute with the incident's healthy baseline and says whether the outage stopped. On your own store the chart gains a second line: the same reading after the rollback | Panel, incident and Change comments, dashboard |
 | 7. Review | A post-incident review in the Confluence space you pick | A Confluence page linked from the issue |
 
@@ -246,6 +247,38 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
     stops 14, with no truth in this repository to say how many were right; on the simulator's 176 outages, the
     demo store's shop, 3; on the demo store's six outages and the sample, none. The held-out quiet windows' telemetry
     is not committed (its size): of these records, theirs are the only ones CI cannot recompute.
+- **A guard on "very likely": measured, and not shipped.** Could a verdict be kept from saying "very likely" when no
+  service's latency or error rate is abnormal? Six variants, and the bar each had to pass, were written down before
+  any was measured ([`docs/very-likely-cap-protocol.md`](docs/very-likely-cap-protocol.md)). Each reads latency and
+  error rate by the engine's own rules, with nothing tuned and no model call
+  ([`eval/very-likely-cap.mjs`](eval/very-likely-cap.mjs), records in
+  [`eval/records/very-likely-cap.jsonl`](eval/records/very-likely-cap.jsonl)). None passed, so none ships.
+
+  | If no service's latency or error rate is abnormal… | Quiet windows | Cause out of sight | Real outages, design | Real outages, held out |
+  |---|---:|---:|---:|---:|
+  | in the last minute read: "likely" at most | 12 of 13 | 3 of 13 | 4 of 98 | **10 of 123 (8.1%)** |
+  | in the window Claude read: "likely" at most | 12 of 13 | 2 of 13 | 16 of 98 | 18 of 123 |
+  | at an entry point, in that window: "likely" at most | 13 of 13 | 10 of 13 | 60 of 98 | 106 of 123 |
+  | in the service named, in that window: "likely" at most | 10 of 13 | 1 of 13 | 19 of 98 | 33 of 123 |
+  | in the last minute read: hand over | 22 of 28 | 5 of 27 | 6 of 135 | 12 of 157 |
+  | in the window Claude read: hand over | 23 of 28 | 3 of 27 | 18 of 135 | 19 of 157 |
+
+  - **What it counts.** "Likely" at most: of the services Claude named on its own at "very likely" (each wrong, on a
+    quiet window or with the cause out of sight), and of its right answers given alone at "very likely" on real
+    outages, how many it would have said "likely". Hand over: the same, of every service named and every right answer
+    given alone. Design: the 60 cases Claude ran on this app's path, the real outages counted over metrics with the
+    call graph, without it, and with Loki's logs. Held out: the other 192 outages, with the engine of record's
+    verdicts, as Claude has not run this app's path on them.
+  - **The bar.** "Likely" at most had to change at least 7 of the 13 on quiet windows and at most 5% of the right
+    answers in each real-outage column; a hand-over, at least 14 of the 28 and at most 2%.
+  - **The closest, and why it failed.** The last minute read is the reading "nothing stands out" uses. It shows no
+    latency or error rate abnormal on most quiet windows (37 of the 46 where the alarm fired, 122 of the 148 held
+    out), and on 15 of the 252 outages, 14 of them disk or socket faults, where Claude was mostly right and sure. That
+    cost failed it, on the held-out outages alone. Applied, it would have kept the bands a verdict quotes in order
+    (from metrics alone, "very likely" right 59 times in 60, "likely" 26 in 29).
+  - So a verdict on a quiet window can still say "very likely". What stands against that is still "nothing stands
+    out", off unless an admin turns it on, and that an incident is opened by a person or an alert, not by Sherlog's
+    alarm.
 
 **Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
 a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own
@@ -318,7 +351,9 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
-  For the resolve gate it also keeps when the gate last ran, on which work item and what it decided.
+  For the resolve gate it also keeps when the gate last ran, on which work item and what it decided, and, once an
+  admin adds it from settings, which project, work types, workflows and transitions Sherlog changed (their IDs and
+  names), so that **Remove the gate** undoes only that.
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
   each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
   abnormal metric, the same two levels and a 24-point outline of the 10 minutes, plus the outline after a fix check
@@ -331,13 +366,18 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   for each logs call in the evidence trail the tool's count line ("2 WARN/ERROR and 0 INFO lines in the last 5 min"),
   never a line itself. Only the verdict's own words, the reason, ticket note and customer update Claude writes, can
   quote one.
+- Teamwork Graph is asked only as the person looking, from Atlassian: when they open the panel on a root cause from
+  your monitoring, and when they file the rollback request. Each answer holds only what that person can see, so it is
+  never stored, and the investigation's own comment never carries it. The rollback request's description keeps the
+  pull request and deploy the person filing it saw, for anyone who can see that request.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
 - Every action that writes, from the panel or Rovo, is first checked against the asking person's own Jira permission:
   to edit the issue (for a demo incident, to create work items in the project). Without it, Sherlog writes nothing.
 - Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
   reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
   lists it). The optional lab's host is the other reason. The [Forge-only edition](#forge-only-edition-runs-on-atlassian),
-  a separate app that reads no store and has no lab, can be.
+  a separate app that reads no store and has no lab, is: `forge eligibility` reports its deployed version
+  eligible.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
 
@@ -394,7 +434,7 @@ by itself when the request is marked done.
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), see whether the resolve gate has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
@@ -402,8 +442,45 @@ by itself when the request is marked done.
 | `rovo:mcp` | The same 6 tools for MCP clients through Atlassian's MCP server |
 | `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off; stricter if an admin chooses: it fails closed, and the person who signed off cannot resolve ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 
-Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`.
+Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`,
+for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `read:graph:pull-request:external`, and
+`manage:jira-configuration` ("Manage Jira global settings") for **Add the resolve gate for me**: Jira's workflow
+endpoints ask for it to read a workflow, see which projects use it and which validators it offers, and update it. It
+is used only there, as the app, after Sherlog checks that the person clicking is a Jira admin, and only on the
+workflows of the incident project they pick.
 Egress: Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's.
+
+**A major version.** Adding the Teamwork Graph scopes and `manage:jira-configuration` is a scope change, so this is a
+new major version of the app ([Forge versions](https://developer.atlassian.com/platform/forge/versions/)). A site that
+already has Sherlog keeps its version, without the Teamwork Graph line or the one-click gate, until an admin approves
+the new scopes; a new install gets them at once. The Forge-only edition has the same scopes: they are Atlassian's
+own APIs, with no egress.
+Atlassian requires an organization admin to install an app with Teamwork Graph scopes.
+
+### Teamwork Graph: the deploy and pull request
+
+**What it needs.** A Jira site with Bitbucket, GitHub or GitLab connected to Jira, whose CI/CD sends deployments to
+Jira with the work item's key (for example a GitHub Actions job with `environment: production`, or a Bitbucket
+Pipelines deployment step), and the new scopes approved. A site without that data, or whose admin has not approved
+the scopes, sees what it saw before: the kube-state-metrics line, or no deploy line. Teamwork Graph's API is in
+Preview, and a missing scope or missing data comes back empty, with no error.
+
+**How it is found.** As the person, Jira's search finds the 10 work items most recently updated, from a day before
+the outage on, that were deployed to production (`deploymentEnvironmentType ~ "production"`). For each, Teamwork
+Graph's curated query `jiraWorkItemLinkedExternalDeployments` gives its deployments, and for the one named,
+`jiraWorkItemLinkedExternalPullRequests` its pull requests. Only a run on your own monitoring with a root cause asks:
+never the demo store, an attached file, the sample, a drill or a hand-over.
+
+**How it is matched, conservatively: no match, nothing shown.**
+- A deploy counts when it succeeded, went to an environment of type production, and went out in the 30 minutes before
+  the outage began (or the 60 s after it), the window kube-state-metrics' line uses.
+- It is the root cause's when the service's name is a whole word, ignoring case, of the deployment's name, its
+  pipeline's name, or the repository its link points into. A hyphen or an underscore joins a word: `payment` matches
+  "Deploy payment" and `acme/payment`, not `payment-api`, `deploy-payment` or `payments`. The work item's components
+  and title are not used: a work item can touch several services.
+- Its pull request is a merged one on the same work item, last updated by the time the deploy went out, in the
+  deploy's own repository or one named for the service. With none, the deploy is named alone.
+- When several deploys match, the newest is named and the others counted.
 
 ## Connect your monitoring
 
@@ -468,6 +545,11 @@ Limits today:
 - A gap longer than one reading is refused rather than invented.
 - The deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
   config-only change and anything outside Kubernetes are not seen.
+- The Teamwork Graph line needs deployments sent to Jira ([above](#teamwork-graph-the-deploy-and-pull-request)). It
+  reads 10 work items and the first 25 deployments and pull requests of each, so a deploy whose work item was last
+  touched more than a day before it went out, or one opened long after the outage, may be missed. It shows only in the
+  panel and the rollback request, as the person looking sees it. It needs no deployment tool in Kubernetes, but
+  Bamboo's deployments are not found ("these do not work for Bamboo deployments", Jira's own search).
 - Logs from Grafana Loki only, read up to just after the alarm: Claude's logs tool never shows a later line, so none
   is read. At most 500 lines a service and 1,000 in all, each cut to 500 characters; read this way, the 252 RE2
   outages hold at most 373 a service and 612 in all. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
@@ -535,22 +617,60 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
 ## Optional: keep incidents open until the fix is verified
 
 The **Sherlog fix check** validator stops an incident from being resolved while Sherlog's answer from monitoring
-waits on its fix check. It is off until a Jira admin adds it to a workflow:
+waits on its fix check. It is off until a Jira admin adds it, in one click or by hand.
+
+**One click.** In **Sherlog settings**, a Jira admin picks the **Incident project** (already picked when only one
+project has a work type whose name says incident, the rule Sherlog uses for incidents) and clicks **Add the resolve
+gate for me**. Sherlog, as the app, after checking that the person asking is a Jira admin:
+1. reads the project's incident work types, and the workflow each uses (`POST /rest/api/3/workflows`, by project and
+   work type);
+2. refuses, changing nothing and saying why, a workflow that is read-only (such as Jira's built-in one), one that
+   another project uses too (`GET /rest/api/3/workflow/{id}/projectUsages`), one with no transition into a status
+   in the Done category, or one on which Jira does not offer Sherlog fix check (`GET /rest/api/3/workflows/capabilities`);
+3. adds Sherlog fix check to each transition into a Done-category status that lacks it (not the create transition),
+   sending each workflow back as it read it, with that one validator more, at the version it read, so a change made
+   meanwhile is refused rather than overwritten (`POST /rest/api/3/workflows/update`). The workflow's history shows
+   "Sherlog added its fix check validator to Resolve, Close."
+
+It says exactly what it changed: "Added Sherlog fix check to "Incident workflow": Resolve, Close. Nothing else in the
+workflow changed." A second click finds it already there and changes nothing. Settings then say "Resolve gate: on for
+INC, fails open" with the workflow and transitions, and an incident's **Root cause** glance has one line, "Resolve gate
+on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel."
+**Remove the gate** takes off only the validators Sherlog added, from the transitions it added them to: one an admin
+added by hand stays. Sherlog keeps one project's gate at a time. Every failure is said in words, with what Sherlog
+was doing; Jira's own error is quoted.
+
+**Team-managed and company-managed.** Both go through the same endpoints: Jira's reference gives a workflow's scope as
+"`GLOBAL` for company-managed projects and `PROJECT` for team-managed projects", and its update takes both. A
+team-managed project's workflow is its own, so no other project is asked about; a company-managed workflow is changed
+only when no other project uses it. The validator itself is offered to both kinds (`projectTypes` in the manifest).
+The validator runs on every work type that shares the workflow, and lets through any work item Sherlog has not
+answered from monitoring.
+
+**Checked against Jira's documentation, not yet on a live site.** The endpoints and the validator's shape
+(`forge:expression-validator`, keyed by its ARI) are from Jira Cloud's REST API v3 reference, and the tests answer
+them with a fake Jira. After deploying to the development site and approving the new scope, check: the project list;
+an Add on a company-managed project with its own workflow, then the workflow editor (Sherlog fix check on each
+transition into Done, every other rule, screen and property unchanged, the change summary in its history); that
+resolving an incident Sherlog answered from monitoring is then blocked (settings then say "seen working"); a second
+Add ("already on"); Remove (only Sherlog's validators gone); a shared workflow and Jira's built-in one (refused); and
+the same on a team-managed project. If Jira refuses the app (401 or 403), its app user lacks the permission to edit
+workflows, and the gate is added by hand until that is fixed.
+
+**By hand,** as a fallback or for a workflow Sherlog refuses:
 1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
    project), then edit it.
-2. Select the transition that resolves an incident, for example the one to **Resolved** or **Done**.
+2. Select each transition that resolves an incident, for example the ones to **Resolved** or **Done**.
 3. Add a rule, a validator, and pick **Sherlog fix check**.
 4. Save or publish the workflow.
 
-It can go on the workflows of company-managed and team-managed projects: Sherlog's manifest declares both
-(`projectTypes`). Forge offers an app's validator to company-managed workflows only unless the app declares
-team-managed too, so another app's validator can be missing from a team-managed project's editor. Forge's
-documentation says an app's validator is added in Jira's new workflow editor. We have checked this against that
-documentation and Sherlog's manifest, not on a live team-managed project.
+Forge offers an app's validator to company-managed workflows only unless the app declares team-managed too, so
+another app's validator can be missing from a team-managed project's editor. Forge's documentation says an app's
+validator is added in Jira's new workflow editor.
 
 **Seen working.** Once the gate has run, **Sherlog settings** shows when, on which work item and what it decided, for
-example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says "Resolve
-gate: not seen yet" with the steps above. Sherlog keeps only that: the last run's time, work item and decision.
+example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says nothing of
+it. Sherlog keeps only that: the last run's time, work item and decision.
 
 What a person then sees:
 - **Blocked.** Resolving an incident whose fix Sherlog has not verified shows Jira's error with the next step, for
@@ -582,12 +702,14 @@ and clicks **Save**:
   the gate is also set to fail closed. The panel says so before and after someone signs off.
 
 It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
-change. It needs no new permission: Sherlog never edits your workflows, so an admin adds the rule by hand.
+change. Adding it for you needs `manage:jira-configuration` ([permissions](#modules)); the gate itself
+needs nothing more, and by hand Sherlog never edits your workflows.
 
 ## Forge-only edition (Runs on Atlassian)
 
 [`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog with a manifest of its own, registered as a
-separate app, that fetches nothing over the internet, so it can be eligible for Runs on Atlassian. Its `src/` and
+separate app, that fetches nothing over the internet, and `forge eligibility` reports it eligible for Runs on
+Atlassian ([below](#forge-only-edition-runs-on-atlassian)). Its `src/` and
 `static/` are links to this repository's own, so both editions run the same code. Its functions come from
 [`src/forge-only.js`](src/forge-only.js), which turns on one switch ([`src/edition.js`](src/edition.js)) before
 Jira calls anything.
@@ -616,6 +738,11 @@ Jira calls anything.
 
   It needs no Forge variables. `forge lint` in the folder works once the app is registered: its server-side check
   needs the app id.
+- **Checked on the platform.** The edition is registered as its own app
+  (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
+  answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
+  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
+  production check follows its production deploy.
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
@@ -633,7 +760,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,199 tests with no login, in about half a minute: 4,197 pass, and 2 are marked todo because they record
+`npm test` runs 4,260 tests with no login, in about half a minute: 4,258 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -641,14 +768,17 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 903 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 76 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, and the Forge-only edition's panel and settings page |
+| Unit and integration | 953 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), and the resolve gate's installer against a fake Jira answering its workflow endpoints |
+| Rendered UI | 87 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
   at a time, and checks that some test fails: 622 of 627 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.7% of branches, 99.6% of functions. The pages are
+  Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
+  410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
+  reads the same.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.0% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -700,7 +830,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,199 tests, no login
+npm test                                            # 4,260 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

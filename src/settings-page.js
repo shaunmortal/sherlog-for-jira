@@ -1,6 +1,6 @@
 // The settings page's resolvers, a Jira admin's alone: the monitoring store (and its optional Loki) kept, tested and
-// read for its call graph, the opt-ins, and when the resolve gate was last seen working; and 'source:status', which
-// tells the panel whether a store is connected.
+// read for its call graph, the opt-ins, the resolve gate Sherlog added (src/gate-setup.js) and when it was last seen
+// working; and 'source:status', which tells the panel whether a store is connected.
 import { kvs } from '@forge/kvs';
 import { checkStore, storeGraph } from './run.js';
 import { graphMissing } from './callgraph.js';
@@ -9,6 +9,7 @@ import { checkLogs } from './loki.js';
 import { DEMO_URL, SettingsError, cleanSettings } from './settings.js';
 import { NO_STORE, noEgress } from './edition.js';
 import { gateMode } from './gate.js';
+import { GATE_KEY } from './gate-setup.js';
 import { GATE_SEEN_KEY, LOKI_TOKEN_KEY, SOURCE_KEY, TOKEN_KEY, isAdmin, lokiGet, storeGet } from './shared.js';
 
 /** Settings as kept (src/settings.js cleanSettings); in the Forge-only edition, the bundled demo store's alone, and
@@ -28,6 +29,7 @@ export function defineSettings(resolver) {
       nothingStandsOut: kept.nothingStandsOut === true, hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)),
       lokiUrl: kept.loki?.url ?? '', lokiQuery: kept.loki?.query ?? '', hasLokiToken: !!kept.loki && !!(await kvs.getSecret(LOKI_TOKEN_KEY)),
       gateFailsClosed: failsClosed, gateSeparateDuties: separate, gateSeen: (await kvs.get(GATE_SEEN_KEY)) ?? null,
+      gate: (await kvs.get(GATE_KEY)) ?? null,
       ...(noEgress() ? { noEgress: true } : {}) };
   });
   resolver.define('settings:save', async ({ payload }) => {

@@ -76,6 +76,20 @@ function beforeOutage(d) {
   return minutes < 1 ? 'as the outage began' : `${minutes} minute${minutes === 1 ? '' : 's'} before the outage began`;
 }
 
+/** The production deploy Teamwork Graph links to the root cause (src/teamwork-graph.js), as words and their links,
+    [{text, href?}]: 'Deployed with PR #128 "Raise the pool size" (acme/payment, Ana Lee, deployed 7 minutes before
+    the outage began), in deploy-prod #212 for DEV-41.' Without a pull request of its repository, the deploy alone. */
+export function graphDeployParts(g) {
+  const where = [{ text: ', in ' }, { text: g.name, href: g.url }, { text: ` for ${g.items.join(', ')}.` }];
+  const more = g.more ? [{ text: ` ${g.more} more deploy${g.more === 1 ? '' : 's'} of ${g.service} went to production in those ${LOOK_BACK_MINUTES} minutes.` }] : [];
+  const when = beforeOutage(g);
+  if (!g.pr) return [{ text: `${g.service} was deployed to production ${when}` }, ...where, ...more];
+  const { number, title, repo, author, url } = g.pr;
+  const about = [repo, author, `deployed ${when}`].filter(Boolean).join(', ');
+  return [{ text: 'Deployed with ' }, { text: number ? `PR #${number}` : 'a pull request', href: url },
+    { text: `${title ? ` "${title}"` : ''} (${about})` }, ...where, ...more];
+}
+
 /** For the verdict's one line: when `service` was deployed, "6 minutes before the outage began". Null when Sherlog
     found no new deploy of it, or its name is in more than one namespace (the deploy line then says which to check). */
 export function deployedWhen(run, service) {

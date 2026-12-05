@@ -8,9 +8,10 @@ import { defineDemo } from './demo-incident.js';
 import { defineDashboard } from './dashboard-page.js';
 import { defineSettings } from './settings-page.js';
 import { defineSignoff } from './resolve-gate.js';
+import { defineGateSetup } from './gate-setup.js';
 
 const resolver = new Resolver();
-for (const define of [definePanel, defineDemo, defineDashboard, defineSettings, defineSignoff]) define(resolver);
+for (const define of [definePanel, defineDemo, defineDashboard, defineSettings, defineSignoff, defineGateSetup]) define(resolver);
 
 export const handler = resolver.getDefinitions();
 export { runJob } from './consumer.js';

@@ -13,6 +13,7 @@ const secrets = new Map();
 const pushed = [];
 const defs = {};
 let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
+let twg = async () => ({ ok: true, status: 200, json: async () => ({ data: {} }) }); // Teamwork Graph, as the person
 let sherlogFetch = async () => { throw new Error('no network in tests'); };
 let llm = async () => { throw new Error('no model in tests'); };
 
@@ -45,7 +46,8 @@ mock.module('@forge/resolver', {
 mock.module('@forge/api', {
   defaultExport: {
     // the third argument says who asked, for the tests that care
-    asUser: () => ({ requestJira: (p, o) => mypermissions(p, lacking) ?? jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
+    asUser: () => ({ requestJira: (p, o) => mypermissions(p, lacking) ?? jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user'),
+      requestTeamworkGraph: (q, v) => twg(q, v) }),
     asApp: () => ({ requestJira: (p, o) => jira(p, o, 'app') }),
   },
   namedExports: {
@@ -61,6 +63,7 @@ const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () =
 beforeEach(() => {
   store.clear(); secrets.clear(); lacking.clear(); pushed.length = 0; conflicts.length = 0;
   jira = async () => ok({});
+  twg = async () => ok({ data: {} });
   sherlogFetch = async () => { throw new Error('no network in tests'); };
   llm = async () => { throw new Error('no model in tests'); };
 });
@@ -284,6 +287,51 @@ test('a rollback request falls back to a Task when the Change type refuses a pla
   assert.deepEqual(posted, ['1', '2']);
   assert.equal(filed.key, 'INC-9');
   assert.equal(store.get('run:INC-4').rollbackKey, 'INC-9');
+});
+
+test("the deploy and pull request Teamwork Graph shows the person: in the panel's answer and the rollback request they file, never stored", async () => {
+  const began = 1765000000;
+  const run = { phase: 'done', kind: 'monitoring', demo: false, end: began + 300, began, updatedAt: 1, requestId: 'R',
+    verdict: { answer: 'payment', causes: [{ service: 'payment', confidence: 0.9, verified: true }] } };
+  store.set('run:INC-4', run);
+  const filed = [];
+  jira = async (path, opts = {}) => {
+    const p = String(path);
+    if (p.startsWith('/rest/api/3/search/jql')) return ok({ issues: [{ id: '10041', key: 'DEV-41', fields: { summary: 'Pool size' } }], isLast: true });
+    if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Orders failing', project: { key: 'INC' } } });
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      filed.push(JSON.parse(opts.body).fields.description);
+      return ok({ key: 'INC-9' }, 201);
+    }
+    return ok({}, 201);
+  };
+  const asked = [];
+  twg = async (query, variables) => {
+    asked.push(variables.id);
+    const field = query.includes('LinkedExternalDeployments') ? 'jiraWorkItemLinkedExternalDeployments' : 'jiraWorkItemLinkedExternalPullRequests';
+    const node = field === 'jiraWorkItemLinkedExternalDeployments'
+      ? { __typename: 'ExternalDeployment', id: 'ari:d/1', displayName: 'Deploy to production #212', url: 'https://github.com/acme/payment/actions/runs/9',
+        state: 'SUCCESSFUL', lastUpdatedAt: new Date((began - 420) * 1000).toISOString(), environment: { type: 'PRODUCTION' }, pipeline: { displayName: 'Deploy' } }
+      : { __typename: 'ExternalPullRequest', id: 'ari:p/1', displayId: '128', title: 'Raise the pool size', url: 'https://github.com/acme/payment/pull/128',
+        status: 'MERGED', lastUpdatedAt: new Date((began - 1200) * 1000).toISOString(), author: { name: 'Ana Lee' } };
+    return ok({ data: { [field]: { edges: [{ cursor: '0', node }], pageInfo: { hasNextPage: false, endCursor: '0' } } } });
+  };
+  const shown = await call('graphDeploy', {}, 'INC-4');
+  assert.equal(shown.pr.number, '128');
+  assert.deepEqual(asked, ['ari:cloud:jira:c1:issue/10041', 'ari:cloud:jira:c1:issue/10041']); // the site the panel is on
+  assert.deepEqual(store.get('run:INC-4'), run); // asked as the person, so nothing of it is kept
+  assert.equal((await call('rollback', {}, 'INC-4')).key, 'INC-9');
+  const said = JSON.stringify(filed[0]);
+  assert.ok(said.includes('"text":"PR #128","marks":[{"type":"link","attrs":{"href":"https://github.com/acme/payment/pull/128"}}]'));
+  assert.ok(said.includes('Raise the pool size\\" (acme/payment, Ana Lee, deployed 7 minutes before the outage began)'));
+  assert.equal(store.get('run:INC-4').rollbackKey, 'INC-9');
+  // a site whose Teamwork Graph answers nothing: the panel is answered null, and the request is filed as before
+  twg = async () => ok({ data: { jiraWorkItemLinkedExternalDeployments: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } } });
+  assert.equal(await call('graphDeploy', {}, 'INC-4'), null);
+  store.set('run:INC-5', run);
+  assert.equal((await call('rollback', {}, 'INC-5')).key, 'INC-9');
+  assert.ok(!JSON.stringify(filed[1]).includes('Deployed: '));
 });
 
 test('a new incident is investigated from monitoring only when a store is connected and automatic runs are on', async () => {

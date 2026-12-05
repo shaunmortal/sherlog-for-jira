@@ -240,8 +240,8 @@ modules:
           required: false
           description: How many minutes ago the incident started, if the person says; leave it out for just now.
   jira:workflowValidator:
-    # optional: a Jira admin adds it to the transition that resolves incidents; it fails open unless the admin sets it
-    # to fail closed in Sherlog settings (see src/gate.js)
+    # optional: a Jira admin adds it to the transitions that resolve incidents, with one click in Sherlog settings
+    # (src/gate-setup.js) or by hand; it fails open unless the admin sets it to fail closed there (see src/gate.js)
     - key: sherlog-fix-gate
       name: Sherlog fix check
       description: An incident Sherlog answered from monitoring can be resolved once Sherlog's fix check shows the
@@ -343,6 +343,14 @@ permissions:
     - storage:app
     - write:page:confluence
     - read:space:confluence
+    # Teamwork Graph (Preview), asked only as the person looking: the production deploy and pull request behind the
+    # root cause, from the work items deployed to production (src/teamwork-graph.js)
+    - read:graph:issue:jira
+    - read:graph:deployment:external
+    - read:graph:pull-request:external
+    # "Add the resolve gate for me" in Sherlog settings: reads the incident work type's workflow and adds (or removes)
+    # Sherlog's own validator on its transitions into Done, as the app, for a Jira admin (src/gate-setup.js)
+    - manage:jira-configuration
   external:
     # a team's monitoring store, approved by its Jira admin in Atlassian's own dialog (Sherlog settings)
     configurable:

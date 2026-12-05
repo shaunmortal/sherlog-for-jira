@@ -216,6 +216,66 @@ export function fixChecks(rows) {
   };
 }
 
+const VERY_LIKELY = 0.85; // src/calibration.js BANDS
+const CAPPED = 0.84; // banded "likely"
+
+/** When each signal of the guard on "very likely" fires (docs/very-likely-cap-protocol.md): `s` is a case's last
+    minute read (`hurtNow`, its requests_hurt) beside its window's line (eval/very-likely-cap.mjs). With no latency or
+    error rate reported none applies; without a call graph every service is an entry point, so FRONT is W. */
+const CAP_SIGNALS = {
+  L: (s) => s.hurtNow === 0,
+  W: (s) => s.hurtNow !== null && !s.hurt.length,
+  FRONT: (s, named, graph) => (graph ? s.entries.length > 0 && !s.entries.some((e) => s.hurt.includes(e)) : CAP_SIGNALS.W(s)),
+  OWN: (s, named) => !s.silent.includes(named) && !s.hurt.includes(named),
+};
+export const CAP_VARIANTS = { V1: ['L', 'cap'], V2: ['W', 'cap'], V3: ['L', 'hand'], V4: ['W', 'hand'], V5: ['FRONT', 'cap'], V6: ['OWN', 'cap'] };
+// the bar, fixed before any variant was measured: how many of the confident wrong names on the design quiet windows
+// it had to change at least, and what share of the right answers alone, design and held out, at most
+export const CAP_BAR = { cap: { changes: 7, costs: 0.05 }, hand: { changes: 14, costs: 0.02 } };
+
+/** The guard on "very likely" when no service's latency or error rate is abnormal, pre-registered in
+    docs/very-likely-cap-protocol.md and measured with no model call. Per variant, [how many it changes, of how many]:
+    a "cap" variant says "likely" at most, so it counts the answers alone said "very likely"; a "hand" variant hands
+    over, so it counts the answers alone. On the design quiet windows and hidden causes (controls-ai.jsonl), every
+    such answer, all wrong; on real outages the right ones: the design 60 on the app's path, pooled over its three ways
+    of reading them (metrics with the call graph, without, with Loki's logs), and the engine of record's runs on the
+    192 held out (re2-sherlog.jsonl). Also how often L fires on quiet windows whose alarm fired, the faults of the
+    outages it fires on, and the calibration bands with V1 applied: on the app's path (src/calibration.js
+    METRICS_ONLY) and the engine of record's (BANDS). */
+export function capFigures(truth = truthOf(folded(load('re2-truth.jsonl')))) {
+  const windows = new Map(load('very-likely-cap.jsonl').map((r) => [`${r.set}|${r.case_id}`, r]));
+  const minutes = new Map(['quiet', 'hidden', 'real'].flatMap((set) => load(`nothing-stands-out-${set}.jsonl`).map((r) => [`${set}|${r.case_id}`, r])));
+  const fires = (variant, set, r, graph = true) => {
+    const s = { ...windows.get(`${set}|${r.case_id}`), hurtNow: minutes.get(`${set}|${r.case_id}`).requests_hurt };
+    return CAP_SIGNALS[CAP_VARIANTS[variant][0]](s, r.answer, graph);
+  };
+  const right = (r) => truth.get(r.case_id).has(fold(r.answer));
+  const tally = (variant, set, runs, graph) => {
+    const of = runs.filter((r) => r.answer && (CAP_VARIANTS[variant][1] === 'hand' || r.confidence >= VERY_LIKELY));
+    return [of.filter((r) => fires(variant, set, r, graph)).length, of.length];
+  };
+  const ai = load('controls-ai.jsonl').filter((r) => !r.error && r.alarm !== null);
+  const app = load('re2-app-path.jsonl');
+  const ways = { graph: app.filter((r) => r.graph), noGraph: app.filter((r) => !r.graph), logs: load('re2-app-path-logs.jsonl') };
+  const design = new Set(app.map((r) => r.case_id));
+  const held = load('re2-sherlog.jsonl').filter((r) => !design.has(r.case_id)).map((r) => ({ ...r, confidence: r.causes[0]?.confidence }));
+  const variants = Object.fromEntries(Object.keys(CAP_VARIANTS).map((v) => {
+    const byWay = Object.fromEntries(Object.entries(ways).map(([way, runs]) => [way, tally(v, 'real', runs.filter(right), way !== 'noGraph')]));
+    return [v, { quiet: tally(v, 'quiet', ai.filter((r) => r.control === 'no-fault')), hidden: tally(v, 'hidden', ai.filter((r) => r.control === 'root-hidden')),
+      byWay, design: Object.values(byWay).reduce(([k, n], [a, b]) => [k + a, n + b], [0, 0]), heldOut: tally(v, 'real', held.filter(right)) }];
+  }));
+  const quiet = load('nothing-stands-out-quiet.jsonl').filter((r) => r.alarm !== null);
+  const quietFires = (rows) => [rows.filter((r) => r.requests_hurt === 0).length, rows.length];
+  const faults = new Map(load('re2-truth.jsonl').map((r) => [r.case_id, r.fault]));
+  const outages = load('nothing-stands-out-real.jsonl').filter((r) => r.alarm !== null && r.requests_hurt === 0);
+  const capped = (r, confidence) => (confidence >= VERY_LIKELY && fires('V1', 'real', r) ? CAPPED : confidence);
+  const engine = folded(load('re2-sherlog.jsonl')).map((r) => ({ ...r, causes: r.causes.map((c, i) => (i ? c : { ...c, confidence: capped(r, c.confidence) })) }));
+  return { variants, quietFires: { design: quietFires(quiet.filter((r) => r.design)), heldOut: quietFires(quiet.filter((r) => !r.design)) },
+    outageFires: { n: outages.length, faults: Object.fromEntries(Object.entries(Object.groupBy(outages, (r) => faults.get(r.case_id))).map(([f, rows]) => [f, rows.length])) },
+    bands: { metricsOnly: appPathBands(folded(app).map((r) => ({ ...r, confidence: r.confidence == null ? null : capped(r, r.confidence) })), truth),
+      all: bands(engine, truth) } };
+}
+
 export function figures() {
   const re2 = truthOf(folded(load('re2-truth.jsonl')));
   const sherlog = folded(load('re2-sherlog.jsonl'));

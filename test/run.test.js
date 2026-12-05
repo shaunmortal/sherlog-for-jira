@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { checkStore, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
+import { beganAt } from '../src/deploys.js';
 import { SherlogError } from '../src/sherlog.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
@@ -249,6 +250,10 @@ test("a team's store where some services lack some metrics is read and investiga
   const chat = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
   const final = await runStore(teamStore, TEAM.end, chat, recorded(TEAM), null, async () => {}, clock());
   assert.equal(final.verdict.answer, 'email');
+  // when the outage began is kept, though this store shows no deploy: the panel asks Teamwork Graph about it later
+  assert.equal(final.deploy, undefined);
+  assert.ok(Number.isFinite(final.began) && final.began < TEAM.end);
+  assert.equal(final.began, beganAt(readDoc(TEAM.doc).alarm, TEAM.end));
   assert.equal(final.trail[1].saw, 'db does not report latency_ms; it reports cpu, memory');
   const checked = await checkStore(teamStore, TEAM.end, recorded(TEAM));
   assert.equal(checked.alarm, true);

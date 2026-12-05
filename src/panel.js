@@ -10,6 +10,7 @@ import { start } from './start.js';
 import { requestRollback, verifyFix } from './fix-check.js';
 import { listSpaces, writeReview } from './review.js';
 import { seenBefore } from './seen-before.js';
+import { graphDeployOf } from './teamwork-graph.js';
 import { SherlogError } from './sherlog.js';
 import { noEgress } from './edition.js';
 import { forEditors, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
@@ -65,7 +66,7 @@ export function definePanel(resolver) {
   }));
   resolver.define('rollback', forEditors('error', async ({ context }) => {
     try {
-      return await requestRollback(issueKeyOf(context));
+      return await requestRollback(issueKeyOf(context), context.cloudId);
     } catch (err) {
       console.error('sherlog rollback request failed', err);
       return { error: 'The request could not be filed. Try again in a minute.' };
@@ -76,6 +77,9 @@ export function definePanel(resolver) {
     const issueKey = issueKeyOf(context);
     return seenBefore(issueKey, await readRun(issueKey));
   });
+  // the production deploy and pull request behind the root cause, as Teamwork Graph shows them to this person: asked
+  // as they open the panel, never stored (src/teamwork-graph.js); null when there is none to show
+  resolver.define('graphDeploy', async ({ context }) => graphDeployOf(await readRun(issueKeyOf(context)), context.cloudId));
   resolver.define('spaces', async () => listSpaces());
   resolver.define('pir', forEditors('error', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId)));
 }

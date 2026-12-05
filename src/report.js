@@ -5,7 +5,7 @@ import { feedbackLine } from './feedback.js';
 import { sureRecord, sureWords } from './calibration.js';
 import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
-import { deployLine } from './deploys.js';
+import { deployLine, graphDeployParts } from './deploys.js';
 import { logsLine } from './loki.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, quietWhy, readOf, sawOf, sentence,
@@ -250,8 +250,9 @@ export function toPirAdf(state, issue, seen = null) {
 }
 
 /** A rollback request for the team's change process (Jira ADF): what to roll back, why, what was ruled out, and
-    that a person decides. Sherlog files it; it changes nothing itself. */
-export function toRollbackAdf(state, issue) {
+    that a person decides. Sherlog files it; it changes nothing itself. `graph`, the production deploy and pull request
+    Teamwork Graph showed the person filing it (src/teamwork-graph.js), with their links. */
+export function toRollbackAdf(state, issue, graph = null) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
   const content = [
@@ -260,6 +261,7 @@ export function toRollbackAdf(state, issue) {
       + `${howSure(top, state.kind)}. Plain code checked every call cited for it.`)),
   ];
   const deployed = deployLine(state); // the deploy this request is about, or that the store saw none
+  if (graph) content.push(para(strong('Deployed: '), ...graphDeployParts(graph).map((p) => (p.href ? link(p.text, p.href) : text(p.text)))));
   if (deployed) content.push(para(strong('Which deploy: '), text(deployed)));
   if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
   if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
