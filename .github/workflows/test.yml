@@ -52,6 +52,30 @@ jobs:
           name: mutation-report
           path: reports/mutation/
           if-no-files-found: error
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Chromium for Playwright, with the system libraries it needs
+        run: npx --no-install playwright install --with-deps chromium
+      # each page of src/frontend drawn as Atlassian's components draw it, in light and in dark (test/e2e/)
+      - name: browser checks, failing on any axe-core violation (WCAG 2.0, 2.1, 2.2 A and AA), any layout fault at 320 px, or a broken journey
+        run: npm run test:e2e
+      - name: the Playwright report, and axe's results for each page and state
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: e2e-report
+          path: |
+            reports/e2e/html/
+            reports/e2e/axe/
+          if-no-files-found: error
   secrets:
     runs-on: ubuntu-latest
     steps:
