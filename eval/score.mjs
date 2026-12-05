@@ -131,6 +131,22 @@ export function aiControls(rows = existsSync(new URL('controls-ai.jsonl', DIR)) 
     stability: { cases: cases.length, sameAnswer: same((r) => r.answer), sameTop: same((r) => r.top) } };
 }
 
+/** The fix check (eval/fixcheck.mjs) on windows whose outage had stopped or had not (unknown ones left out): how
+    often it said the outage stopped, how often wrongly (a false clear), how often it said not stopped of one that had
+    (a false alarm), and how often it refused to judge, for want of a healthy baseline. */
+export function fixChecks(rows) {
+  const judged = rows.filter((r) => r.stopped !== null);
+  const notStopped = judged.filter((r) => !r.stopped);
+  const stopped = judged.filter((r) => r.stopped);
+  return {
+    windows: rows.length, unknown: rows.length - judged.length, stopped: stopped.length, notStopped: notStopped.length,
+    refused: judged.filter((r) => r.cleared === null).length,
+    clears: judged.filter((r) => r.cleared).length,
+    falseClears: notStopped.filter((r) => r.cleared).length,
+    falseAlarms: stopped.filter((r) => r.cleared === false).length,
+  };
+}
+
 export function figures() {
   const re2 = truthOf(folded(load('re2-truth.jsonl')));
   const sherlog = folded(load('re2-sherlog.jsonl'));
@@ -169,6 +185,7 @@ export function figures() {
     },
     bank: { sherlog: ac1(bank, own(bank)), noAiRule: ac1(bank, own(bank), (r) => r.rule_top) },
     isp: { sherlog: ac1(isp, own(isp)), noAiRule: ac1(isp, own(isp), (r) => r.rule_top) },
+    fixcheck: Object.fromEntries(['re2', 'lab', 'demo'].map((source) => [source, fixChecks(load(`fixcheck-${source}.jsonl`))])),
   };
 }
 

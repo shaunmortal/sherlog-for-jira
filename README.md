@@ -192,6 +192,39 @@ call graph): [`eval/controls-rule.mjs`](eval/controls-rule.mjs), records in
   with the cause hidden, and 30 of those outages investigated three times each); until its records are committed,
   this README states no figure for them.
 
+**Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
+a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own
+fix check (plain code, no AI) on recorded windows where the outage had stopped and where it had not, read from a store
+as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`](eval/records/fixcheck-re2.jsonl),
+[`fixcheck-lab.jsonl`](eval/records/fixcheck-lab.jsonl) and [`fixcheck-demo.jsonl`](eval/records/fixcheck-demo.jsonl)).
+
+| Windows | The outage had not stopped: said stopped (false clears) | It had stopped: said not stopped (false alarms) |
+|---|---:|---:|
+| RCAEval RE2, real recordings, nothing fixed: each outage 3 minutes on | **0 of 241** | none recorded |
+| A real running system: real rollbacks of a wrong service, and of the culprit | **0 of 10** | 11 of 29 |
+| Sherlog's demo store, simulated: each outage rolled back at each service | 0 of 60 | 0 of 6 |
+
+- **RE2** has no recovery to check: its recordings end 12 minutes after each fault began, and no fault that clearly
+  showed ended before that. So each of the 252 outages was checked again on the 10 minutes ending 3 minutes after
+  its own, with nothing fixed. The fault's own reading (the cause's CPU, memory, disk, sockets or latency) was
+  still on in 241 of the 252; in 9 it was not 3 standard deviations up in the minute judged, and 2 recordings ended
+  early, so those 11 are left out. It said stopped on 0 of the 241, and in 241 the cause's own readings were among
+  those still abnormal.
+- **A real running system:** the engine of record's lab, eight services as separate processes under steady load, 30
+  outages, and every service a method named first rolled back for real, the culprit last, then judged on the
+  10 minutes ending 2 minutes later. 10 rollbacks of a wrong service: it said stopped 0 times. 29 rollbacks of the
+  culprit: it said stopped on 18. It said not stopped after 9 of the 9 in hard outages, where a decoy (a batch job
+  or a cache warm-up in another service) was still running: the decoy's CPU or memory alone held it back. And after 2
+  of the 20 in normal outages, held back only by CPU or memory: another service's memory in one, every service's CPU
+  in the other.
+- **So it errs one way.** It judges every reading, not only the culprit's, and anything still abnormal holds it back.
+  In these windows it never said stopped when the outage had not: 0 of the 251 real windows where it had not stopped
+  (at most 1.2% at 95% confidence, if they were independent). It did say not stopped after 11 of 29 real fixes.
+  Then a person signs off with **Resolve without the fix check** and a reason.
+- **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
+  without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
+  the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 60 holds by construction.
+
 **Check every number here, in this repository, with no API key:**
 - [`eval/records/`](eval/records) holds every case behind the table: the true cause, what each method named first,
   and for Sherlog's runs on the 252 outages the verdict and every tool call (no telemetry).
@@ -361,7 +394,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,002 tests with no login, in under half a minute: 4,000 pass, and 2 are marked todo because they record
+`npm test` runs 4,007 tests with no login, in under half a minute: 4,005 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -369,7 +402,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 738 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 743 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -410,7 +443,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,002 tests, no login
+npm test                                            # 4,007 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
