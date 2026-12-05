@@ -1,0 +1,40 @@
+# Sherlog's deploy guard as a GitHub Actions step: put it before the deploy, and the job stops while an open incident
+# in Jira names the service as its root cause and Sherlog has not verified its fix (Sherlog answers 409). The address
+# and the secret come from Sherlog settings in Jira (Apps, Sherlog settings, Deploy guard).
+#
+#   - name: Ask Sherlog before deploying
+#     uses: shaunmortal/sherlog-for-jira/.github/actions/sherlog-deploy-guard@main   # or pin a commit SHA
+#     with:
+#       url: https://…/x1/…                        # the deploy guard's address, from Sherlog settings
+#       secret: ${{ secrets.SHERLOG_GUARD_SECRET }}
+#       service: checkout                           # the service this job deploys
+#
+# Any answer but 200, or none, fails the step; add `continue-on-error: true` to the step to make it advisory.
+name: Sherlog deploy guard
+description: Ask Sherlog for Jira before deploying a service, and stop while an open incident names it as the root cause and its fix is not verified.
+inputs:
+  url:
+    description: The deploy guard's address, from Sherlog settings in Jira.
+    required: true
+  secret:
+    description: The deploy guard's secret, from Sherlog settings; keep it in the repository's secrets as secrets.SHERLOG_GUARD_SECRET.
+    required: true
+  service:
+    description: The service being deployed, as Sherlog names it (such as checkout).
+    required: true
+  commit:
+    description: The commit being deployed, for Sherlog's log.
+    required: false
+    default: ${{ github.sha }}
+runs:
+  using: composite
+  steps:
+    - name: Ask Sherlog
+      shell: bash
+      # the inputs reach the script in its environment, never on a command line, so none is read as shell
+      env:
+        SHERLOG_GUARD_URL: ${{ inputs.url }}
+        SHERLOG_GUARD_SECRET: ${{ inputs.secret }}
+        SHERLOG_SERVICE: ${{ inputs.service }}
+        SHERLOG_COMMIT: ${{ inputs.commit }}
+      run: "$GITHUB_ACTION_PATH/guard.sh"

@@ -53,21 +53,39 @@ function moduleBlock(manifest, name) {
   return lines.slice(from + 1, to).filter((l) => !/^ *#/.test(l)).join('\n');
 }
 
-test('HAS_EGRESS_WEBTRIGGER_MODULE: the one web trigger is static, answering only its fixed outputs, and they are the ones the code names', async () => {
-  const { OUT } = await import('../src/intake.js');
+test('HAS_EGRESS_WEBTRIGGER_MODULE: both web triggers are static, answering only their fixed outputs, and they are the ones the code names', async () => {
+  const intake = await import('../src/intake.js');
+  const guard = await import('../src/deploy-guard.js');
+  const STATUSES = {
+    'sherlog-intake': { accepted: 202, 'not-post': 405, unauthorized: 401, 'bad-request': 400, 'too-large': 413, 'rate-limited': 429, 'not-set-up': 409, failed: 500 },
+    'sherlog-deploy-guard': { clear: 200, held: 409, 'clear-unchecked': 200, 'held-unchecked': 503, unauthorized: 401, 'bad-request': 400,
+      'too-large': 413, 'rate-limited': 429, failed: 500 },
+  };
+  const CODE = { 'sherlog-intake': intake, 'sherlog-deploy-guard': guard };
   for (const manifest of [EDITION, MAIN]) {
-    const block = moduleBlock(manifest, 'webtrigger');
-    assert.deepEqual([...block.matchAll(/^ {4}- key: ([\w-]+)$/gm)].map((m) => m[1]), ['sherlog-intake']);
-    assert.match(block, /^ {6}response:\n {8}type: static\n {8}outputs:$/m);
-    assert.doesNotMatch(block, /dynamic|endpoint:/);
-    // every output has a key and a status code, as Forge requires of a static one, and fixed words, with no host named
-    const outputs = [...block.matchAll(/^ {10}- key: ([\w-]+)\n {12}statusCode: (\d{3})\n {12}contentType: text\/plain\n {12}body: "([^"]+)"$/gm)];
-    assert.equal(outputs.length, [...block.matchAll(/^ {10}- key:/gm)].length, 'each output has a key, a status code, a type and words');
-    assert.deepEqual(outputs.map((o) => o[1]).sort(), Object.values(OUT).sort());
-    assert.deepEqual(Object.fromEntries(outputs.map((o) => [o[1], Number(o[2])])), { accepted: 202, 'not-post': 405, unauthorized: 401,
-      'bad-request': 400, 'too-large': 413, 'rate-limited': 429, 'not-set-up': 409, failed: 500 });
-    assert.ok(outputs.every((o) => !/https?:|\{|\$/.test(o[3])), 'no address and nothing filled in');
-    assert.match(outputs.find((o) => o[1] === 'rate-limited')[3], new RegExp(`its ${INTAKE_PER_HOUR} requests for this hour`));
+    // each trigger's own entry: from its key to the next trigger's
+    const triggers = moduleBlock(manifest, 'webtrigger').split(/^(?= {4}- key: )/m).filter((t) => t.startsWith('    - key: '));
+    const keyOf = (trigger) => /^ {4}- key: ([\w-]+)$/m.exec(trigger)[1];
+    assert.deepEqual(triggers.map(keyOf), ['sherlog-intake', 'sherlog-deploy-guard']);
+    for (const trigger of triggers) {
+      const key = keyOf(trigger);
+      assert.match(trigger, /^ {6}urlFormat: v2\n {6}response:\n {8}type: static\n {8}outputs:$/m, key);
+      assert.doesNotMatch(trigger, /dynamic|endpoint:/);
+      // every output has a key and a status code, as Forge requires of a static one, and fixed words, with no host named
+      const outputs = [...trigger.matchAll(/^ {10}- key: ([\w-]+)\n {12}statusCode: (\d{3})\n {12}contentType: text\/plain\n {12}body: "([^"]+)"$/gm)];
+      assert.equal(outputs.length, [...trigger.matchAll(/^ {10}- key:/gm)].length, 'each output has a key, a status code, a type and words');
+      assert.deepEqual(outputs.map((o) => o[1]).sort(), Object.values(CODE[key].OUT).sort(), key);
+      assert.deepEqual(Object.fromEntries(outputs.map((o) => [o[1], Number(o[2])])), STATUSES[key], key);
+      assert.ok(outputs.every((o) => !/https?:|\{|\$/.test(o[3])), 'no address and nothing filled in');
+      assert.match(outputs.find((o) => o[1] === 'rate-limited')[3], new RegExp(`its ${INTAKE_PER_HOUR} requests for this hour`));
+      if (key === 'sherlog-deploy-guard') {
+        const words = Object.fromEntries(outputs.map((o) => [o[1], o[3]]));
+        assert.match(trigger, /^ {6}function: deploy-guard$/m);
+        assert.match(words['too-large'], new RegExp(`over ${guard.MAX_GUARD_BYTES.toLocaleString('en')} bytes`));
+        assert.match(words.held, /^Held: an open incident names this service as its root cause and Sherlog has not verified its fix\./);
+        assert.match(words['clear-unchecked'], /^Not checked: /, 'a 200 that says it was not checked');
+      }
+    }
   }
   assert.equal(moduleBlock(EDITION, 'webtrigger'), moduleBlock(MAIN, 'webtrigger'), 'the same in both editions');
 });

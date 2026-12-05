@@ -129,6 +129,52 @@ modules:
             statusCode: 500
             contentType: text/plain
             body: "Sherlog could not take it just now. Send it again."
+    # The deploy guard (src/deploy-guard.js): a deploy pipeline (GitHub Actions, with the composite action in
+    # .github/actions/sherlog-deploy-guard, Bitbucket Pipelines, or curl) asks before it deploys a service, with its own
+    # secret from Sherlog settings, and is held while an open incident names that service as its root cause and
+    # Sherlog has not verified its fix. Inbound only and static, as the intake is: no egress, fixed words.
+    - key: sherlog-deploy-guard
+      function: deploy-guard
+      urlFormat: v2
+      response:
+        type: static
+        outputs:
+          - key: clear
+            statusCode: 200
+            contentType: text/plain
+            body: "Clear: no open incident is waiting on Sherlog's fix check of this service."
+          - key: held
+            statusCode: 409
+            contentType: text/plain
+            body: "Held: an open incident names this service as its root cause and Sherlog has not verified its fix. See the Sherlog panel in Jira."
+          - key: clear-unchecked
+            statusCode: 200
+            contentType: text/plain
+            body: "Not checked: Sherlog could not read its records or Jira just now, so it lets this deploy through. A Jira admin can set the deploy guard to fail closed in Sherlog settings."
+          - key: held-unchecked
+            statusCode: 503
+            contentType: text/plain
+            body: "Held: Sherlog could not read its records or Jira just now, and the deploy guard is set to fail closed. Try again in a minute."
+          - key: unauthorized
+            statusCode: 401
+            contentType: text/plain
+            body: "Refused. Send the deploy guard's secret, made in Sherlog settings, as Authorization: Bearer and the secret."
+          - key: bad-request
+            statusCode: 400
+            contentType: text/plain
+            body: "Refused. Expected a POST of a JSON object with service, the name of a service as Sherlog names it, and optionally commit, a commit SHA in hex, and environment."
+          - key: too-large
+            statusCode: 413
+            contentType: text/plain
+            body: "Refused. The body is over 1,000 bytes, the most the deploy guard reads."
+          - key: rate-limited
+            statusCode: 429
+            contentType: text/plain
+            body: "Refused for now. This site's deploy guard has taken its 240 requests for this hour."
+          - key: failed
+            statusCode: 500
+            contentType: text/plain
+            body: "Sherlog could not answer just now. Try again in a minute."
   consumer:
     - key: sherlog-runs-consumer
       queue: sherlog-runs
@@ -336,6 +382,8 @@ modules:
       handler: index.sweep
     - key: intake
       handler: index.intake
+    - key: deploy-guard
+      handler: index.deployGuard
 resources:
   - key: icons
     path: static/icons

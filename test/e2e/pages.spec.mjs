@@ -52,7 +52,8 @@ test('panel: resolving without the fix check', async ({ harness, page }) => {
   await expect(page.getByLabel('Why resolve without it?')).toBeVisible();
 });
 
-test('settings: a preset picked, the queries as JSON, and a new intake secret shown once', async ({ harness, page }) => {
+test('settings: a preset picked, the queries as JSON, a new intake secret, and the deploy guard\'s secret and fail closed', async ({ harness, page }) => {
+  test.slow(); // six states, each checked by axe and audited at two widths
   harness.answer(SETTINGS_PAGE['settings, a store to connect']);
   await harness.open('/settings');
   await page.getByLabel('What sends metrics to your store').selectOption({ index: 0 });
@@ -62,4 +63,8 @@ test('settings: a preset picked, the queries as JSON, and a new intake secret sh
   await expect(page.getByRole('textbox', { name: 'Queries' })).toBeVisible();
   await step(harness, page.getByRole('button', { name: 'Rotate the secret' }), 'settings, intake secret shown');
   await expect(page.getByRole('heading', { name: 'Copy the secret now: Sherlog shows it once' })).toBeVisible();
+  await step(harness, page.getByRole('button', { name: "Rotate the deploy guard's secret" }), 'settings, deploy guard secret shown');
+  await expect(page.getByRole('heading', { name: "Copy the deploy guard's secret now: Sherlog shows it once" })).toBeVisible();
+  await step(harness, page.getByLabel('Deploy guard: fail closed'), 'settings, deploy guard fails closed');
+  await expect(page.getByLabel('Deploy guard: fail closed')).toBeChecked();
 });

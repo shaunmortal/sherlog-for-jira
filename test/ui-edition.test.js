@@ -57,7 +57,7 @@ test("a store's URL is refused beside the field, with what to do instead, and no
     await page.click(button);
     assert.deepEqual(page.texts('ErrorMessage'), [NO_STORE]);
   }
-  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'intake:get', 'gate:projects']);
+  assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'intake:get', 'gate:projects', 'guard:get']);
   assert.deepEqual(bridged.filter((cmd) => cmd.startsWith('__permission__')), []);
   // the full edition, for contrast: the same URL asks Atlassian's dialog, then tests the store
   answer({ 'settings:get': { ...SETTINGS, noEgress: undefined }, 'settings:test': { services: ['cart'], alarm: false } });

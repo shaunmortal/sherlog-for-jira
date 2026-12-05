@@ -69,19 +69,38 @@ function bearerOf(headers) {
   return values.length === 1 ? /^Bearer (\S+)$/i.exec(String(values[0]))?.[1] ?? null : null;
 }
 
-/** Whether the caller sent the secret: their digests compared, so in constant time whatever its length. */
-function sentSecret(headers, secret) {
+/** Whether the caller sent the secret: their digests compared, so in constant time whatever its length. The deploy
+    guard (src/deploy-guard.js) checks its own secret with it too. */
+export function sentSecret(headers, secret) {
   const given = bearerOf(headers);
   return !!secret && given !== null && timingSafeEqual(digest(given), digest(secret));
 }
 
-/** One more request counted for the site this hour, or false when its share is used (src/limits.js).
+/** One more request counted for the site this hour under `key` (the intake's, or the deploy guard's), or false when
+    its share is used (src/limits.js).
     ponytail: read then write, so requests in the same instant can count once between them; a flood guard, not a bill. */
-async function counted() {
-  const next = countIntake(await kvs.get(USAGE_KEY), new Date());
-  if (next) await kvs.set(USAGE_KEY, next);
+export async function counted(key) {
+  const next = countIntake(await kvs.get(key), new Date());
+  if (next) await kvs.set(key, next);
   return !!next;
 }
+
+/** A new secret for a web trigger, shown this once: kept as the Forge secret `name`, and when it was made in the
+    record `key`; the one before stops working at once. */
+export async function rotateSecret(name, key) {
+  const secret = randomBytes(SECRET_BYTES).toString('base64url');
+  const secretAt = Date.now();
+  await kvs.setSecret(name, secret);
+  await kvs.set(key, { ...((await kvs.get(key)) ?? {}), secretAt });
+  return { secret, secretAt };
+}
+
+/** The address Forge gives this installation's web trigger `module`, or null when Forge cannot say just now (logged
+    as `what`'s). Never the secret. */
+export const addressOf = (module, what) => forgeApi.webTrigger.getUrl(module).catch((err) => {
+  console.error(`sherlog ${what} address not read`, err);
+  return null;
+});
 
 /** A query parameter given at most once: its value, or null. */
 function param(query, name) {
@@ -213,7 +232,7 @@ async function take(request, context) {
   if (!sentSecret(request.headers, await kvs.getSecret(INTAKE_SECRET))) return OUT.unauthorized;
   if (typeof request.body !== 'string') throw refused('the request has no body');
   if (Buffer.byteLength(request.body) > MAX_ATTACHMENT_BYTES) return OUT.tooLarge;
-  if (!(await counted())) return OUT.limited;
+  if (!(await counted(USAGE_KEY))) return OUT.limited;
   let payload;
   try {
     payload = JSON.parse(request.body);
@@ -247,14 +266,9 @@ const admins = (fn) => async (req) => ((await isAdmin()) ? fn(req) : { error: NO
 const kept = async () => (await kvs.get(INTAKE_KEY)) ?? {};
 
 export function defineIntake(resolver) {
-  // the address Forge gives this installation's web trigger (null when Forge cannot say just now); never the secret
   resolver.define('intake:get', admins(async () => {
     const { projectKey = null, secretAt = null } = await kept();
-    const url = await forgeApi.webTrigger.getUrl(INTAKE_MODULE).catch((err) => {
-      console.error('sherlog intake address not read', err);
-      return null;
-    });
-    return { url, projectKey, secretAt };
+    return { url: await addressOf(INTAKE_MODULE, 'intake'), projectKey, secretAt };
   }));
   resolver.define('intake:save', admins(async ({ payload }) => {
     const project = payload?.project;
@@ -264,12 +278,5 @@ export function defineIntake(resolver) {
     await kvs.set(INTAKE_KEY, { ...(await kept()), projectKey: project });
     return { projectKey: project };
   }));
-  // a new secret, shown this once; the one before stops working at once
-  resolver.define('intake:secret', admins(async () => {
-    const secret = randomBytes(SECRET_BYTES).toString('base64url');
-    const secretAt = Date.now();
-    await kvs.setSecret(INTAKE_SECRET, secret);
-    await kvs.set(INTAKE_KEY, { ...(await kept()), secretAt });
-    return { secret, secretAt };
-  }));
+  resolver.define('intake:secret', admins(() => rotateSecret(INTAKE_SECRET, INTAKE_KEY)));
 }

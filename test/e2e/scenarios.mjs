@@ -67,10 +67,13 @@ const SETTINGS = { url: '', config: null, auto: true, demo: false, nothingStands
 const SETTINGS_OPENS = { 'gate:projects': { projects: [{ label: 'Incidents (INC), company-managed', value: 'INC' }] },
   'intake:get': { url: INTAKE_URL, projectKey: 'OPS', secretAt: Date.parse('2026-12-05T09:30:00Z') },
   // the secret Make or Rotate shows once: a made-up value
-  'intake:secret': { secret: 'example-secret-for-the-harness-only', secretAt: Date.parse('2026-12-05T10:00:00Z') } };
+  'intake:secret': { secret: 'example-secret-for-the-harness-only', secretAt: Date.parse('2026-12-05T10:00:00Z') },
+  'guard:get': { url: INTAKE_URL.replace('sherlog-intake', 'sherlog-deploy-guard'), secretAt: Date.parse('2026-12-05T11:15:00Z'), failsClosed: false },
+  'guard:secret': { secret: 'another-example-secret-for-the-harness', secretAt: Date.parse('2026-12-05T11:30:00Z') },
+  'guard:mode': { failsClosed: true } };
 
-/** The settings page's states: a store to connect, with the resolve gate on and the alert intake set up; the demo
-    store; and the Forge-only edition, whose way in is the alert intake. */
+/** The settings page's states: a store to connect, with the resolve gate on and the alert intake and the deploy
+    guard set up; the demo store; and the Forge-only edition, whose way in is the alert intake. */
 export const SETTINGS_PAGE = {
   'settings, a store to connect': { ...SETTINGS_OPENS, 'settings:get': SETTINGS },
   'settings, the demo store': { ...SETTINGS_OPENS, 'settings:get': { ...SETTINGS, url: DEMO_URL, demo: true, gate: null, gateSeen: null } },
