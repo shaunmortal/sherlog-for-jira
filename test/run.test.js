@@ -268,6 +268,35 @@ test("a team's CPU past 100% is kept and its CPU and memory get no simulator flo
   assert.deepEqual(await readStore(demoStore, DEMO.end, recorded(DEMO)), DEMO.doc);
 });
 
+// --- "nothing stands out" (src/nothing-stands-out.js), a site's setting: SMALL's database grows 5 sd and stops there --
+
+test('with the setting on, a run where nothing stands out ends there: no root cause, Claude not asked, the first look kept', async () => {
+  const saved = [];
+  let asked = 0;
+  const final = await runStore({ ...small, nothingStandsOut: true }, END, async () => { asked += 1; }, answersFrom(SMALL, END), null,
+    async (s) => { saved.push(s); }, clock());
+  assert.equal(asked, 0);
+  assert.deepEqual(saved.map((s) => s.phase), ['done']);
+  assert.deepEqual(final.verdict, { causes: [], nothing: { why: 'weak', service: 'db', metric: 'memory', z: 5 } });
+  assert.deepEqual(final.firstLook.suspects.map((s) => s.service), ['db']);
+  assert.equal(final.reading, undefined);
+  assert.equal(final.anyway, undefined);
+});
+
+test('a person can have Claude investigate anyway, and that run says so; with the setting off, nothing is stopped', async () => {
+  const quiet = { ...small, nothingStandsOut: true };
+  const anyway = await runStore(quiet, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, true);
+  assert.equal(anyway.verdict.answer, 'db');
+  assert.equal(anyway.anyway, true);
+  for (const store of [small, { ...small, nothingStandsOut: 'yes' }]) {
+    const off = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, true);
+    assert.equal(off.verdict.answer, 'db');
+    assert.equal(off.anyway, undefined); // nothing was stopped, so there is nothing to have overruled
+  }
+  const file = await runLocal(await readStore(small, END, answersFrom(SMALL, END)), answering('db', 'memory'), async () => {}, clock(), 'upload');
+  assert.equal(file.verdict.answer, 'db'); // a file is never stopped: the setting is the store's
+});
+
 test('a store with no series at all is refused; a reading no longer reported keeps a fix from clearing', async () => {
   await assert.rejects(readStore(small, END, answersFrom({ series: {} }, END)), /no data: none of the queries returned a series/);
   const now = END + 1800;

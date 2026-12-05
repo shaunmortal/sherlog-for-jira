@@ -182,6 +182,15 @@ function screen(root) {
       if (!option) throw new Error(`no option ${value} in "${labelText}"`);
       return select(labelText).props.onChange(option);
     }),
+    /** Flip the toggle whose label is `labelText`. */
+    toggle: (labelText) => act(() => {
+      const label = all('Label').find((l) => textOf(l) === labelText);
+      const found = all('Toggle').find((t) => t.props.id === label?.props.labelFor);
+      if (!found) throw new Error(`no toggle labelled "${labelText}"`);
+      return found.props.onChange();
+    }),
+    /** Whether the toggle whose label is `labelText` is on. */
+    isOn: (labelText) => !!all('Toggle').find((t) => t.props.id === all('Label').find((l) => textOf(l) === labelText)?.props.labelFor)?.props.isChecked,
     /** Type into the text area whose label is `labelText`. */
     type: (labelText, value) => act(() => {
       const label = all('Label').find((l) => textOf(l) === labelText);
@@ -281,6 +290,15 @@ export const FROM_MONITORING = {
 export const DEPLOYED = {
   ...FROM_MONITORING,
   deploy: { service: 'payment', began: FROM_MONITORING.end - 300, at: FROM_MONITORING.end - 300 - 6 * 60, replicaset: 'payment-7c9d8f6b5d', namespace: 'shop' },
+};
+
+/** A run from monitoring, with the site's "nothing stands out" setting on, that ended there (src/run.js runLocal): no
+    verdict but why, and the no-AI first look kept. */
+export const QUIET = {
+  kind: 'monitoring', phase: 'done', demo: false, end: FROM_MONITORING.end, requestId: `${NOW - 40_000}-q7n2z5`, by: 'automation',
+  updatedAt: NOW - 20_000, commented: true,
+  firstLook: { by: 'graph', suspects: [{ service: 'cart', metric: 'cpu_pct', normal: 30, now: 39.3 }] },
+  verdict: { causes: [], nothing: { why: 'weak', service: 'cart', metric: 'cpu_pct', z: 6.2 } },
 };
 
 /** What the issue panel asks for as it opens, answered as for an issue Sherlog has not investigated. */

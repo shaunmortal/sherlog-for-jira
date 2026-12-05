@@ -56,7 +56,7 @@ export const LOCAL_KINDS = new Set(['upload', 'sample', 'monitoring']);
 const busy = (run) => run && !['done', 'failed'].includes(run.phase) && Date.now() - (run.updatedAt || 0) < STALE_MS;
 
 /** Check a request from the panel or Rovo before it is queued: only known kinds and plain values go through.
-    @returns {{ kind: string, end?: number, demoStore?: boolean, service?: string, fault?: string, attachmentId?: string }} */
+    @returns {{ kind: string, end?: number, demoStore?: boolean, service?: string, fault?: string, attachmentId?: string, anyway?: boolean }} */
 function cleanRequest(request) {
   const kind = request?.kind;
   if (!KINDS.has(kind)) throw new SherlogError('Unknown kind of run.');
@@ -64,8 +64,11 @@ function cleanRequest(request) {
     throw new SherlogError('Pick a service and a fault for the drill.');
   }
   if (kind === 'upload' && !/^\d+$/.test(String(request.attachmentId || ''))) throw new SherlogError('Pick an attachment.');
-  // `demoStore`: read Sherlog's demo store whatever the site has connected (a demo incident's own run)
-  if (kind === 'monitoring') return { kind, end: momentOf(request.end), ...(request.demoStore === true ? { demoStore: true } : {}) };
+  // `demoStore`: read Sherlog's demo store whatever the site has connected (a demo incident's own run); `anyway`: have
+  // Claude investigate even when nothing stands out (src/nothing-stands-out.js), as a person asked
+  if (kind === 'monitoring') {
+    return { kind, end: momentOf(request.end), ...(request.demoStore === true ? { demoStore: true } : {}), ...(request.anyway === true ? { anyway: true } : {}) };
+  }
   return kind === 'drill' ? { kind, service: request.service, fault: request.fault }
     : kind === 'upload' ? { kind, attachmentId: String(request.attachmentId) } : { kind };
 }

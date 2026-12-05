@@ -68,12 +68,15 @@ export function cleanConfig(raw) {
   return config;
 }
 
-/** Settings as they will be kept: {url, config, auto, demo}. Throws a SettingsError with a reason a person can act on. */
+/** Settings as they will be kept: {url, config, auto, demo}, and `nothingStandsOut: true` when turned on: a run where
+    nothing stands out then ends there, Claude not asked (src/nothing-stands-out.js). Throws a SettingsError with a
+    reason a person can act on. */
 export function cleanSettings(input) {
   const url = cleanUrl(input?.url);
   const auto = input?.auto !== false;
-  if (url === DEMO_URL) return { url, config: null, auto, demo: true };
-  return { url, config: cleanConfig(input?.config), auto, demo: false };
+  const quiet = input?.nothingStandsOut === true ? { nothingStandsOut: true } : {}; // settings kept before it stay as they were
+  if (url === DEMO_URL) return { url, config: null, auto, demo: true, ...quiet };
+  return { url, config: cleanConfig(input?.config), auto, demo: false, ...quiet };
 }
 
 /** Every reason settings as typed cannot be kept, by field ({url: '…', queries: '…'}), for the settings page to show

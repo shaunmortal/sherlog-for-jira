@@ -4,15 +4,17 @@ import { chartRows, firstLookBy, firstLookLines, readingSentence, readingTitle }
 
 const CHART_HEIGHT = 260; // UI Kit's default of 400 px pushes the rest of the Why tab off an issue panel
 
-/** While Claude works: the no-AI ranking, at once, labelled as what it is. The verified verdict replaces it. */
-export function FirstLook({ firstLook }) {
+/** While Claude works: the no-AI ranking, at once, labelled as what it is. The verified verdict replaces it. `final`:
+    no verdict will, because nothing stood out and Claude was not asked. */
+export function FirstLook({ firstLook, final = false }) {
   const lines = firstLookLines(firstLook);
   if (!lines.length) return null;
   return (
-    <SectionMessage appearance="information" title="First look, by plain rules: no AI yet">
+    <SectionMessage appearance="information" title={final ? 'First look, by plain rules (no AI)' : 'First look, by plain rules: no AI yet'}>
       <Stack space="space.050">
         {lines.map((line) => <Text key={line}>{line}</Text>)}
-        <Text size="small">{`${firstLookBy(firstLook)} Claude's verified verdict replaces this: the first suspect here is sometimes only a victim of the real cause.`}</Text>
+        <Text size="small">{final ? firstLookBy(firstLook)
+          : `${firstLookBy(firstLook)} Claude's verified verdict replaces this: the first suspect here is sometimes only a victim of the real cause.`}</Text>
       </Stack>
     </SectionMessage>
   );

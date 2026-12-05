@@ -473,6 +473,19 @@ test('a demo never runs on a real incident, from the panel or Rovo, so its own r
   assert.equal((await call('start', { kind: 'monitoring', end: Date.now() / 1000 }, 'INC-1')).phase, 'queued'); // its own investigation still runs
 });
 
+test('"investigate anyway" reaches the queue for a run from monitoring only', async () => {
+  jira = workItems({ 'DEV-1': { issuetype: { name: 'Task' }, labels: [] } });
+  const end = Math.floor(Date.now() / 1000) - 60;
+  await call('start', { kind: 'monitoring', end, anyway: true }, 'DEV-1');
+  assert.deepEqual(pushed.at(-1).body.request, { kind: 'monitoring', end, anyway: true });
+  store.delete('run:DEV-1');
+  await call('start', { kind: 'monitoring', end, anyway: 'yes' }, 'DEV-1');
+  assert.deepEqual(pushed.at(-1).body.request, { kind: 'monitoring', end });
+  store.delete('run:DEV-1');
+  await call('start', { kind: 'sample', anyway: true }, 'DEV-1');
+  assert.deepEqual(pushed.at(-1).body.request, { kind: 'sample' });
+});
+
 test('a demo still runs on a Task, and on a demo incident', async () => {
   jira = workItems({
     'DEV-1': { issuetype: { name: 'Task' }, labels: [] },

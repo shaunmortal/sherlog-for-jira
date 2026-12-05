@@ -145,3 +145,37 @@ test('a verdict from monitoring quotes the calibration of runs that read metrics
   assert.doesNotMatch(howSure, /252 real outages/);
   assert.doesNotMatch(texts(toAdf({ ...DONE, kind: 'upload' })).join(''), /metrics alone/);
 });
+
+// --- nothing stands out (src/nothing-stands-out.js) -----------------------------------------------------------------
+
+const QUIET = { kind: 'monitoring', phase: 'done', demo: false, end: 1765000000,
+  firstLook: { by: 'graph', suspects: [{ service: 'cart', metric: 'cpu_pct', normal: 30, now: 39.3 }] },
+  verdict: { causes: [], nothing: { why: 'weak', service: 'cart', metric: 'cpu_pct', z: 6.2 } } };
+
+test('nothing stood out: the comment, Rovo and the review name no root cause, say why, and keep the first look', () => {
+  const said = 'Nothing stands out: the strongest reading, the CPU of cart, is 6.2 standard deviations above its healthy level, under 10. '
+    + 'Sherlog names no root cause and did not ask Claude.';
+  assert.equal(headline(QUIET), said);
+  const doc = toAdf(QUIET);
+  assert.deepEqual(doc.content.filter((n) => n.type === 'panel').map((n) => [n.attrs.panelType, texts(n)[0]]), [['note', 'Nothing stands out: ']]);
+  const body = texts(doc).join('');
+  for (const part of ['First look, by plain rules (no AI)', '1. cart: CPU about 39.3%, normally 30%', 'it said so for 134 of 148 quiet windows',
+    'choose Investigate with Claude anyway', 'Read inside Atlassian by plain code, with no AI.']) assert.ok(body.includes(part), part);
+  assert.ok(!body.includes('Review the drafts') && !body.includes('How sure'));
+  assert.deepEqual(toText(QUIET).split('\n').slice(0, 4), [title(QUIET), said, 'First look, by plain rules (no AI):', '1. cart: CPU about 39.3%, normally 30%']);
+  const review = texts(toPirAdf(QUIET, { key: 'INC-7', summary: 'Checkout is slow' })).join('\n');
+  assert.match(review, /^Written by Sherlog from its first look: plain code read the monitoring, nothing stood out, and Claude was not asked\.$/m);
+  assert.ok(!review.includes('A Claude agent read the incident'));
+  assert.match(review, /^What Sherlog saw$/m);
+  assert.ok(!review.includes('Root cause and evidence'));
+  assert.match(review, /^Find what opened this incident: nothing in the monitoring Sherlog read stood out\.$/m);
+  assert.match(review, /^If no outage was going on, tune the alert or the process that opened this incident\.$/m);
+});
+
+test('a verdict a person asked for anyway says that "how sure" was measured where something stood out', () => {
+  const anyway = { ...DONE, kind: 'monitoring', anyway: true };
+  const note = 'Nothing stood out in these readings, and a person asked Claude to investigate anyway.';
+  assert.ok(texts(toAdf(anyway)).join('').includes(note));
+  assert.ok(toText(anyway).includes(note));
+  assert.ok(!toText(DONE).includes(note));
+});

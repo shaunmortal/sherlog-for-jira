@@ -5,10 +5,11 @@ import ForgeReconciler, {
 import { invoke, permissions } from '@forge/bridge';
 import { DEMO_URL, TEMPLATE, problemsOf } from '../settings.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
+import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
-    @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, saved?: boolean }} SettingsAnswer
+    @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean }} SettingsAnswer
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[] }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
 
@@ -48,6 +49,7 @@ function App() {
   const [preset, setPreset] = useState(presetOf(TEMPLATE).id);
   const [token, setToken] = useState('');
   const [auto, setAuto] = useState(true);
+  const [quiet, setQuiet] = useState(false); // "nothing stands out": off unless turned on
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false); // problems are shown beside their fields after the first Test or Save
@@ -70,6 +72,7 @@ function App() {
           setPreset(presetOf(r.config).id);
         }
         setAuto(r.auto !== false);
+        setQuiet(r.nothingStandsOut === true);
       }
       setLoaded(r || {});
     }).catch(() => setLoaded({}));
@@ -109,7 +112,7 @@ function App() {
     if (next) setPreset(presetOf(next).id);
   };
 
-  const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto });
+  const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto, nothingStandsOut: quiet });
   /** The same checks as the server's, shown beside each field; false when one fails. */
   const valid = () => {
     setChecked(true);
@@ -269,6 +272,13 @@ function App() {
         <Toggle id="sherlog-auto" isChecked={auto} onChange={() => setAuto(!auto)} />
         <Label labelFor="sherlog-auto">Investigate new incidents automatically</Label>
       </Inline>
+      <Stack space="space.050">
+        <Inline space="space.100" alignBlock="center">
+          <Toggle id="sherlog-quiet" isChecked={quiet} onChange={() => setQuiet(!quiet)} />
+          <Label labelFor="sherlog-quiet">Say when nothing stands out, without asking Claude</Label>
+        </Inline>
+        <Text size="small">{`Off unless you turn it on. ${QUIET_RECORD} ${LATE_RECORD} Turn it on only where your incidents' start times are exact. On any run it stops, a person can still have Claude investigate anyway.`}</Text>
+      </Stack>
       <Inline space="space.100">
         <Button isDisabled={busy} onClick={test}>Test connection</Button>
         <Button appearance="primary" isDisabled={busy} onClick={save}>Save</Button>

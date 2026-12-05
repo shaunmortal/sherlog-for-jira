@@ -7,7 +7,8 @@ import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { deployLine } from './deploys.js';
 import {
-  duelWords, explainsWords, handoverWhy, metricsInWords, readOf, sawOf, sentence, truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, quietWhy, readOf, sawOf, sentence,
+  truthWords,
 } from './frontend/verdict-words.js';
 
 /** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
@@ -22,6 +23,8 @@ const panel = (panelType, ...content) => ({ type: 'panel', attrs: { panelType },
 const link = (t, href) => text(t, [{ type: 'link', attrs: { href } }]);
 /** Why not each other suspect, one bullet each, with metric ids in words. */
 const ruledOut = (whyNot) => bullets(whyNot.map(([s, r]) => [code(s), text(`: ${metricsInWords(r)}`)]));
+/** The no-AI first look, as the comment and the review show it when nothing stands out. */
+const firstLook = (look) => [para(strong('First look, by plain rules (no AI)')), bullets(firstLookLines(look).map((line) => [text(line)]))];
 
 export function title(state) {
   if (state.kind === 'moriarty') return 'Sherlog vs Moriarty: a drill on a real system';
@@ -46,6 +49,7 @@ export function headline(state) {
   const top = v?.causes?.[0];
   if (!v) return 'No verdict.';
   if (v.answer) return `Root cause: ${v.answer}${answerWords(v)}`;
+  if (v.nothing) return `Nothing stands out: ${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`;
   const first = top ? ` Look at ${top.service} first: ${howSure(top, state.kind)}.` : '';
   return `Handed to a person: ${handoverWhy(v.escalation)}.${first}`;
 }
@@ -118,6 +122,7 @@ const IN_ATLASSIAN = new Set(['upload', 'sample', 'monitoring']);
 
 /** Where the investigation ran and how its answer is held to account. */
 export function whereLine(state) {
+  if (state.verdict?.nothing) return 'Read inside Atlassian by plain code, with no AI.';
   return IN_ATLASSIAN.has(state.kind)
     ? 'Investigated inside Atlassian on Atlassian-hosted Claude, with read-only tools; plain code checks every citation.'
     : "Investigated in Sherlog's lab, on its own systems, with read-only tools; plain code checks every citation.";
@@ -132,10 +137,16 @@ export function toAdf(state) {
     // a root cause is a finding, not good news: an info panel, never the green of a fix that worked
     content.push(panel('info', para(strong('Root cause: '), code(v.answer), text(answerWords(v)))));
     content.push(para(strong('How sure: '), text(`${howSure(top, state.kind)}.`)));
+  } else if (v.nothing) {
+    content.push(panel('note', para(strong('Nothing stands out: '), text(`${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`))),
+      ...firstLook(state.firstLook), para(text(QUIET_RECORD)),
+      para(text('If this is an outage, choose Investigate with Claude anyway in the Sherlog panel; if it began before the 10 minutes '
+        + 'Sherlog read, investigate again there with the time it started.')));
   } else {
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${handoverWhy(v.escalation)}.`)),
       ...(top ? [para(text('Look at '), code(top.service), text(` first: ${howSure(top, state.kind)}.`))] : [])));
   }
+  if (state.anyway) content.push(para(text(ANYWAY_NOTE)));
   const deployed = deployLine(state); // which deploy to roll back, when the store could say
   if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
   const rb = rollbackLine(state.rollback);
@@ -151,7 +162,7 @@ export function toAdf(state) {
   }
   if (state.onset) content.push(para(text(onsetLine(state.onset))));
   if (graphLine(state.graph)) content.push(para(text(graphLine(state.graph))));
-  content.push(para(text(`${whereLine(state)} Review the drafts before sending.`)));
+  content.push(para(text(v.nothing ? whereLine(state) : `${whereLine(state)} Review the drafts before sending.`)));
   return { type: 'doc', version: 1, content };
 }
 
@@ -161,7 +172,8 @@ export function toText(state, seen = null) {
   if (state.phase === 'failed') return `Sherlog's last run on this issue failed: ${state.error}`;
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
-  const lines = [title(state), headline(state), deployLine(state), graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
+  const lines = [title(state), headline(state), ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
+    state.anyway ? ANYWAY_NOTE : null, deployLine(state), graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${metricsInWords(r)}`);
@@ -190,13 +202,15 @@ export function toPirAdf(state, issue, seen = null) {
   const nextStep = (v.ticket_note || '').split(/Next step:\s*/i)[1];
   const content = [
     para(strong('Incident: '), text(`${issue.key} · ${issue.summary}`)),
-    para(text('Written by Sherlog from its investigation. A Claude agent read the incident with read-only tools, and plain '
+    para(text(v.nothing ? 'Written by Sherlog from its first look: plain code read the monitoring, nothing stood out, and Claude was not asked.'
+      : 'Written by Sherlog from its investigation. A Claude agent read the incident with read-only tools, and plain '
       + `code checked every call it cited.${state.rollback ? ' A real rollback tested the answer.' : ''}`)),
     heading('Summary'),
     para(text(headline(state))),
     ...(state.feedback ? [para(strong('Team review: '), text(feedbackLine(state.feedback)))] : []),
-    heading('Root cause and evidence'),
+    heading(v.nothing ? 'What Sherlog saw' : 'Root cause and evidence'),
   ];
+  if (v.nothing) content.push(...firstLook(state.firstLook), para(text(QUIET_RECORD)));
   if (top?.reason) content.push(para(text(top.reason)));
   if (deployLine(state)) content.push(para(text(deployLine(state))));
   if (v.blast?.abnormal?.length) {
@@ -218,8 +232,10 @@ export function toPirAdf(state, issue, seen = null) {
   if (v.customer_update) content.push(heading('Customer communication (draft)'), para(text(v.customer_update)));
   content.push(...seenSection(seen));
   content.push(heading('Action items'), bullets([
-    [text(nextStep ? nextStep.trim() : 'Confirm the root cause with the owning team and fix it.')],
-    [text('Add an alert on the root-cause service itself, so it fires before its callers do.')],
+    [text(nextStep ? nextStep.trim() : v.nothing ? 'Find what opened this incident: nothing in the monitoring Sherlog read stood out.'
+      : 'Confirm the root cause with the owning team and fix it.')],
+    [text(v.nothing ? 'If no outage was going on, tune the alert or the process that opened this incident.'
+      : 'Add an alert on the root-cause service itself, so it fires before its callers do.')],
     [text('Review this document with the team and record what to change.')],
   ]));
   return { type: 'doc', version: 1, content };

@@ -60,7 +60,7 @@ export async function runJob(event) {
       // the demo store is bundled in the app: read, and its truth told, at the run's moment with no request to any host
       const get = store.demo ? demoGet(request.end) : storeGet(token);
       // started by automation from monitoring: a new incident, so its start is found from the store's alerts
-      final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation');
+      final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation', !!request.anyway);
     } else if (LOCAL_KINDS.has(request.kind)) {
       const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
       // the file investigated is named on the run: a fix check from a file read after the rollback reads it again

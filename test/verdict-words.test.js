@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checksOf, citedBy, decisionOf, duelWords, explainsWords, handoverWhy, metricsInWords, modelName, nextStepOf, progressLine, readOf,
-  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
+  LATE_RECORD, QUIET_RECORD, anywayRequest, checksOf, citedBy, decisionOf, duelWords, explainsWords, handoverWhy, metricsInWords, modelName,
+  nextStepOf, progressLine, quietWhy, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
 } from '../src/frontend/verdict-words.js';
 
 const VERDICT = {
@@ -268,4 +268,32 @@ test('the sentence beside the chart says what it shows, for anyone who cannot re
   assert.equal(readingSentence(OLDER_READING), "Memory of recommend was about 380 MB when healthy. By the end of the incident's 10 minutes it was about 625 MB.");
   assert.equal(readingSentence(undefined), null);
   assert.equal(readingSentence({ ...READING, before: [] }), null);
+});
+
+// --- nothing stands out (src/nothing-stands-out.js) -----------------------------------------------------------------
+
+const WEAK = { why: 'weak', service: 'cart', metric: 'cpu_pct', z: 6.2 };
+const CALM = { why: 'calm', service: 'db', metric: 'memory', z: 22.4 };
+const QUIET = { kind: 'monitoring', phase: 'done', demo: false, end: 1765000000, verdict: { causes: [], nothing: WEAK } };
+
+test('why nothing stands out, in words: the strongest reading, and for a calm alarm that requests are unharmed', () => {
+  assert.equal(quietWhy(WEAK), 'the strongest reading, the CPU of cart, is 6.2 standard deviations above its healthy level, under 10');
+  assert.equal(quietWhy(CALM), "no service's latency or error rate is abnormal in the last minute, and the strongest reading, the memory "
+    + 'of db, is 22.4 standard deviations above its healthy level, under 30');
+  assert.deepEqual(decisionOf(QUIET), { cause: 'Nothing stands out', sure: null, words: null,
+    why: 'The strongest reading, the CPU of cart, is 6.2 standard deviations above its healthy level, under 10. Sherlog names no root cause and did not ask Claude.' });
+});
+
+test('when nothing stood out, the next step is to have Claude investigate anyway, the same 10 minutes, until a review is written', () => {
+  assert.equal(nextStepOf(QUIET), 'anyway');
+  assert.equal(nextStepOf({ ...QUIET, pirUrl: 'https://x/p' }), 'done');
+  assert.deepEqual(anywayRequest(QUIET), { kind: 'monitoring', end: 1765000000, anyway: true });
+  assert.deepEqual(anywayRequest({ ...QUIET, demo: true }), { kind: 'monitoring', end: 1765000000, demoStore: true, anyway: true });
+});
+
+test('what the rule is and what it has meant, in the words the panel and the settings page show', () => {
+  assert.match(QUIET_RECORD, /under 10 standard deviations .* or under 30 with no service's latency or error rate abnormal in the last minute\./);
+  assert.match(QUIET_RECORD, /it said so for 134 of 148 quiet windows where the alarm fired, and wrongly for 11 of 192 real outages\.$/);
+  assert.equal(LATE_RECORD, "That was with each outage's start stated exactly. Stated 60 s late, so that the healthy minutes already held "
+    + 'the outage, it said so wrongly for 188 of 240.');
 });

@@ -46,7 +46,7 @@ import { load } from './score.mjs';
 import { re2Docs } from './re2-docs.mjs';
 import { fixture } from './recorded.mjs';
 
-const RE2_FIXTURE = 'fixcheck-re2.json.gz';
+export const RE2_FIXTURE = 'fixcheck-re2.json.gz';
 const LAB_FIXTURE = 'fixcheck-lab.json.gz';
 const LATE_TICKS = 36; // 3 minutes after the outage's window
 const RECENT_TICKS = 12; // the last minute, the one the check judges
@@ -88,10 +88,14 @@ function faultZ(doc, { service, metric, last }) {
   return (fmean(last) - mean) / Math.max(pstdev(base), FLOOR_SHARE * Math.abs(mean), FLOOR_MIN);
 }
 
+/** The RE2 outage `doc` read `ticks` later (up to the 3 minutes its `late` readings hold), nothing fixed. */
+export const shifted = (doc, late, ticks = LATE_TICKS) => ({ calls: doc.calls,
+  series: mapSeries(late, (v, s, m) => [...doc.series[s][m].slice(ticks), ...v.slice(0, ticks)]) });
+
 /** One RE2 outage checked 3 minutes on, with nothing fixed. */
 export async function re2Row(caseId, doc, { fault, late }) {
   const z = faultZ(doc, fault);
-  const after = { calls: doc.calls, series: mapSeries(late, (v, s, m) => [...doc.series[s][m].slice(LATE_TICKS), ...v]) };
+  const after = shifted(doc, late);
   return { case_id: caseId, fault: `${fault.service} ${fault.metric}`, fault_z: z === null ? null : round1(z),
     stopped: z !== null && z >= FAULT_Z ? false : null, ...(await check(doc, after)) };
 }

@@ -2,7 +2,8 @@
 // (dashboard.jsx), rendered as Forge renders them, each resolver answered as src/index.js answers it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DONE, FAILED, FROM_MONITORING, HANDED, RUNNING, answer, calls, component, h, mount, openPage, textOf } from './ui-render.js';
+import { DONE, FAILED, FROM_MONITORING, HANDED, QUIET, RUNNING, answer, calls, component, h, mount, openPage, textOf } from './ui-render.js';
+import { DEMO_URL } from '../src/settings.js';
 import { slim } from '../src/dashboard.js';
 import { DEMO_SUMMARY } from '../src/demo.js';
 
@@ -25,6 +26,15 @@ test("the glance of a hand-over says so, with the reason and the first suspect",
   assert.deepEqual(glance.lozenges(), ['Handed to a person']);
   assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['moved']);
   assert.match(glance.text(), /^Handed to a person: the model was under 80% sure, so Sherlog names no cause\. Look at cache first: unsure \(the model said 70%\)\. /m);
+});
+
+test('the glance of a run where nothing stood out says so, and why', async () => {
+  answer({ get: QUIET });
+  const glance = await openPage('glance');
+  assert.deepEqual(glance.lozenges(), ['Nothing stands out']);
+  assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['moved']);
+  assert.match(glance.text(), /^Nothing stands out: the strongest reading, the CPU of cart, is 6\.2 standard deviations above its healthy level, under 10\. /m);
+  assert.equal(glance.text().split('\n').at(-1), 'The first look, and the way to have Claude investigate anyway, are in the Sherlog panel.');
 });
 
 test("the glance says what checking the fix found", async () => {
@@ -142,6 +152,14 @@ test('a tile with nothing to count yet is hidden, never "0 of 0"; every tile has
   assert.match([...widths][0], /^\d+px$/);
 });
 
+test('runs where nothing stood out are counted apart from hand-overs, and their row says so', async () => {
+  answer({ dashboard: { runs: [{ ...slim('run:OPS-20', QUIET), summary: 'Pager went off' }, ...SITE] }, 'demo:projects': { projects: [] } });
+  const page = await openPage('dashboard');
+  assert.ok(page.text().includes('2 of 4\nAnswered by Sherlog\n1 handed to a person (under 80% sure, or unverified); nothing stood out in 1'));
+  const [first] = page.all('Row').map((r) => page.within(r).text().split('\n'));
+  assert.deepEqual(first.slice(0, 4), ['OPS-20', 'Pager went off', 'Your monitoring', 'Nothing stands out']);
+});
+
 test('the dashboard has one row per investigation: the issue, what ran, the verdict, the proof, the team and the review', async () => {
   answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
@@ -182,4 +200,19 @@ test('the dashboard says when its investigations cannot be read', async () => {
   answer({ dashboard: () => { throw new Error('There was an error invoking the function'); }, 'demo:projects': { projects: [] } });
   page = await openPage('dashboard');
   assert.deepEqual(page.messages().map((m) => m.text), ['Sherlog could not be reached. Try again in a minute.']);
+});
+
+test('on the settings page "nothing stands out" is off until an admin turns it on, with what it has meant beside it', async () => {
+  answer({ 'settings:get': { url: DEMO_URL, config: null, auto: true, demo: true, nothingStandsOut: false, hasToken: false },
+    'settings:save': { saved: true, demo: true } });
+  const page = await openPage('settings');
+  const label = 'Say when nothing stands out, without asking Claude';
+  assert.equal(page.isOn(label), false);
+  assert.match(page.text(), /^Off unless you turn it on\. Sherlog says nothing stands out, .* it said so wrongly for 188 of 240\. Turn it on only where your incidents' start times are exact\./m);
+  await page.toggle(label);
+  assert.equal(page.isOn(label), true);
+  await page.click('Save');
+  assert.equal(calls.find((c) => c.key === 'settings:save').payload.nothingStandsOut, true);
+  answer({ 'settings:get': { url: DEMO_URL, config: null, auto: true, demo: true, nothingStandsOut: true, hasToken: false } });
+  assert.equal((await openPage('settings')).isOn(label), true);
 });

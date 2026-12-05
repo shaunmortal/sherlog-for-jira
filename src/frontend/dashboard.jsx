@@ -34,7 +34,7 @@ function Totals({ runs }) {
     <Inline space="space.200" alignBlock="stretch" shouldWrap>
       <Stat value={t.finished} label="Investigations" detail={t.running ? `${t.running} running now` : 'finished'} />
       <Share part={t.answered} of={t.finished} label="Answered by Sherlog"
-        detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)`} />
+        detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)${t.nothingStoodOut ? `; nothing stood out in ${t.nothingStoodOut}` : ''}`} />
       <Share part={t.truthRight} of={t.truthKnown} label="Right where the truth is known" detail="first suspect = what was really broken (lab, demo)" />
       <Share part={t.proved} of={t.rolledBack} label="Proved by a real rollback" detail="the outage stopped" />
       <Share part={t.fixVerified} of={t.fixChecked} label="Fixes verified" detail="after the team's rollback" />

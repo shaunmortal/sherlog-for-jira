@@ -77,7 +77,8 @@ function Feedback({ run, onChange }) {
     if (r?.refused) setNote(r.refused);
     else if (isRun(r)) onChange(r);
   };
-  const named = [...(run.verdict?.causes || []).map((c) => c.service), ...(run.verdict?.blast?.abnormal || [])];
+  const named = [...(run.verdict?.causes || []).map((c) => c.service), ...(run.verdict?.blast?.abnormal || []),
+    ...(run.verdict?.nothing ? (run.firstLook?.suspects || []).map((s) => s.service) : [])];
   const options = [...new Set(named)].map(option).concat([{ label: 'Something else', value: 'something else' }]);
   return (
     <Stack space="space.100">
@@ -85,7 +86,7 @@ function Feedback({ run, onChange }) {
       {note && <Text>{note}</Text>}
       {!wrong ? (
         <Inline space="space.100">
-          <Button onClick={() => send(true)}>Yes, that was the cause</Button>
+          <Button onClick={() => send(true)}>{run.verdict?.nothing ? 'Yes, nothing was broken' : 'Yes, that was the cause'}</Button>
           <Button onClick={() => setWrong(true)}>No</Button>
         </Inline>
       ) : (
@@ -110,7 +111,8 @@ function Result({ run, onChange }) {
     <Stack space="space.200">
       <NextStep run={run} onChange={onChange} automatic={run.by === 'automation' ? automatic(run, 'Investigated') : null} />
       <SeenBefore run={run} />
-      <VerdictTabs run={run} />
+      {/* nothing stood out: no reason, nothing ruled out, no calls and no drafts to show */}
+      {!run.verdict?.nothing && <VerdictTabs run={run} />}
       <Feedback run={run} onChange={onChange} />
       {(run.commented || run.commentError) && (
         <Text size="small">{run.commented ? 'Also added to this issue as an internal comment.' : run.commentError}</Text>

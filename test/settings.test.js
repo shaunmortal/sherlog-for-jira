@@ -23,6 +23,12 @@ test('automatic runs are on unless turned off', () => {
   assert.equal(cleanSettings({ url: DEMO_URL }).auto, true);
 });
 
+test('"nothing stands out" is off unless turned on, and kept only when on', () => {
+  assert.equal('nothingStandsOut' in cleanSettings({ url: DEMO_URL, nothingStandsOut: 'yes' }), false);
+  assert.equal(cleanSettings({ url: DEMO_URL, nothingStandsOut: true }).nothingStandsOut, true);
+  assert.equal(cleanSettings({ url: 'https://prom.example.com', config: TEMPLATE, nothingStandsOut: true }).nothingStandsOut, true);
+});
+
 test('an incident is an Incident work type or anything labelled incident', () => {
   assert.equal(isIncident({ issuetype: { name: '[System] Incident' } }), true);
   assert.equal(isIncident({ issuetype: { name: 'Bug' }, labels: ['Incident'] }), true);

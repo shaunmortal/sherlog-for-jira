@@ -2,9 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { Button, Inline, Label, Link, SectionMessage, Select, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { fixLine } from '../report.js';
+import { FirstLook } from './evidence.jsx';
 import { SignOff } from './signoff.jsx';
 import { DecisionLine, HowSure, VerdictChecks } from './verdict.jsx';
-import { nextStepOf } from './verdict-words.js';
+import { anywayRequest, nextStepOf } from './verdict-words.js';
 
 /** One of the loop's calls, with a busy flag. `apply` turns a good reply into the updated run; any other reply
     shows its error, or `fallback`. */
@@ -21,6 +22,30 @@ function useCall(run, onChange, fallback) {
     else setNote(r?.error || fallback);
   };
   return { busy, note, call };
+}
+
+/** Nothing stood out, so Claude was not asked: a person who knows there is an outage has it investigate anyway, on
+    the same telemetry. The run that starts replaces this one, which stays under the earlier runs. */
+function Anyway({ run, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState(null);
+  const investigate = async () => {
+    setBusy(true);
+    const r = /** @type {{ phase?: string, refused?: string }} */ (await invoke('start', anywayRequest(run)).catch(() => null));
+    setBusy(false);
+    if (r?.phase && !r.refused) onChange(r);
+    else setNote(r?.refused || 'The investigation could not be started. Try again in a minute.');
+  };
+  return (
+    <Stack space="space.100">
+      <DecisionLine run={run}>
+        <Button appearance="primary" isDisabled={busy} onClick={investigate}>{busy ? 'Starting…' : 'Investigate with Claude anyway'}</Button>
+      </DecisionLine>
+      <Text>If this is an outage, Claude investigates the same 10 minutes with read-only tools, and plain code checks every call it cites. If it began before those 10 minutes, their healthy minutes already hold it: investigate again with the time it started instead.</Text>
+      {note && <Text>{note}</Text>}
+      <FirstLook firstLook={run.firstLook} final />
+    </Stack>
+  );
 }
 
 /** File the rollback through the team's own change process. */
@@ -111,6 +136,7 @@ export function NextStep({ run, onChange, automatic = null }) {
   const step = skipped ? (run.pirUrl ? 'done' : 'review') : nextStepOf(run);
   return (
     <Stack space="space.100">
+      {step === 'anyway' && <Anyway run={run} onChange={onChange} />}
       {step === 'rollback' && <RequestRollback run={run} onChange={onChange} />}
       {step === 'verify' && <VerifyFix run={run} onChange={onChange} />}
       {step === 'review' && <Review run={run} onChange={onChange} />}
@@ -119,7 +145,7 @@ export function NextStep({ run, onChange, automatic = null }) {
       <DoneSoFar run={run} />
       <HowSure run={run} automatic={automatic} />
       <SignOff run={run}>
-        {(step === 'rollback' || step === 'verify') && (
+        {['anyway', 'rollback', 'verify'].includes(step) && (
           <Button appearance="subtle" onClick={() => setSkipped(true)}>Skip to the post-incident review</Button>
         )}
       </SignOff>

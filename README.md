@@ -193,6 +193,44 @@ without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), reco
     outside its view; and an incident is opened by a person or an alert, not by Sherlog's alarm.
   - **The same answer every time.** Investigated 3 times each, 30 of 30 outages got the same answer (or hand-over)
     every time, and 30 the same first suspect (right in 27).
+- **Nothing stands out: a third outcome, off unless a Jira admin turns it on.** Plain code on the telemetry alone,
+  before Claude is asked ([`src/nothing-stands-out.js`](src/nothing-stands-out.js)): when the first look's strongest
+  reading is under 10 standard deviations above its healthy level, or under 30 with no service's latency or error rate
+  abnormal in the last minute read, the run ends as **Nothing stands out**. It names no root cause, says why, keeps
+  the first look and costs no model call; the resolve gate treats it as a hand-over, and a person can still click
+  **Investigate with Claude anyway**.
+  - **Chosen on design data, then checked once on held-out data**
+    ([`eval/nothing-stands-out.mjs`](eval/nothing-stands-out.mjs), records in
+    [`eval/records/nothing-stands-out-*.jsonl`](eval/records)). The signals and thresholds were picked, and rounded, on
+    the 60 quiet windows and 60 hidden-cause outages Claude ran above and those 60 outages as the app's path ran them
+    (the design data); then the rule was frozen and run once on the rest. No input from the verdict: on the design
+    data, answering only at "very likely" would still have named 13 of the 28 services Claude named on quiet windows
+    and 13 of the 27 with the cause out of sight, and lost 8 of the 46 right answers given alone.
+
+    | Where the alarm fired, it said nothing stands out on | Design | Held out |
+    |---|---:|---:|
+    | Quiet windows | 39 of 46 | **134 of 148 (90.5%)** |
+    | Outages with the cause out of sight | 21 of 56 | **63 of 184 (34.2%)** |
+    | Real outages (wrongly) | 2 of 60 | **11 of 192 (5.7%)** |
+
+  - **What it would change in Claude's answers.** On the design quiet windows it stops 23 of the 28 services Claude
+    named on its own (12 of the 13 said "very likely"); with the cause out of sight, 9 of 27 (4 of 13). On the app
+    path's 60 real outages it stops none of the 46 right answers given alone, only 2 hand-overs; without the call
+    graph, 1 of the 2 wrong answers and none of the 39 right ones. Held out, the engine of record's runs with logs
+    would lose 5 of their 157 right answers alone (5 of 208 on all 252), and on the 13 outages it stops the no-AI
+    first look still shows the cause first in 5. Claude on this app's path on held-out cases is not measured yet:
+    [`eval/nothing-stands-out-ai.mjs`](eval/nothing-stands-out-ai.mjs) would run it, and plans about $9.78 at what the
+    design runs cost.
+  - **Why it is off: a start stated late.** RE2 states every outage's start exactly. Read with its start stated late,
+    an outage is already in the 5 healthy minutes, and every reading looks weaker against them. Read 15 s late it
+    stops 19 of the 252 outages, 30 s late 58, and 60 s late 188 of the 240 whose alarm still fired, 119 of them
+    outages the no-AI first look still had right. An alert's start can trail an outage by that much, and the panel's "About 15
+    minutes ago" is coarser still. So it is precise only where starts are exact, and the setting says so; when it
+    stops a run, the panel and comment also say to investigate again with the time it started.
+  - **Limits.** Designed and checked on RE2 alone. On RE3's 81 outages (code-level faults, as the app reads them) it
+    stops 14, with no truth in this repository to say how many were right; on the simulator's 176 outages, the
+    demo store's shop, 3; on the demo store's six outages and the sample, none. The held-out quiet windows' telemetry
+    is not committed (its size): of these records, theirs are the only ones CI cannot recompute.
 
 **Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
 a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own
@@ -249,7 +287,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
   each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
   abnormal metric, the same two levels and a 24-point outline of the 10 minutes, plus the outline after a fix check
-  on your own store.
+  on your own store. When nothing stands out, which reading was strongest and how many standard deviations above
+  normal, to one decimal.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
 - Every action that writes, from the panel or Rovo, is first checked against the asking person's own Jira permission:
   to edit the issue (for a demo incident, to create work items in the project). Without it, Sherlog writes nothing.
@@ -308,9 +347,9 @@ by itself when the request is marked done.
 |---|---|
 | `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue, and earlier incidents on the site with the same root cause (**Seen before**) |
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
-| `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered`, `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
+| `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off, and turn on **Nothing stands out** ([above](#how-accurate-is-it)) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
@@ -357,6 +396,10 @@ Egress: Sherlog's lab, and the one monitoring address your admin approves.
 - **Optionally, `deploy_label`.** Sherlog matches a service to a Kubernetes Deployment of the same name. If yours are
   named otherwise, give the `kube_replicaset_labels` label that holds the service name, for example
   `label_app_kubernetes_io_name`.
+- **Optionally, "Say when nothing stands out"**, off unless you turn it on: a run from your monitoring whose readings
+  look like a quiet window's ends as **Nothing stands out**, without asking Claude
+  ([how it was measured, and why it is off](#how-accurate-is-it)). Turn it on only where your incidents' start times
+  are exact.
 
 Limits today:
 - Prometheus-compatible stores only.
@@ -446,7 +489,7 @@ What a person then sees:
 
 It fails open. The transition always goes through for:
 - an issue Sherlog has not answered from monitoring;
-- a handover to a person;
+- a handover to a person, or a run where nothing stood out;
 - a run still working, or one that failed;
 - a moment when Sherlog's storage cannot be read.
 
@@ -455,7 +498,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,065 tests with no login, in under half a minute: 4,063 pass, and 2 are marked todo because they record
+`npm test` runs 4,097 tests with no login, in under half a minute: 4,095 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -463,14 +506,14 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 794 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 53 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident and the dashboard |
+| Unit and integration | 820 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 59 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard and the settings page's "nothing stands out" |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
   at a time, and checks that some test fails: 570 of 575 changes caught (99.1%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.4% of branches, 99.5% of functions. The pages are
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.5% of branches, 99.5% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -505,7 +548,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,065 tests, no login
+npm test                                            # 4,097 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
