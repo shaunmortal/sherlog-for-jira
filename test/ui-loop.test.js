@@ -26,7 +26,7 @@ const SPACES = { spaces: asSpaces([{ id: 98305, key: 'OPS', name: 'Operations', 
 
 const LINE = ['Root cause: payment', 'Very likely']; // the verdict's one line, before its button
 
-const HOW_SURE = 'How sure, and from what';
+const HOW_SURE = 'Show how sure, and from what';
 const QUIET = ['Skip to the post-incident review', 'Resolve without the fix check']; // one row, under how sure
 const NO_SIGNOFF = { 'signoff:get': { signoff: null } };
 

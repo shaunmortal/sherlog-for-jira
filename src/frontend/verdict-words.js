@@ -308,7 +308,7 @@ export function readingSentence(reading, fixCheck) {
   const alarm = now === undefined ? '' : ` and ${level(metric, now)} just after the alarm, when Sherlog read it`;
   let then = '';
   if (after?.length) then = ` After the rollback it read about ${level(metric, after.at(-1))}.`;
-  else if (fixCheck?.method === 'replay') then = ' The demo store proves a fix by replaying the outage, which gives no readings to draw after it.';
+  else if (fixCheck?.method === 'replay') then = ' The demo store checks a fix by replaying the outage, which gives no readings to draw after it.';
   return `${capital(metricWord(metric))} of ${service} was about ${level(metric, normal)} when healthy${alarm}. `
     + `By the end of the incident's 10 minutes it was about ${level(metric, before.at(-1))}.${then}`;
 }

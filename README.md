@@ -35,7 +35,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 | 1. Install from the link above on any Jira site. Add Confluence if you want the review in step 6. | **Sherlog** in Jira's **Apps** menu. |
 | 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as you (labelled `sherlog-demo`) and investigates it from its demo shop's monitoring: no admin setup, and nothing of yours is touched. | **Created INC-n**: "Sherlog is investigating it from its demo store; the verdict is there in about a minute", with a link, **Open INC-n**. |
 | 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause too. |
-| 4. Click **How sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
+| 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
 | 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
 | 6. Pick a **Confluence space** and click **Write the review**. | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
 | 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
@@ -540,8 +540,19 @@ reads every page's source and fails if:
   example, "✓ Citations checked by code");
 - a spinner, progress tracker or set of tabs has no accessible name.
 
-That is all we have checked. It reads the source as text, so it can miss a shape it does not know. We have not yet
-done a keyboard-only pass or a screen reader pass on a live site, and we claim no WCAG conformance.
+It reads the source as text, so it can miss a shape it does not know. So on 5 Dec 2026 we also checked the published
+app's issue panel on a live Jira site in Chrome, after a demo incident's fix was verified:
+- **What a screen reader is given** (Chrome's accessibility tree, which screen readers read): all 12 controls in the
+  panel had a name, the tabs are tabs, and the chart has a text alternative in the sentence under it (healthy level,
+  just after the alarm, end of the window). One fault: the "How sure, and from what" toggle was named "How sure, and
+  from what chevron-down", its icon's name read out with it. Fixed: the toggle has no icon and its name says its state,
+  **Show** or **Hide** how sure, and from what, since UI Kit's Button takes no `aria-expanded`.
+- **Keyboard only:** Tab moved through the space picker, the rollback request's link, the toggle, Seen before's link,
+  the tabs and the chart, in reading order, with a visible focus ring; the disabled review button was skipped; the
+  arrow keys moved between tabs; Enter opened the toggle and focus stayed on it.
+- **Not done:** listening with a screen reader (VoiceOver or NVDA), dark mode, and the settings page and dashboard;
+  and the panel's verdict heading comes before Atlassian's section-message headings in a lower level than they use.
+  We claim no WCAG conformance.
 
 ## Develop
 

@@ -53,15 +53,16 @@ export function VerdictChecks({ run }) {
   );
 }
 
-/** A quiet button that shows what it holds right under it, and hides it again. UI Kit has no expand component; the
-    button keeps its place and its focus, and its chevron turns as it opens. */
+/** A quiet button that shows what it holds right under it, and hides it again. UI Kit has no expand component and its
+    Button takes no aria-expanded, so the button's own name says the state ("Show …" / "Hide …"); it keeps its place
+    and its focus. No icon: a glyph's name ("chevron-down") was read out as part of the button's name. */
 function Disclosure({ label, children }) {
   const [open, setOpen] = useState(false);
   return (
     <Stack space="space.100">
       <Inline>
-        <Button appearance="subtle" spacing="compact" iconAfter={open ? 'chevron-up' : 'chevron-down'} onClick={() => setOpen(!open)}>
-          {label}
+        <Button appearance="subtle" spacing="compact" onClick={() => setOpen(!open)}>
+          {`${open ? 'Hide' : 'Show'} ${label}`}
         </Button>
       </Inline>
       {open && children}
@@ -74,7 +75,7 @@ function Disclosure({ label, children }) {
 export function HowSure({ run, automatic = null }) {
   const top = run.verdict?.causes?.[0];
   return (
-    <Disclosure label="How sure, and from what">
+    <Disclosure label="how sure, and from what">
       {top && <Text>{howSure(top.confidence, run.kind)}</Text>}
       {run.verdict?.nothing && <Text>{QUIET_RECORD}</Text>}
       {run.anyway && <Text>{ANYWAY_NOTE}</Text>}

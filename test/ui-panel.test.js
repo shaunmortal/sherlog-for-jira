@@ -25,7 +25,8 @@ async function verdictOf(run) {
   return { panel, line };
 }
 
-const HOW_SURE = 'How sure, and from what';
+const HOW_SURE = 'Show how sure, and from what';
+const HIDE_HOW_SURE = 'Hide how sure, and from what';
 
 test('a finished verdict opens with one line and the checks it passed; what how sure has meant on real outages is one click away', async () => {
   const { panel, line } = await verdictOf(DONE);
@@ -38,8 +39,8 @@ test('a finished verdict opens with one line and the checks it passed; what how 
   assert.ok(!panel.text().includes(calibration));
   await panel.click(HOW_SURE);
   const words = panel.text().split('\n');
-  assert.deepEqual(words.slice(words.indexOf(HOW_SURE), words.indexOf(HOW_SURE) + 3),
-    [HOW_SURE, calibration, 'Sherlog investigation of a sample outage: an online shop where checkout is slow.']);
+  assert.deepEqual(words.slice(words.indexOf(HIDE_HOW_SURE), words.indexOf(HIDE_HOW_SURE) + 3),
+    [HIDE_HOW_SURE, calibration, 'Sherlog investigation of a sample outage: an online shop where checkout is slow.']);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
   // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
   assert.ok(panel.buttons().includes('Investigate again, try a demo'));
@@ -156,16 +157,17 @@ test('above the fold: the line with how sure and its one button, what the step d
   const closed = () => !panel.text().includes(calibration) && !panel.text().includes(provenance);
   const [disclosure] = panel.rowOf(HOW_SURE);
   assert.deepEqual(disclosure, [HOW_SURE, 'subtle']);
-  const chevron = () => panel.all('Button').find((b) => b.props.iconAfter).props.iconAfter;
+  // the state is in the button's name, with no icon whose glyph name a screen reader would read out with it
+  const toggle = () => panel.all('Button').find((b) => /how sure, and from what$/.test(panel.within(b).text()));
   assert.ok(closed(), 'closed at first');
-  assert.equal(chevron(), 'chevron-down');
+  assert.equal(toggle().props.iconAfter, undefined);
 
   await panel.click(HOW_SURE);
   const words = panel.text().split('\n');
-  assert.deepEqual(words.slice(words.indexOf(HOW_SURE), words.indexOf(HOW_SURE) + 3), [HOW_SURE, calibration, provenance]);
-  assert.equal(chevron(), 'chevron-up');
+  assert.deepEqual(words.slice(words.indexOf(HIDE_HOW_SURE), words.indexOf(HIDE_HOW_SURE) + 3), [HIDE_HOW_SURE, calibration, provenance]);
+  assert.ok(!panel.buttons().includes(HOW_SURE));
 
-  await panel.click(HOW_SURE);
+  await panel.click(HIDE_HOW_SURE);
   assert.ok(closed(), 'closed again');
   // after it, the quiet actions side by side in one row, never lines of their own between sections
   assert.deepEqual(panel.rowOf('Skip to the post-incident review'),
