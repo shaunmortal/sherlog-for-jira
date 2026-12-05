@@ -41,7 +41,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 | 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
 | 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
 | 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
-| 10. Go back to **Apps → Sherlog**. | Every run on the site, one row each (what ran, the verdict, the proof, the team's word, the review), under totals that say what they are out of, such as **2 of 2** answered by Sherlog. A total with nothing to count yet is not shown. |
+| 10. Go back to **Apps → Sherlog**. | How Sherlog has done on the site, in four tiles: **Accuracy here** (right of the verdicts judged by the team's word, a fix check or a lab rollback; under 10 judged it says too few to say yet, from 10 on it gives a Wilson 95% interval), **Incident to verdict** (the median from the incident's creation in Jira, and the slowest), **Handed to a person** and **Fixes verified** (with the rollbacks requested). Then the services named as root cause more than once, and every run on the site, one row each, each cell in words: what ran, the verdict, the proof or why there is none yet (**No rollback yet**, **Handed to a person**), the team's word (**Not judged yet**), the review. |
 | 11. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
 
 <table>
@@ -90,8 +90,8 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, and the demo fix check: Sherlog replayed the outage with checkout rolled back and it stopped; on your own store the check reads the store again after your rollback"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
-<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: 5 investigations, 5 of 5 answered, 3 of 3 right where the truth is known, 1 of 1 proved by a real rollback, 1 of 2 fixes verified, 1 of 1 confirmed by the team, and one row per incident, including a drill whose outage stopped and a fix that did not clear it"></p>
-<p align="center"><sub>Apps → Sherlog: create a demo incident, and every run on the site with totals that say what they are out of</sub></p>
+<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: four tiles, accuracy here, incident to verdict, handed to a person and fixes verified, each a figure and what it is out of in words, a line on the practice runs, then one row per incident whose cells say why there is no proof, word from the team or review yet"></p>
+<p align="center"><sub>Apps → Sherlog: how Sherlog has done on the site, then every run, each cell in words</sub></p>
 
 ## Who it is for, and what it costs
 
@@ -167,8 +167,8 @@ run.
   85.7% on the 252 outages. Case by case, Sherlog was right where that agent was wrong 22 times, and the reverse 5
   times (p = 0.0015).
 - **Limits.**
-  - These are benchmark numbers, not numbers from your systems. **Was Sherlog right?** and the dashboard record how it
-    does on yours.
+  - These are benchmark numbers, not numbers from your systems. **Was Sherlog right?** and the fix checks record how
+    it does on yours, in the dashboard's **Accuracy here**.
   - The metrics-only runs are 60 outages, not all 252, because of a fixed budget. On all 252, from metrics, the no-AI
     rule ranks the cause first in 84.5% with a call graph and 76.6% without.
   - The OPS-Lite and RCABench rows ran the agent on a random part of each test set, because of a fixed budget.
@@ -393,7 +393,7 @@ by itself when the request is marked done.
 | `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue, and earlier incidents on the site with the same root cause (**Seen before**) |
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
-| `jira:globalPage` | The dashboard: every run on the site, with totals |
+| `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
 | `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), see whether the resolve gate has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
@@ -633,7 +633,7 @@ Jira calls anything.
 
 ## Tests and CI
 
-`npm test` runs 4,172 tests with no login, in about half a minute: 4,170 pass, and 2 are marked todo because they record
+`npm test` runs 4,199 tests with no login, in about half a minute: 4,197 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -641,8 +641,8 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 877 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 75 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out", resolve gate and Loki fields, and the Forge-only edition's panel and settings page |
+| Unit and integration | 903 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 76 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -700,7 +700,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,172 tests, no login
+npm test                                            # 4,199 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits
