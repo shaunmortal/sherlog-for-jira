@@ -61,7 +61,8 @@ export async function runJob(event) {
       final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation');
     } else if (LOCAL_KINDS.has(request.kind)) {
       const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
-      final = await runLocal(doc, chat, save, clock, request.kind);
+      // the file investigated is named on the run: a fix check from a file read after the rollback reads it again
+      final = await runLocal(doc, chat, save, clock, request.kind, request.kind === 'upload' ? { attachmentId: request.attachmentId } : {});
     } else {
       final = await runDrill(sherlog(cloudId), { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
     }

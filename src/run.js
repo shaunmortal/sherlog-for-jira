@@ -254,13 +254,32 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
     comes back as `after`, for the chart's second line. `getNow` reads the last 10 minutes, the same store as `get`
     unless told otherwise (the demo store's replay, src/demo-store.js). */
 export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, getNow = get) {
-  const before = incidentOf(await readStore(store, end, get), onsetGuard);
+  const before = baselineOf(await readStore(store, end, get), onsetGuard);
+  return fixFound(before, incidentOf(await readStore(store, now, getNow)), reading, 'monitoring');
+}
+
+/** The same check on two sherlog-incident/1 documents instead of two reads of a store: the incident's own 10 minutes
+    (the file its run investigated, read as it was: with no onset guard) and the 10 after the rollback
+    (src/fix-check.js verifyAttachedFix). The file after is read first, so a malformed one is refused before the
+    incident's is judged. */
+export function verifyFileFix(beforeDoc, afterDoc, reading = null) {
+  const after = incidentOf(afterDoc);
+  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload');
+}
+
+/** The incident's 10 minutes as the engine reads them, refused when their end is not abnormal against their start. */
+function baselineOf(doc, onsetGuard) {
+  const before = incidentOf(doc, onsetGuard);
   if (!hasBaseline(before)) {
     throw new SherlogError("The incident's 10 minutes show nothing abnormal at their end against their first 5, so there is "
       + 'no healthy baseline to judge the fix by. Investigate again with the time the incident started, then check the fix.');
   }
-  const after = incidentOf(await readStore(store, now, getNow));
+  return before;
+}
+
+/** Every reading's last minute after the rollback against the incident's healthy baseline; `method` names the source. */
+function fixFound(before, after, reading, method) {
   const still = stillAbnormal(before, after);
   const outline = outlineAfter(after, reading);
-  return { cleared: !still.length, still_abnormal: still, method: 'monitoring', ...(outline ? { after: outline } : {}) };
+  return { cleared: !still.length, still_abnormal: still, method, ...(outline ? { after: outline } : {}) };
 }

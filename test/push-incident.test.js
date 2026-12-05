@@ -1,7 +1,8 @@
 // scripts/push-incident.mjs as a person runs it, as its own process: a store and a Jira site answer it over HTTP on
 // this machine as they really answer (Prometheus's query_range and query APIs; Jira REST v3's create metadata, create
 // and attachments), every request it makes is kept and checked, and no output of any run holds the Jira token. The
-// file it pushes is then investigated by the app's own upload path, against the app's own run from the same store.
+// file it pushes is then investigated by the app's own upload path, against the app's own run from the same store, and
+// the 10 minutes it pushes after the rollback are judged by the app's own fix check, against the store check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9,11 +10,11 @@ import { access, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MAX_ATTACHMENT_BYTES, maybeTelemetry } from '../src/auto.js';
+import { MAX_ATTACHMENT_BYTES, afterWindow, maybeTelemetry, readAfterWindow } from '../src/auto.js';
 import { findGraph, withGraph } from '../src/callgraph.js';
 import { readDoc } from '../src/engine/incident.js';
 import { withPreset } from '../src/presets.js';
-import { readStore, runLocal, runStore } from '../src/run.js';
+import { readStore, runLocal, runStore, verifyFileFix, verifyStoreFix } from '../src/run.js';
 import { answering, clock } from './store-fakes.js';
 
 const SCRIPT = new URL('../scripts/push-incident.mjs', import.meta.url).pathname;
@@ -56,21 +57,22 @@ async function closedPort(t) {
 
 const BASE = { latency_ms: 40, error_rate: 0.001, cpu_pct: 30, memory_mb: 512 };
 const SLOWER = { db: 10, api: 2.5 }; // from the onset: db's latency, and api's, which calls it
-/** What the store holds at unix time `t`: steady readings with a little movement, db slowing from `onset` on. */
-const holding = (service, metric, t, onset) => BASE[metric] * (1 + 0.03 * Math.sin(t / 13 + service.length))
-  * (metric === 'latency_ms' && t >= onset ? SLOWER[service] ?? 1 : 1);
+/** What the store holds at unix time `t`: steady readings with a little movement, db slowing from `onset` on, until
+    the rollback (`until`), if there is one. */
+const holding = (service, metric, t, onset, until) => BASE[metric] * (1 + 0.03 * Math.sin(t / 13 + service.length))
+  * (metric === 'latency_ms' && t >= onset && t < until ? SLOWER[service] ?? 1 : 1);
 const EDGES = [['user', 'api'], ['api', 'db'], ['api', 'cache']];
 
 /** A Prometheus-compatible store: query_range answers each service's samples from start to end at every step, as
     Prometheus aligns them; the service-graph query answers who calls whom; any other instant query is empty. */
-function storeOf(t, onset, { services = ['api', 'db', 'cache'], label = 'service', metricOf = (q) => METRIC_OF[q] } = {}) {
+function storeOf(t, onset, { services = ['api', 'db', 'cache'], label = 'service', metricOf = (q) => METRIC_OF[q], until = Infinity } = {}) {
   return serverOf(t, ({ url }) => {
     const { pathname, searchParams } = new URL(url, 'http://store');
     const query = searchParams.get('query');
     if (pathname === '/api/v1/query_range') {
       const [start, end, step] = ['start', 'end', 'step'].map((k) => parseFloat(searchParams.get(k)));
       const times = Array.from({ length: Math.floor((end - start) / step) + 1 }, (_, k) => start + k * step);
-      const result = services.map((s) => ({ metric: { [label]: s }, values: times.map((at) => [at, String(holding(s, metricOf(query), at, onset))]) }));
+      const result = services.map((s) => ({ metric: { [label]: s }, values: times.map((at) => [at, String(holding(s, metricOf(query), at, onset, until))]) }));
       return [200, { status: 'success', data: { resultType: 'matrix', result } }];
     }
     if (pathname === '/api/v1/query') {
@@ -274,6 +276,45 @@ test('an Incident refused for its own required fields is filed again as a Task l
   assert.match(stderr, /Affected services is required/);
 });
 
+// --- after the rollback: the 10 minutes after it, for the app's fix check --------------------------------------------
+
+test("--after attaches the 10 minutes to now as the incident's after-window, and the app judges it with the incident's file as it judges two reads of the store", async (t) => {
+  const onset = nowSeconds() - HOUR;
+  for (const [until, cleared] of [[nowSeconds() - HOUR / 2, true], [Infinity, false]]) {
+    const store = await storeOf(t, onset, { until });
+    const jira = await jiraOf(t);
+    const args = ['--store', store.url, '--config', await configFile(CONFIG)];
+    const incident = await run([...args, '--at', String(onset), '--issue', 'OPS-7'], jiraEnv(jira.url));
+    const before = nowSeconds();
+
+    const { code, stdout } = await run([...args, '--after', '--issue', 'OPS-7'], jiraEnv(jira.url));
+
+    assert.deepEqual([incident.code, code], [0, 0]);
+    const end = Number(ranges(store).at(-1).get('end')) - 5;
+    assert.ok(Number.isInteger(end) && end >= before && end <= nowSeconds(), 'the 10 minutes to now, to the second');
+    assert.equal(jira.seen.length, 2);
+    const sent = jira.seen[1];
+    assert.deepEqual([sent.method, sent.url, sent.headers['x-atlassian-token'], sent.headers.authorization],
+      ['POST', '/rest/api/3/issue/OPS-7/attachments', 'no-check', BASIC]);
+    const file = (await formOf(sent)).get('file');
+    assert.ok(typeof file !== 'string');
+    assert.match(file.name, /^sherlog-after-\d{8}T\d{6}Z\.json$/);
+    assert.equal(file.type, 'application/json');
+    assert.ok(maybeTelemetry({ id: '10201', issueId: '10007', fileName: file.name, size: file.size }), "the app's attachment trigger reads it");
+    const doc = JSON.parse(await file.text());
+    assert.deepEqual(doc, afterWindow(await appDocument(store.url, CONFIG, end), 'OPS-7'));
+    const read = readAfterWindow(doc);
+    assert.equal(read.incident, 'OPS-7');
+    // the app's check on the two files pushed, and its check on two reads of the same store: the same answer
+    const pushedIncident = JSON.parse(await (await formOf(jira.seen[0])).get('file').text());
+    const fromFiles = verifyFileFix(pushedIncident, read.doc);
+    assert.deepEqual(fromFiles, { ...(await verifyStoreFix({ url: store.url, config: CONFIG }, onset + 300, end, get)), method: 'upload' });
+    assert.equal(fromFiles.cleared, cleared);
+    if (!cleared) assert.deepEqual(fromFiles.still_abnormal, ['api latency_ms', 'db latency_ms']);
+    assert.match(stdout, /^Attached sherlog-after-.*\.json to OPS-7 \(3 services, .*\), the 10 minutes after the rollback; Sherlog checks the fix by itself: http:.*\/browse\/OPS-7\n$/);
+  }
+});
+
 // --- Alertmanager ------------------------------------------------------------------------------------------------
 
 /** One alert as Alertmanager's v4 webhook carries it. */
@@ -404,6 +445,59 @@ test('--serve attaches a retried group to the incident it already filed when Jir
     'POST /rest/api/3/issue/OPS-42/attachments', 'POST /rest/api/3/issue/OPS-42/attachments']);
 });
 
+/** Waits until `holds()`, checking every 20 ms, for at most 10 s. */
+async function until(holds) {
+  const deadline = Date.now() + 10_000;
+  while (!holds()) {
+    if (Date.now() > deadline) throw new Error('waited 10 s');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+// statuses as Jira gives them on a linked work item, Jira Service Management's change workflow among them
+const category = (key, name) => ({ id: { indeterminate: 4, done: 3 }[key], key, colorName: key === 'done' ? 'green' : 'yellow', name });
+const OPEN = { name: 'Implementing', id: '10100', statusCategory: category('indeterminate', 'In Progress') };
+const DECLINED = { name: 'Declined', id: '10101', statusCategory: category('done', 'Done') };
+const COMPLETED = { name: 'Completed', id: '10102', statusCategory: category('done', 'Done') };
+const RELATES = { id: '10003', name: 'Relates', inward: 'relates to', outward: 'relates to' };
+const linked = (key, summary, status) => ({ id: String(10000 + Number(key.split('-')[1])), key, fields: { summary, status, issuetype: { name: 'Change' } } });
+
+test('--serve attaches the after-window once the rollback request the app filed is done: not while it is open or declined, and not twice', async (t) => {
+  const onset = nowSeconds() - HOUR / 2;
+  const store = await storeOf(t, onset);
+  let request = null; // the status of the rollback request linked to OPS-42, once the app has filed it
+  const links = () => [{ id: '20001', type: RELATES, outwardIssue: linked('OPS-50', 'Upgrade the load balancer', COMPLETED) },
+    ...(request ? [{ id: '20002', type: RELATES, inwardIssue: linked('OPS-43', 'Roll back db: root cause of OPS-42 (Sherlog)', request) }] : [])];
+  const asked = ({ method, url }) => method === 'GET' && url === '/rest/api/3/issue/OPS-42?fields=issuelinks'
+    && [200, { id: '10042', key: 'OPS-42', fields: { issuelinks: links() } }];
+  const jira = await jiraOf(t, { over: asked });
+  const receiver = await serving(t, ['--store', store.url, '--config', await configFile(CONFIG), '--project', 'OPS', '--serve', '0', '--poll', '0.1'], jiraEnv(jira.url));
+  const polls = () => jira.seen.filter(asked).length;
+  const attached = () => jira.seen.filter((r) => r.url === '/rest/api/3/issue/OPS-42/attachments');
+  const twoMorePolls = async () => { const seen = polls(); await until(() => polls() >= seen + 2); };
+
+  assert.deepEqual((await post(receiver.url, webhook('HighLatency', [alertOf('db', onset)]))).body, { key: 'OPS-42' });
+  await twoMorePolls(); // no request filed yet
+  request = OPEN;
+  await twoMorePolls();
+  request = DECLINED; // in the done category, but not carried out
+  await twoMorePolls();
+  assert.equal(attached().length, 1, "only the incident's own 10 minutes so far");
+  request = COMPLETED;
+  await until(() => attached().length === 2);
+  const asking = polls();
+  const end = Number(ranges(store).at(-1).get('end')) - 5;
+  await new Promise((resolve) => setTimeout(resolve, 500)); // five polls' time
+
+  assert.equal(attached().length, 2, 'pushed once');
+  assert.equal(polls(), asking, 'and OPS-42 is no longer asked about');
+  assert.ok(jira.seen.every((r) => r.headers.authorization === BASIC));
+  const file = (await formOf(attached()[1])).get('file');
+  assert.match(file.name, /^sherlog-after-\d{8}T\d{6}Z\.json$/);
+  assert.deepEqual(JSON.parse(await file.text()), afterWindow(await appDocument(store.url, CONFIG, end), 'OPS-42'));
+  assert.match(receiver.out.stdout, /\nOPS-42: its rollback request OPS-43 is done\. Attached sherlog-after-.*\.json \(3 services, .*\), the 10 minutes after it; Sherlog checks the fix: /);
+});
+
 test('--serve on a port already in use says so and stops', async (t) => {
   const taken = createServer();
   await new Promise((resolve) => taken.listen(0, resolve));
@@ -487,6 +581,11 @@ test('inputs are checked before anything is read, each refusal saying what to gi
     [['--store', 'http://user:pw@prometheus:9090', '--config', config, '--out', 'x.json'], {}, '--store must be the http:// or https:// base URL'],
     [[...store, '--config', config, '--out', 'x.json', '--issue', 'OPS-7'], {}, 'give one of --out FILE, --issue KEY or --project KEY'],
     [[...store, '--config', config, '--serve', '9095'], {}, '--serve takes --project KEY'],
+    [[...store, '--config', config, '--after'], {}, '--after takes --issue KEY, the incident, and no --at, --out, --project or --serve'],
+    [[...store, '--config', config, '--after', '--issue', 'OPS-7', '--at', '1764927000'], {}, '--after takes --issue KEY'],
+    [[...store, '--config', config, '--issue', 'OPS-7', '--poll', '30'], {}, '--poll goes with --serve, and is how often to ask Jira, in seconds, up to a week (default 120)'],
+    [[...store, '--config', config, '--project', 'OPS', '--serve', '9095', '--poll', '0'], {}, '--poll goes with --serve'],
+    [[...store, '--config', config, '--project', 'OPS', '--serve', '9095', '--poll', '604801'], {}, '--poll goes with --serve'],
   ];
 
   for (const [args, env, said] of cases) {
