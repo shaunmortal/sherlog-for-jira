@@ -2,8 +2,8 @@
 // (dashboard.jsx), rendered as Forge renders them, each resolver answered as src/index.js answers it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DONE, FAILED, FROM_MONITORING, HANDED, QUIET, RUNNING, answer, calls, component, h, mount, openPage, textOf } from './ui-render.js';
-import { DEMO_URL } from '../src/settings.js';
+import { DONE, FAILED, FROM_MONITORING, HANDED, QUIET, RUNNING, answer, calls, component, egressRefused, egressSet, h, mount, openPage, textOf } from './ui-render.js';
+import { DEMO_URL, LOG_TEMPLATE, TEMPLATE } from '../src/settings.js';
 import { slim } from '../src/dashboard.js';
 import { DEMO_SUMMARY } from '../src/demo.js';
 
@@ -270,4 +270,74 @@ test("the resolve gate's stricter mode is off until an admin turns it on, and is
   answer({ 'settings:get': { ...DEMO_SETTINGS, gateFailsClosed: true, gateSeparateDuties: false, gateSeen: null } });
   const again = await openPage('settings');
   assert.deepEqual([again.isOn(closed), again.isOn(separate)], [true, false]);
+});
+
+// --- the optional Loki beside a team's store --------------------------------------------------------------------------
+
+const TEAM_SETTINGS = { url: 'https://prom.example.com', config: TEMPLATE, auto: true, demo: false, nothingStandsOut: false, hasToken: false,
+  lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateSeen: null };
+const [LOKI_URL, LOKI_TOKEN, LOGQL] = ['Loki URL (optional)', 'Loki token (optional)', 'LogQL for each service'];
+const field = (page, id) => [...page.all('Textfield'), ...page.all('TextArea')].find((f) => f.props.id.endsWith(`-${id}`)); // Forge prefixes ids
+const approved = () => egressSet.flatMap((s) => s.egresses.map((e) => [e.key, e.configured.map((c) => c.domain)]));
+
+test("a team's store offers Loki; its token and LogQL show once a URL is typed, are saved with the settings, and Loki's address is approved on its own", async () => {
+  answer({ 'settings:get': TEAM_SETTINGS, 'settings:save': { saved: true, demo: false } });
+  const page = await openPage('settings');
+  assert.ok(page.texts('Label').includes(LOKI_URL));
+  assert.ok(!page.texts('Label').includes(LOKI_TOKEN) && !page.texts('Label').includes(LOGQL));
+  assert.match(page.text(), /^With Grafana Loki, Sherlog also reads the warning and error lines each service logged in those 10 minutes, up to just after the alarm, for Claude beside the metrics\. If Loki cannot be read, the run goes on with the metrics and says so\. Leave it empty to read metrics only\.$/m);
+  await page.type(LOKI_URL, 'https://logs-prod-012.grafana.net/');
+  assert.ok(page.texts('Label').includes(LOKI_TOKEN) && page.texts('Label').includes(LOGQL));
+  assert.equal(field(page, 'sherlog-loki-query').props.defaultValue, LOG_TEMPLATE);
+  assert.equal(field(page, 'sherlog-loki-token').props.placeholder, 'Leave empty if Loki needs none');
+  assert.match(page.text(), /^\$service is replaced by each service's name, as your queries' service label holds it\. .* at most 500 a service and 1,000 in all, each cut to 500 characters\.$/m);
+  await page.type(LOKI_TOKEN, '42:glc_token');
+  await page.click('Save');
+  const saved = calls.find((c) => c.key === 'settings:save').payload;
+  assert.deepEqual([saved.lokiUrl, saved.lokiQuery, saved.lokiToken], ['https://logs-prod-012.grafana.net/', LOG_TEMPLATE, '42:glc_token']);
+  assert.deepEqual(approved(), [['monitoring-store', ['https://prom.example.com']], ['logs-store', ['https://logs-prod-012.grafana.net']]]);
+  assert.equal(field(page, 'sherlog-loki-token').props.defaultValue, ''); // the token typed is not kept on the page
+  // the demo store reads no logs: no Loki to give
+  answer({ 'settings:get': { ...TEAM_SETTINGS, url: DEMO_URL, config: null, demo: true } });
+  assert.ok(!(await openPage('settings')).texts('Label').includes(LOKI_URL));
+});
+
+test('a Loki URL or LogQL that cannot work is shown beside its field, and nothing is sent or approved', async () => {
+  answer({ 'settings:get': TEAM_SETTINGS });
+  const page = await openPage('settings');
+  await page.type(LOKI_URL, 'http://logs.example.com');
+  await page.click('Save');
+  assert.deepEqual(page.texts('ErrorMessage'), ['The Loki URL must start with https:// and hold no user name or password.']);
+  await page.type(LOKI_URL, 'https://logs.example.com');
+  await page.type(LOGQL, '{app="cart"} |= "error"');
+  await page.click('Test connection');
+  assert.deepEqual(page.texts('ErrorMessage'), ['Give the LogQL with $service where each service\'s name goes, such as {service_name="$service"}.']);
+  assert.deepEqual([calls.map((c) => c.key), egressSet], [['settings:get'], []]);
+});
+
+test("Test connection says what Loki gave, or that it could not be read; a refused approval for Loki's address stops it", async () => {
+  const saved = { ...TEAM_SETTINGS, lokiUrl: 'https://logs.example.com', lokiQuery: '{app="$service"}', hasLokiToken: true };
+  answer({ 'settings:get': saved, 'settings:test': { services: ['api', 'db'], alarm: false, labels: [], logs: { lines: 3, services: ['api', 'db'] } } });
+  let page = await openPage('settings');
+  assert.equal(field(page, 'sherlog-loki-query').props.defaultValue, '{app="$service"}');
+  assert.equal(field(page, 'sherlog-loki-token').props.placeholder, 'A token is saved; type a new one to replace it');
+  await page.click('Test connection');
+  assert.deepEqual(page.messages().at(-1), { title: 'Connected: 2 services', appearance: 'success',
+    text: "No alarm in the last 10 minutes: all quiet. Loki: 3 warning and error lines in the last 10 minutes from api, db. A run reads every service's." });
+  answer({ 'settings:get': saved, 'settings:test': { services: ['api'], alarm: false, labels: [], logs: { lines: 1, services: ['api'] } } });
+  page = await openPage('settings');
+  await page.click('Test connection');
+  assert.match(page.messages().at(-1).text, / Loki: 1 warning and error line in the last 10 minutes from api\./);
+  answer({ 'settings:get': saved, 'settings:test': { services: ['api'], alarm: false, labels: [], logs: { error: 'Loki answered 401: check its token in Sherlog settings.' } } });
+  page = await openPage('settings');
+  await page.click('Test connection');
+  assert.deepEqual(page.messages().at(-1), { title: 'Connected: 1 services', appearance: 'warning',
+    text: 'No alarm in the last 10 minutes: all quiet. Loki could not be read: Loki answered 401: check its token in Sherlog settings. Until it can, runs read the metrics alone.' });
+  answer({ 'settings:get': saved });
+  egressRefused.add('logs-store');
+  page = await openPage('settings');
+  await page.click('Test connection');
+  assert.deepEqual(page.messages().at(-1), { title: 'Sherlog may not reach Loki', appearance: 'error',
+    text: 'Atlassian did not allow the connection (The admin cancelled the dialog). Only a Jira admin can approve it.' });
+  assert.deepEqual(calls.map((c) => c.key), ['settings:get']);
 });

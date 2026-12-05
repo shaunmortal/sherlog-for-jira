@@ -194,3 +194,16 @@ test('a verdict a person asked for anyway says that "how sure" was measured wher
   assert.ok(toText(anyway).includes(note));
   assert.ok(!toText(DONE).includes(note));
 });
+
+test('a run from monitoring with a Loki says in the comment and to Rovo what it read of the logs, or that it read none and why', () => {
+  const run = { ...DONE, kind: 'monitoring', logs: { read: true, lines: 42, services: 3 } };
+  const read = '42 warning and error lines from 3 services, read from Loki up to just after the alarm, for Claude beside the metrics.';
+  assert.ok(texts(toAdf(run)).join('').includes(`Logs: ${read}`));
+  assert.ok(toText(run).split('\n').includes(`Logs: ${read}`));
+  const failed = { ...run, logs: { read: false, why: 'Loki answered 401: check its token in Sherlog settings.' } };
+  const notRead = 'Logs: not read, so this verdict rests on the metrics alone. Loki answered 401: check its token in Sherlog settings.';
+  assert.ok(texts(toAdf(failed)).join('').includes(notRead));
+  assert.ok(toText(failed).split('\n').includes(notRead));
+  // with no Loki in settings, nothing is said of logs at all
+  assert.equal(/Logs:/.test(texts(toAdf(DONE)).join('') + toText(DONE)), false);
+});

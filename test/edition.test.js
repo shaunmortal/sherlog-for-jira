@@ -126,7 +126,7 @@ const ok = (body) => ({ ok: true, status: 200, json: async () => body, text: asy
 const index = await import('../src/index.js');
 const offBefore = noEgress(); // the full edition's entry leaves it off
 const edition = await import('../src/forge-only.js');
-const { storeGet } = await import('../src/shared.js');
+const { lokiGet, storeGet } = await import('../src/shared.js');
 const call = (name, payload = {}) => defs[name]({ payload, context: { cloudId: 'c1', extension: { issue: { key: 'INC-1' } } } });
 const TEAM_STORE = { url: 'https://prom.example.com', config: { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } } };
 
@@ -166,6 +166,9 @@ test('settings refuse any store but the demo store, on the server, with what to 
     assert.deepEqual(await call(name, { ...TEAM_STORE, token: 't0k' }), { error: NO_STORE }, name);
     assert.deepEqual(await call(name, {}), { error: NO_STORE }, `${name} with no URL`);
   }
+  // a Loki is a fetch over the internet too, even beside the demo store
+  const loki = { url: DEMO_URL, lokiUrl: 'https://logs.example.com', lokiQuery: '{service_name="$service"}', lokiToken: 't0k' };
+  for (const name of ['settings:save', 'settings:test']) assert.deepEqual(await call(name, loki), { error: NO_STORE }, `${name} with a Loki`);
   assert.equal(store.get('source'), undefined);
   assert.equal(secrets.size, 0);
   assert.deepEqual(fetched, []);
@@ -173,7 +176,7 @@ test('settings refuse any store but the demo store, on the server, with what to 
 
 test("a fresh site's settings say it is this edition; the demo store is saved and tested, from the app itself", async () => {
   assert.deepEqual(await call('settings:get'), { url: '', config: null, auto: true, demo: false, nothingStandsOut: false,
-    hasToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null, noEgress: true });
+    hasToken: false, lokiUrl: '', lokiQuery: '', hasLokiToken: false, gateFailsClosed: false, gateSeparateDuties: false, gateSeen: null, noEgress: true });
   assert.deepEqual(await call('source:status'), { connected: false, demo: false, auto: true, noEgress: true });
   assert.deepEqual(await call('settings:save', { url: `${DEMO_URL}/`, gateFailsClosed: true }), { saved: true, demo: true });
   assert.deepEqual(await call('source:status'), { connected: true, demo: true, auto: true, noEgress: true });
@@ -191,6 +194,7 @@ test('a team store kept in storage anyway is never fetched: the run fails with t
   await index.runJob(pushed[0]);
   assert.deepEqual([store.get('run:INC-1').phase, store.get('run:INC-1').error], ['failed', NO_STORE]);
   await assert.rejects(storeGet('t0k')('https://prom.example.com/api/v1/query_range?query=up'), { message: NO_STORE });
+  await assert.rejects(lokiGet('t0k')('https://logs.example.com/loki/api/v1/query_range?query=x'), { message: NO_STORE });
   const now = Math.floor(Date.now() / 1000);
   const demo = await storeGet(null)(`${DEMO_URL}/api/v1/query_range?query=${encodeURIComponent('up')}&start=${now - 600}&end=${now}&step=15`);
   assert.ok(demo);

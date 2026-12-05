@@ -24,11 +24,19 @@ let answers = {};
 export const calls = [];
 /** Every other bridge command the UI sent, in order, such as Atlassian's egress dialog (`__permission__egressSet`). */
 export const bridged = [];
+/** What each of Atlassian's egress dialogs was asked to approve: the payload of every `__permission__egressSet`. */
+export const egressSet = [];
+/** The egress keys whose approval Atlassian's dialog is to refuse, as when the admin cancels it. */
+export const egressRefused = new Set();
 const roots = new Set();
 const bridge = {
   async callBridge(cmd, data) {
     if (cmd === 'reconcile') roots.add(data.forgeDoc);
     else if (cmd !== 'invoke') bridged.push(cmd);
+    if (cmd === '__permission__egressSet') {
+      egressSet.push(data);
+      if (data.egresses.some((e) => egressRefused.has(e.key))) throw new Error('The admin cancelled the dialog');
+    }
     if (cmd !== 'invoke') return undefined;
     calls.push({ key: data.functionKey, payload: data.payload });
     if (!(data.functionKey in answers)) throw new Error(`the test gave no answer for ${data.functionKey}`);
@@ -50,6 +58,8 @@ export function answer(table) {
   answers = table;
   calls.length = 0;
   bridged.length = 0;
+  egressSet.length = 0;
+  egressRefused.clear();
 }
 
 /** Let every resolver answer arrive and React commit what it changed. */

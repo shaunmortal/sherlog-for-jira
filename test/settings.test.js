@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { DEMO_URL, SettingsError, TEMPLATE, authHeader, cleanSettings, isIncident, problemsOf, windowEnd } from '../src/settings.js';
+import { DEMO_URL, LOG_TEMPLATE, SettingsError, TEMPLATE, authHeader, cleanSettings, isIncident, problemsOf, windowEnd } from '../src/settings.js';
+import { levelOf } from '../src/loki.js';
 
 test("Sherlog's demo store needs no queries, and is said to be the demo", () => {
   assert.deepEqual(cleanSettings({ url: `${DEMO_URL}/`, auto: true }), { url: DEMO_URL, config: null, auto: true, demo: true });
@@ -107,4 +108,46 @@ test('every problem with settings as typed is given at once, by field, with the 
   assert.deepEqual(problemsOf({ url: `${DEMO_URL}/`, config: '{' }), {}); // the demo store needs no queries
   assert.deepEqual(problemsOf(undefined), { url: 'Give the URL of your Prometheus-compatible store, or use the demo store.',
     queries: 'Give a PromQL query for latency_ms, error_rate, cpu_pct, memory_mb.' });
+});
+
+// --- the optional Loki, beside a team's store (src/loki.js) -------------------------------------------------------
+
+const TEAM = { url: 'https://prom.example.com', config: TEMPLATE };
+
+test("a Loki is kept only beside a team's store, with its base URL and LogQL; none without a URL, none for the demo store", () => {
+  const kept = cleanSettings({ ...TEAM, lokiUrl: ' https://logs-prod-012.grafana.net/ ', lokiQuery: ` ${LOG_TEMPLATE} ` });
+  assert.deepEqual(kept.loki, { url: 'https://logs-prod-012.grafana.net', query: LOG_TEMPLATE });
+  assert.equal('loki' in cleanSettings({ ...TEAM, lokiUrl: '  ', lokiQuery: 'anything' }), false);
+  assert.equal('loki' in cleanSettings({ ...TEAM }), false);
+  assert.deepEqual(cleanSettings({ url: DEMO_URL, lokiUrl: 'https://logs.example.com', lokiQuery: LOG_TEMPLATE }), { url: DEMO_URL, config: null, auto: true, demo: true });
+});
+
+test('a Loki URL or LogQL that cannot work is refused beside its own field, in words that say what to fix', () => {
+  const problems = (lokiUrl, lokiQuery = LOG_TEMPLATE) => problemsOf({ ...TEAM, config: JSON.stringify(TEMPLATE), lokiUrl, lokiQuery });
+  assert.deepEqual(problems('http://logs.example.com'), { lokiUrl: 'The Loki URL must start with https:// and hold no user name or password.' });
+  assert.deepEqual(problems('https://user:token@logs.example.com'), { lokiUrl: 'The Loki URL must start with https:// and hold no user name or password.' });
+  assert.deepEqual(problems(`https://logs.example.com/${'x'.repeat(500)}`), { lokiUrl: 'The Loki URL must start with https:// and hold no user name or password.' });
+  assert.deepEqual(problems('https://logs.example.com/loki/api/v1/query_range'), { lokiUrl: "Give Loki's base URL, without /loki/api/v1: Sherlog adds it." });
+  assert.deepEqual(problems('https://logs.example.com', '{job="api"} |= "error"'),
+    { lokiQuery: 'Give the LogQL with $service where each service\'s name goes, such as {service_name="$service"}.' });
+  assert.deepEqual(problems('https://logs.example.com', undefined), {}); // the default LogQL
+  assert.deepEqual(problems('https://logs.example.com', null),
+    { lokiQuery: 'Give the LogQL with $service where each service\'s name goes, such as {service_name="$service"}.' });
+  assert.deepEqual(problems('https://logs.example.com', 'rate({app="$service"}[1m])'),
+    { lokiQuery: 'The LogQL must start with a stream selector in braces, such as {service_name="$service"}.' });
+  assert.deepEqual(problems('https://logs.example.com', `{app="$service"} |= "${'x'.repeat(1000)}"`), { lokiQuery: 'The LogQL must be at most 1000 characters.' });
+  assert.deepEqual(problems('https://logs.example.com/loki-gateway', '{app="$service"}'), {}); // a base path of its own is fine
+  // with the store's own problems, all at once; the demo store has no Loki to check
+  assert.deepEqual(Object.keys(problemsOf({ url: 'http://prom', config: '{', lokiUrl: 'ftp://x', lokiQuery: '' })), ['url', 'config', 'lokiUrl']);
+  assert.deepEqual(problemsOf({ url: DEMO_URL, lokiUrl: 'ftp://x' }), {});
+});
+
+test("the default LogQL's line filter lets through every line the level rule could keep", () => {
+  const filter = new RegExp(LOG_TEMPLATE.match(/\|~ "\(\?i\)(.*)"$/)[1], 'i');
+  // one line for each way a line is kept: a stated level, then each error word and each warning word
+  const kept = ['ERROR db down', 'level=warning msg=x', 'severity: crit', 'level=SEVERE', 'level=err', '2024-01-18 22:16:00 WARN x',
+    '[FATAL] x', 'Exception in thread main', 'an error', 'fatal: x', 'panic: oops', 'call failed', 'Failure', 'fail', 'timeout after 2s',
+    'timed out', 'connection refused', 'service unavailable', 'retrying in 5s'];
+  assert.deepEqual(kept.filter((line) => levelOf(line) === 'INFO'), []);
+  assert.deepEqual(kept.filter((line) => !filter.test(line)), []);
 });

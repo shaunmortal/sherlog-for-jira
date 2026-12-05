@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { checkStore, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
+import { SherlogError } from '../src/sherlog.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -412,4 +413,59 @@ test('what is still abnormal elsewhere must be CPU or memory, read now, of a ser
   assert.equal(verifyFileFix(incident, docOf(['cache disk'], withRequests), null, 'pay').partly, undefined); // not CPU or memory
   const gone = verifyFileFix(incident, docOf([], { ...withRequests, cache: ['latency_ms', 'disk'] }), null, 'pay');
   assert.deepEqual([gone.still_abnormal, gone.partly], [['cache memory_mb (no data now)'], undefined]); // unseen is not stopped
+});
+
+// --- logs from an optional Loki beside the store (src/loki.js): read, or not, and the run goes on either way --------
+
+const LOKI = { url: 'https://logs.example.com', query: '{service_name="$service"}' };
+const ns = (tick) => String(BigInt((END - 595 + tick * 5) * 1000) * 1_000_000n); // a moment of tick `tick` of the 10 minutes read
+const lokiAnswering = (by, asked = []) => async (url) => {
+  asked.push(new URL(url));
+  const service = new URL(url).searchParams.get('query').match(/"(.*)"/)[1];
+  return { status: 'success', data: { resultType: 'streams', result: by[service] ? [{ stream: { service_name: service }, values: by[service] }] : [] } };
+};
+const quietLog = (t) => t.mock.method(console, 'log', () => {});
+
+test("with a Loki in settings, a run reads each service's warning and error lines up to just after the alarm, for Claude's logs tool", async () => {
+  const asked = [];
+  const lines = { db: [[ns(119), 'ERROR db: out of memory, too late to be read'], [ns(83), 'ERROR db: out of memory'], [ns(82), 'WARN db: heap at 95%'],
+    [ns(10), 'DEBUG db: vacuum done']] };
+  const script = [[toolCall('get_logs', { service: 'db' })],
+    [toolCall('submit_ranking', { causes: [{ service: 'db', fault_type: 'memory', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
+  const chat = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  const final = await runStore({ ...small, loki: LOKI }, END, chat, answersFrom(SMALL, END), null, async () => {}, clock(), false, false, lokiAnswering(lines, asked));
+  assert.deepEqual(asked.map((u) => u.searchParams.get('query')), ['{service_name="api"}', '{service_name="db"}']);
+  const alarm = readDoc(await readStore(small, END, answersFrom(SMALL, END))).alarm;
+  assert.equal(asked[0].searchParams.get('end'), ns(alarm + 5)); // up to the end of the tick Claude's tools read to: the alarm + 4
+  assert.deepEqual(final.logs, { read: true, lines: 2, services: 1 });
+  assert.equal(final.verdict.answer, 'db'); // the logs tool's lines cite db twice, so the verifier accepts it from them
+  assert.match(final.trail.find((c) => c.call === 'get_logs(db)').saw, /^2 WARN\/ERROR and 0 INFO lines in the last \d+ min; newest 2:$/);
+  assert.doesNotMatch(JSON.stringify(final), /out of memory|heap/); // what is kept quotes no log line of its own
+});
+
+test('a Loki that fails leaves the run on the metrics, and the run says the logs were not read, and why', async (t) => {
+  quietLog(t);
+  const store = { ...small, loki: LOKI };
+  const failing = async () => { throw new SherlogError('Loki answered 401: check its token in Sherlog settings.'); };
+  const final = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false, failing);
+  assert.equal(final.verdict.answer, 'db');
+  assert.deepEqual(final.logs, { read: false, why: 'Loki answered 401: check its token in Sherlog settings.' });
+  const metric = async () => ({ status: 'success', data: { resultType: 'matrix', result: [] } });
+  const wrong = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false, metric);
+  assert.match(wrong.logs.why, /^The LogQL gave a matrix result, not log lines/);
+  const thrown = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false,
+    async () => { throw 'socket hang up'; });
+  assert.deepEqual(thrown.logs, { read: false, why: 'socket hang up' });
+});
+
+test('with no Loki, from the demo store, or with no alarm to investigate, Loki is never asked', async () => {
+  const never = async (url) => { throw new Error(`asked ${url}`); };
+  const plain = await runStore(small, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false, never);
+  assert.equal(plain.logs, undefined);
+  const demo = await runStore({ url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true, loki: LOKI }, DEMO.end, answering('email', 'error_rate'),
+    recorded(DEMO), async () => ({ root: 'email', fault: 'errors' }), async () => {}, clock(), false, false, never);
+  assert.equal(demo.logs, undefined);
+  const calm = { series: { api: { latency_ms: flat(20), error_rate: flat(0), cpu_pct: flat(250), memory_mb: flat(300) }, db: { cpu_pct: flat(40), memory_mb: flat(100) } } };
+  await assert.rejects(runStore({ ...small, loki: LOKI }, END, answering('db', 'memory'), answersFrom(calm, END), null, async () => {}, clock(), false, false, never),
+    /No alarm fired/);
 });

@@ -410,3 +410,11 @@ test('seen before sits under the verdict and the checks it passed, above its tab
   assert.ok(seen > words.indexOf('✓ Evidence checked by code'), words.join('\n'));
   assert.ok(seen < words.indexOf('Why'), words.join('\n'));
 });
+
+test('a run from monitoring with a Loki says beside its call graph what it read of the logs, or that it read none and why', async () => {
+  const read = await verdictOf({ ...FROM_MONITORING, logs: { read: true, lines: 42, services: 3 } });
+  assert.match(read.panel.text(), /^Logs: 42 warning and error lines from 3 services, read from Loki up to just after the alarm, for Claude beside the metrics\.$/m);
+  const failed = await verdictOf({ ...FROM_MONITORING, logs: { read: false, why: 'Loki answered 401: check its token in Sherlog settings.' } });
+  assert.match(failed.panel.text(), /^Logs: not read, so this verdict rests on the metrics alone\. Loki answered 401: check its token in Sherlog settings\.$/m);
+  assert.doesNotMatch((await verdictOf(FROM_MONITORING)).panel.text(), /^Logs:/m);
+});

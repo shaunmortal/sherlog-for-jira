@@ -81,9 +81,10 @@ const LOKI_WORDS = {
 };
 const MAX_QUOTED_CHARS = 200;
 
-/** GET one URL straight from Atlassian, with a token if there is one; a failure throws a SherlogError in `words`. */
+/** GET one URL straight from Atlassian, with a token if there is one; a failure throws a SherlogError in `words`. The
+    Forge-only edition reads nothing over the internet, the store's or Loki's. */
 async function getJson(url, token, words) {
-  if (noEgress()) throw new SherlogError(NO_STORE); // the Forge-only edition reads nothing over the internet
+  if (noEgress()) throw new SherlogError(NO_STORE);
   let res;
   try {
     res = await fetch(url, { headers: { Accept: 'application/json', ...authHeader(token) } });

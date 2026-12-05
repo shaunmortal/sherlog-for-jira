@@ -75,9 +75,11 @@ test("an answer that is not a log query's is refused with what to fix", async ()
 });
 
 test('a huge answer is capped: the newest lines of each service, the newest of all, each at most 500 characters', async () => {
-  const many = (service, n, tick0) => [{ stream: { service_name: service }, values: Array.from({ length: n }, (_, i) => [at(tick0 + Math.floor(i / 10), i % 10), `error ${service} ${i}`]) }];
-  // more than Loki was asked for, as a misbehaving proxy might send
-  const by = { a: many('a', PER_SERVICE_LINES + 200, 0), b: many('b', 400, 30), c: many('c', 400, 60) };
+  const PER_TICK = 20;
+  const many = (service, n, tick0) => [{ stream: { service_name: service },
+    values: Array.from({ length: n }, (_, i) => [at(tick0 + Math.floor(i / PER_TICK), i % PER_TICK), `error ${service} ${i}`]) }];
+  // more than Loki was asked for, as a misbehaving proxy might send; a's lines come first, then b's, then c's
+  const by = { a: many('a', PER_SERVICE_LINES + 200, 0), b: many('b', 400, 35), c: many('c', 400, 55) };
   const lines = await readLogs(LOKI, ['a', 'b', 'c'], END, 119, loki(by));
   assert.equal(lines.length, MAX_LINES);
   const count = (s) => lines.filter((l) => l.service === s).length;
@@ -101,10 +103,7 @@ test('a Loki slower than the budget is given up on, so the run goes on in time',
   let now = 0;
   const slow = async () => { now += LOGS_BUDGET_MS / 2 + 1; return streams([]); };
   await assert.rejects(readLogs(LOKI, ['a', 'b', 'c', 'd'], END, 119, slow, { clock: { now: () => now } }),
-    /^Error: Loki took over 2 minutes for its first services, so it was given up on\.$/);
-  now = 0;
-  const lines = async () => { now += LOGS_BUDGET_MS / 2 + 1; return streams([{ stream: {}, values: [[at(1), 'ERROR x']] }]); };
-  await assert.rejects(readLogs(LOKI, ['a', 'b', 'c', 'd'], END, 119, lines, { clock: { now: () => now } }), /for the first services/);
+    /^Error: Loki took over 2 minutes for the first 2 of 4 services, so it was given up on\.$/);
 });
 
 test("Test connection reads the first few services' lines of the last 10 minutes, or says why it could not", async () => {

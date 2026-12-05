@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import SAMPLE from '../src/samples/checkout-outage.js';
 import { presetOf } from '../src/presets.js';
 import { problemsOf } from '../src/settings.js';
+import { CALLS } from '../src/engine/incident.js';
 
 const store = new Map();
 const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
@@ -562,4 +563,110 @@ test('Create a demo incident says why when the site is over its share, the perso
   assert.equal((await call('demo:projects')).error, 'Your projects could not be read. Try again in a minute.');
   answering(['project/search', () => ok({}, 403)]);
   assert.equal((await call('demo:projects')).error, 'Jira answered 403 for your projects.');
+});
+
+// --- an optional Loki beside a team's store ---------------------------------------------------------------------------
+
+const LOKI_SETTINGS = { url: 'https://prom.example.com', lokiUrl: 'https://logs.example.com', lokiQuery: '{service_name="$service"}',
+  config: { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } } };
+const PARITY_DEMO = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8')).stores['demo-store'];
+const streamsOf = (result) => ok({ status: 'success', data: { resultType: 'streams', result } });
+
+test("a Loki is kept with the store, its token as a secret of its own, and both go when it is taken out", async () => {
+  answering(ADMIN);
+  assert.deepEqual(await call('settings:save', { ...LOKI_SETTINGS, token: 'prom', lokiToken: '42:glc_loki' }), { saved: true, demo: false });
+  assert.deepEqual(store.get('source').loki, { url: 'https://logs.example.com', query: '{service_name="$service"}' });
+  assert.deepEqual([secrets.get('source-token'), secrets.get('logs-token')], ['prom', '42:glc_loki']);
+  assert.equal(JSON.stringify(store.get('source')).includes('glc_loki'), false);
+  const shown = await call('settings:get');
+  assert.deepEqual([shown.lokiUrl, shown.lokiQuery, shown.hasLokiToken], ['https://logs.example.com', '{service_name="$service"}', true]);
+  await call('settings:save', LOKI_SETTINGS); // saved again with the token field left empty
+  assert.equal(secrets.get('logs-token'), '42:glc_loki');
+  await call('settings:save', { ...LOKI_SETTINGS, clearLokiToken: true });
+  assert.equal(secrets.has('logs-token'), false);
+  secrets.set('logs-token', '42:glc_loki');
+  assert.match((await call('settings:save', { ...LOKI_SETTINGS, lokiQuery: '{app="cart"}' })).error, /^Give the LogQL with \$service/);
+  assert.equal(secrets.get('logs-token'), '42:glc_loki'); // a refused save changes nothing
+  await call('settings:save', { ...LOKI_SETTINGS, lokiUrl: '' });
+  assert.equal('loki' in store.get('source'), false);
+  assert.equal(secrets.has('logs-token'), false);
+  assert.deepEqual([(await call('settings:get')).lokiUrl, (await call('settings:get')).hasLokiToken], ['', false]);
+});
+
+test("testing a store with a Loki reads a few services' logs with Loki's own token, and says what Loki answered in words an admin can act on", async (t) => {
+  quiet(t);
+  answering(ADMIN);
+  t.mock.method(Date, 'now', () => PARITY_DEMO.end * 1000);
+  secrets.set('logs-token', 'kept-loki');
+  const payload = { ...LOKI_SETTINGS, config: { queries: PARITY_DEMO.queries } };
+  const line = [[String(BigInt(PARITY_DEMO.end) * 1_000_000_000n), 'ERROR timeout calling email']];
+  const PARSE_ERROR = 'parse error at line 1, col 16: syntax error: unexpected IDENTIFIER'; // 66 characters
+  const answers = [
+    // the same line for each service asked: the first three of the shop's
+    [async () => streamsOf([{ stream: { service_name: 'any' }, values: line }]), { lines: 3, services: ['frontend', 'recommend', 'checkout'] }],
+    [async () => { throw new Error('getaddrinfo ENOTFOUND'); }, { error: "Sherlog could not reach Loki. A Jira admin saves its URL in Sherlog settings and approves the connection Atlassian asks about; Loki must be reachable from the internet." }],
+    [async () => ({ ok: false, status: 401, text: async () => 'no org id' }), { error: 'Loki answered 401: check its token in Sherlog settings.' }],
+    [async () => ({ ok: false, status: 403, text: async () => '' }), { error: 'Loki answered 403: check its token in Sherlog settings.' }],
+    // Loki's own words about the LogQL, the first 200 characters of them
+    [async () => ({ ok: false, status: 400, text: async () => `${PARSE_ERROR}${' x'.repeat(200)}\n` }),
+      { error: `Loki answered 400: ${PARSE_ERROR}${' x'.repeat((200 - PARSE_ERROR.length) / 2)}.` }],
+    [async () => ({ ok: false, status: 400, text: async () => ' ' }), { error: 'Loki answered 400.' }],
+    [async () => ({ ok: false, status: 502, text: async () => 'Bad Gateway' }), { error: 'Loki answered 502.' }],
+    [async () => ({ ok: true, status: 200, text: async () => 'x'.repeat(5_000_001) }), { error: "Loki's answer for one service is too large: narrow its LogQL in Sherlog settings." }],
+    [async () => ({ ok: true, status: 200, text: async () => '<html>Grafana</html>' }), { error: "Loki did not answer with JSON: give Loki's base URL in Sherlog settings." }],
+  ];
+  for (const [loki, logs] of answers) {
+    const auths = [];
+    sherlogFetch = async (url, init) => {
+      if (!url.startsWith('https://logs.example.com/loki/api/v1/query_range?')) return ok(url.includes('/labels') ? { status: 'success', data: [] } : PARITY_DEMO.answers[new URL(url).searchParams.get('query')]);
+      auths.push(init.headers.Authorization);
+      return loki();
+    };
+    const tested = await call('settings:test', payload);
+    assert.equal(tested.services.length, 11);
+    assert.deepEqual(tested.logs, logs);
+    assert.ok(auths.length && auths.every((a) => a === 'Bearer kept-loki'));
+  }
+  // a token typed on the page is the one used; the store's own failure means no logs are asked for
+  const auths = [];
+  sherlogFetch = async (url, init) => {
+    if (url.startsWith('https://logs.example.com/')) { auths.push(init.headers.Authorization); return streamsOf([]); }
+    return ok(url.includes('/labels') ? { status: 'success', data: [] } : PARITY_DEMO.answers[new URL(url).searchParams.get('query')]);
+  };
+  assert.deepEqual((await call('settings:test', { ...payload, lokiToken: '42:typed' })).logs, { lines: 0, services: ['frontend', 'recommend', 'checkout'] });
+  assert.deepEqual([...new Set(auths)], [`Basic ${Buffer.from('42:typed').toString('base64')}`]);
+  sherlogFetch = async (url) => (url.includes('/labels') ? ok({ status: 'success', data: [] }) : ok({}, 500));
+  const broken = await call('settings:test', payload);
+  assert.deepEqual([broken.error, 'logs' in broken], ['Your monitoring store answered 500.', false]);
+});
+
+test("a run from a team's store reads its Loki with Loki's own token; a Loki that fails leaves the run on metrics, and the comment says so", async (t) => {
+  quiet(t);
+  store.set('source', { url: 'https://prom.example.com', config: { queries: PARITY_DEMO.queries, calls: CALLS }, demo: false, auto: true,
+    loki: { url: 'https://logs.example.com', query: '{service_name="$service"}' } });
+  secrets.set('source-token', 'prom-token');
+  secrets.set('logs-token', '42:glc_loki');
+  const auths = new Map();
+  let loki = async () => ({ ok: false, status: 401, text: async () => 'Unauthorized' });
+  sherlogFetch = async (url, init) => {
+    const host = new URL(url).host;
+    auths.set(host, init.headers.Authorization);
+    if (host === 'logs.example.com') return loki();
+    const query = new URL(url).searchParams.get('query');
+    return ok(PARITY_DEMO.answers[query] ?? { status: 'success', data: { resultType: 'vector', result: [] } }); // no deploy found
+  };
+  const asked = answering();
+  for (const [id, words] of [['R1', 'not read, so this verdict rests on the metrics alone. Loki answered 401: check its token in Sherlog settings.'],
+    ['R2', 'read from Loki, with no warning or error line from any service up to just after the alarm.']]) {
+    llm = modelNaming('email', 'error_rate');
+    queued('INC-3', id, 'monitoring');
+    await index.runJob(job('INC-3', id, { kind: 'monitoring', end: PARITY_DEMO.end }));
+    const run = store.get('run:INC-3');
+    assert.deepEqual([run.phase, run.verdict.answer], ['done', 'email']);
+    const comment = JSON.stringify(asked.filter((a) => a.path.endsWith('/comment')).at(-1).body);
+    assert.ok(comment.includes(JSON.stringify(words)), comment);
+    loki = async () => streamsOf([]);
+  }
+  assert.deepEqual(store.get('run:INC-3').logs, { read: true, lines: 0, services: 0 });
+  assert.deepEqual(Object.fromEntries(auths), { 'prom.example.com': 'Bearer prom-token', 'logs.example.com': `Basic ${Buffer.from('42:glc_loki').toString('base64')}` });
 });

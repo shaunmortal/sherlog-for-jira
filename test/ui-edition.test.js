@@ -39,7 +39,7 @@ test("the edition's settings page says how incidents get in, and has no store's 
   answer({ 'settings:get': SETTINGS });
   const page = await openPage('settings');
   assert.match(page.text(), /^This edition reads no store over the internet: push incidents with scripts\/push-incident\.mjs\. Each attached sherlog-incident\/1 file is investigated by itself, inside Atlassian, on Atlassian-hosted Claude, and its fix is checked from the file attached after the rollback\.$/m);
-  for (const gone of ['Token (optional)', 'What sends metrics to your store', 'Service label', 'Queries']) {
+  for (const gone of ['Token (optional)', 'What sends metrics to your store', 'Service label', 'Queries', 'Loki URL (optional)']) {
     assert.ok(!page.texts('Label').includes(gone), gone);
   }
   assert.ok(!page.buttons().includes('Find who calls whom'));

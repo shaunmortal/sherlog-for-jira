@@ -15,7 +15,8 @@
 //   {"status": "success", "data": {"resultType": "streams", "result": [
 //     {"stream": {"<label>": "<value>", ...}, "values": [["<nanosecond unix epoch>", "<log line>"], ...]}, ...]}}
 // One query a service, its newest PER_SERVICE_LINES lines; then the newest MAX_LINES of all. Neither cap is reached
-// on any of the 270 RCAEval RE2 cases, which hold at most 367 such lines a service and 612 in all up to that moment.
+// on any of the 252 RCAEval RE2 outages read this way, which hold at most 373 such lines a service and 612 in all up
+// to that moment (test/eval-app-logs.test.js).
 import { MAX_LOG_CHARS, TICK_SECONDS, WINDOW_TICKS } from './engine/incident.js';
 
 export const PER_SERVICE_LINES = 500; // Loki's `limit`, within its default max_entries_limit_per_query of 5000
@@ -77,7 +78,7 @@ function entriesOf(answer) {
   return data.result.flatMap((stream) => {
     if (!Array.isArray(stream?.values)) throw new Error("Loki's answer holds a stream with no values.");
     return stream.values.map((v) => {
-      if (!Array.isArray(v) || !/^\d{1,20}$/.test(v[0]) || typeof v[1] !== 'string') {
+      if (!Array.isArray(v) || typeof v[0] !== 'string' || !/^\d{1,20}$/.test(v[0]) || typeof v[1] !== 'string') {
         throw new Error("Loki's answer holds an entry that is not a [timestamp, line] pair.");
       }
       return { ns: BigInt(v[0]), labels: stream.stream ?? {}, line: v[1] };
@@ -101,19 +102,19 @@ export async function readLogs(loki, services, end, now, get, { clock = Date, re
   const stop = start + BigInt(now + 1) * TICK_NS;
   const began = clock.now();
   let lines = [];
-  for (const service of services) {
+  for (const [read, service] of services.entries()) {
     if (clock.now() - began > LOGS_BUDGET_MS) {
-      throw new Error(`Loki took over ${LOGS_BUDGET_MS / 60_000} minutes for ${lines.length ? 'the' : 'its'} first services, so it was given up on.`);
+      throw new Error(`Loki took over ${LOGS_BUDGET_MS / 60_000} minutes for the first ${read} of ${services.length} services, so it was given up on.`);
     }
     const name = Object.keys(rename).find((raw) => rename[raw] === service) ?? service;
     const answer = await get(logsUrl(loki.url, selectorFor(loki.query, name), start, stop));
     const mine = entriesOf(answer).filter((e) => e.ns >= start && e.ns < stop).map((e) => {
       const text = flat(e.line);
       return { ns: e.ns, service, level: levelOfLine(e.labels, text), text };
-    }).filter((l) => l.text && l.level !== 'INFO').sort(byTime).slice(-PER_SERVICE_LINES);
+    }).filter((l) => l.text && l.level !== 'INFO').toSorted(byTime).slice(-PER_SERVICE_LINES);
     lines = [...lines, ...mine];
   }
-  return lines.sort(byTime).slice(-MAX_LINES).map(({ ns, service, level, text }) => ({ tick: Number((ns - start) / TICK_NS), service, level, text }));
+  return lines.toSorted(byTime).slice(-MAX_LINES).map(({ ns, service, level, text }) => ({ tick: Number((ns - start) / TICK_NS), service, level, text }));
 }
 
 /** For the settings page's Test connection: the lines of the last 10 minutes of the first TEST_SERVICES services,
