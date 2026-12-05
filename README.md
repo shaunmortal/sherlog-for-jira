@@ -48,7 +48,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/demo.png" alt="Try Sherlog on a demo: investigate a sample outage, or break Sherlog's real eight-service system (service payments, fault errors) with Break it for real or Summon Moriarty"></td>
-<td width="50%"><img src="docs/screenshots/rovo.png" alt="Rovo chat with the Sherlog agent: root cause recommend at 85% confidence, a memory leak from about 380 MB to 625 MB, latency up to 116 ms, downstream and upstream healthy, and rolling back recommend stopped the outage"></td>
+<td width="50%"><img src="docs/screenshots/rovo.png" alt="Rovo chat with the Sherlog agent on the published app: root cause checkout, memory rising from about 259 MB to 507 MB since 10 seconds before the incident, a deploy of checkout 4 minutes before the outage began, and under Verification: on the demo store, Sherlog replayed the outage with checkout rolled back, and the outage stopped"></td>
 </tr>
 <tr>
 <td align="center"><sub>Demos run on Sherlog's own systems, not yours</sub></td>
@@ -91,7 +91,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, and the demo fix check: Sherlog replayed the outage with checkout rolled back and it stopped; on your own store the check reads the store again after your rollback"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
-<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: four tiles, accuracy here, incident to verdict, handed to a person and fixes verified, each a figure and what it is out of in words, a line on the practice runs, then one row per incident whose cells say why there is no proof, word from the team or review yet"></p>
+<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: four tiles, accuracy here, incident to verdict, handed to a person and fixes verified, each a figure and what it is out of in words, the services named more than once, a line on the practice runs, then one row per incident whose cells say why there is no proof, word from the team or review yet"></p>
 <p align="center"><sub>Apps → Sherlog: how Sherlog has done on the site, then every run, each cell in words</sub></p>
 
 ## Who it is for, and what it costs
@@ -765,8 +765,9 @@ Jira calls anything.
 - **Checked on the platform.** The edition is registered as its own app
   (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
   answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
-  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
-  production check follows its production deploy.
+  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)), and after
+  its production deploy, "The version of your app [2.1.0] that's deployed to [production] is eligible for the Runs on
+  Atlassian program." ([`docs/eligibility/2026-12-05-production.txt`](docs/eligibility/2026-12-05-production.txt)).
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
