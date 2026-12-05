@@ -647,15 +647,15 @@ only when no other project uses it. The validator itself is offered to both kind
 The validator runs on every work type that shares the workflow, and lets through any work item Sherlog has not
 answered from monitoring.
 
-**Checked against Jira's documentation, not yet on a live site.** The endpoints and the validator's shape
-(`forge:expression-validator`, keyed by its ARI) are from Jira Cloud's REST API v3 reference, and the tests answer
-them with a fake Jira. After deploying to the development site and approving the new scope, check: the project list;
-an Add on a company-managed project with its own workflow, then the workflow editor (Sherlog fix check on each
-transition into Done, every other rule, screen and property unchanged, the change summary in its history); that
-resolving an incident Sherlog answered from monitoring is then blocked (settings then say "seen working"); a second
-Add ("already on"); Remove (only Sherlog's validators gone); a shared workflow and Jira's built-in one (refused); and
-the same on a team-managed project. If Jira refuses the app (401 or 403), its app user lacks the permission to edit
-workflows, and the gate is added by hand until that is fixed.
+**Checked on a live site.** On a Jira Service Management site, as a Jira admin
+([`docs/live-checks/2026-12-05-resolve-gate.md`](docs/live-checks/2026-12-05-resolve-gate.md)): Add put Sherlog fix
+check on the incident workflow's Cancel, Close and Resolve, and nothing else changed; resolving a demo incident
+Sherlog had answered was refused with the words above; after the rollback request and "The fix is verified" it went
+through; a second Add answered "already on"; Remove took off only Sherlog's validators. Not tried live: a shared
+workflow and Jira's built-in one (refused in the tests), and a team-managed project. If Jira refuses the app (401 or
+403), its app user lacks the permission to edit workflows, and the gate is added by hand.
+
+<p align="center"><img src="docs/screenshots/gate-setup.png" width="760" alt="Sherlog settings on a live site: Resolve gate: on for INC, fails open. Sherlog added its fix check to the INC incident management workflow (Cancel, Close, Resolve). The incident project picker, Add the resolve gate for me and Remove the gate, and Resolve gate: seen working on INC-8, just now. It let the transition through."></p>
 
 **By hand,** as a fallback or for a workflow Sherlog refuses:
 1. Open the workflow your incidents use: **Project settings → Workflows** (or **Workflow** in a team-managed
