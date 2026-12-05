@@ -166,10 +166,10 @@ decides. What tells a cause from its victims is the blast-radius check (does the
 service through the call graph?) and, in drills and fix checks, the rollback.
 
 **When there is nothing to find.** Every case above is an outage whose cause is a service Sherlog can see. Two
-controls ask what it does otherwise, so far without AI, on this app's own path from monitoring (four metrics, with the
-call graph): [`eval/controls-rule.mjs`](eval/controls-rule.mjs), records in
+controls ask what it does otherwise, on this app's own path from monitoring (four metrics, with the call graph). First
+without AI, on all 252 ([`eval/controls-rule.mjs`](eval/controls-rule.mjs), records in
 [`eval/records/controls-no-fault.jsonl`](eval/records/controls-no-fault.jsonl) and
-[`controls-root-hidden.jsonl`](eval/records/controls-root-hidden.jsonl).
+[`controls-root-hidden.jsonl`](eval/records/controls-root-hidden.jsonl)).
 - **No fault.** The 10 minutes ending a minute before each of the 252 RE2 faults was injected: the same systems under
   the same load, before anything was broken (healthy as far as the benchmark records; nothing else vouches for it).
   Sherlog's alarm fired on 194 of the 252 (77%): 52 of 84, 58 of 84 and 84 of 84 on the three systems, against all
@@ -183,11 +183,16 @@ call graph): [`eval/controls-rule.mjs`](eval/controls-rule.mjs), records in
   hidden cause directly. The blast-radius check objected in 119 of the 240; in the rest the wrong service explained
   every abnormal service, so nothing warned. With the cause in view it objects to 32 of the rule's 39
   wrong answers, and to 87 of its 213 right ones.
-- **Not measured yet: what Claude does with these.** Whether it names a service on its own or hands over on a quiet
-  window or with the cause out of sight, and whether the same outage investigated again gets the same answer.
-  [`eval/controls.mjs`](eval/controls.mjs) measures all three (60 quiet windows, the 60 outages that followed them
-  with the cause hidden, and 30 of those outages investigated three times each); until its records are committed,
-  this README states no figure for them.
+- **What Claude does with them** ([`eval/controls.mjs`](eval/controls.mjs), records in
+  [`eval/records/controls-ai.jsonl`](eval/records/controls-ai.jsonl): 60 quiet windows, the 60 outages that followed
+  them with the cause hidden, and 30 of those outages investigated three times each, on this app's path).
+  - **Badly, when there is nothing to find.** On the 46 quiet windows where the alarm fired, Claude named a service on
+    its own 28 times and handed over 18. With the cause out of sight, on the 56 outages where the alarm fired, it
+    named a (wrong) service on its own 27 times and handed over 29. 13 of each were said "very likely". So the
+    calibration a verdict quotes holds for outages whose cause Sherlog can see, not for a quiet window or a cause
+    outside its view; and an incident is opened by a person or an alert, not by Sherlog's alarm.
+  - **The same answer every time.** Investigated 3 times each, 30 of 30 outages got the same answer (or hand-over)
+    every time, and 30 the same first suspect (right in 27).
 
 **Does "the fix is verified" mean it?** It is the claim that lets the resolve gate pass, so the error that matters is
 a false clear: saying the outage stopped when it had not. [`eval/fixcheck.mjs`](eval/fixcheck.mjs) runs this app's own

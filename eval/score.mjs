@@ -116,19 +116,22 @@ export const STABILITY_RUNS = 3;
 /** The controls on Claude (eval/controls.mjs), or null while there are no records: on a quiet window and with the
     cause out of sight, how often it named a service on its own (answered) or handed over; and for outages run
     STABILITY_RUNS times, in how many every run gave the same answer (or hand-over), and the same first suspect. */
-export function aiControls(rows = existsSync(new URL('controls-ai.jsonl', DIR)) ? load('controls-ai.jsonl') : null) {
+export function aiControls(rows = existsSync(new URL('controls-ai.jsonl', DIR)) ? load('controls-ai.jsonl') : null,
+  truth = truthOf(folded(load('re2-truth.jsonl')))) {
   if (!rows) return null;
   const ok = rows.filter((r) => !r.error);
   const named = (control) => {
     const runs = ok.filter((r) => r.control === control);
     const fired = runs.filter((r) => r.alarm !== null);
-    return { n: runs.length, fired: fired.length, answered: fired.filter((r) => r.answer).length, handedOver: fired.filter((r) => !r.answer).length };
+    return { n: runs.length, fired: fired.length, answered: fired.filter((r) => r.answer).length, handedOver: fired.filter((r) => !r.answer).length,
+      veryLikely: fired.filter((r) => r.answer && r.confidence >= 0.85).length };
   };
   const cases = Object.values(Object.groupBy(ok.filter((r) => r.control === 'stability'), (r) => r.case_id))
     .filter((runs) => runs.length === STABILITY_RUNS);
   const same = (pick) => cases.filter((runs) => new Set(runs.map(pick)).size === 1).length;
   return { noFault: named('no-fault'), rootHidden: named('root-hidden'),
-    stability: { cases: cases.length, sameAnswer: same((r) => r.answer), sameTop: same((r) => r.top) } };
+    stability: { cases: cases.length, sameAnswer: same((r) => r.answer), sameTop: same((r) => r.top),
+      rightTop: cases.filter((runs) => truth.get(runs[0].case_id)?.has(fold(runs[0].top))).length } };
 }
 
 /** The fix check (eval/fixcheck.mjs) on windows whose outage had stopped or had not (unknown ones left out): how

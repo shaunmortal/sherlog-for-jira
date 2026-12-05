@@ -112,7 +112,9 @@ test('the README states AI figures for those controls only once eval/controls.mj
   const { noFault: q, rootHidden: h, stability: s } = ai;
   says(`On the ${q.fired} quiet windows where the alarm fired, Claude named a service on its own ${q.answered} times and handed over ${q.handedOver}`);
   says(`With the cause out of sight, on the ${h.fired} outages where the alarm fired, it named a (wrong) service on its own ${h.answered} times and handed over ${h.handedOver}`);
-  says(`Investigated ${STABILITY_RUNS} times each, ${s.sameAnswer} of ${s.cases} outages got the same answer (or hand-over) every time, and ${s.sameTop} the same first suspect`);
+  says(`Investigated ${STABILITY_RUNS} times each, ${s.sameAnswer} of ${s.cases} outages got the same answer (or hand-over) every time, and ${s.sameTop} the same first suspect (right in ${s.rightTop})`);
+  assert.equal(q.veryLikely, h.veryLikely, 'the README says "13 of each"');
+  says(`${q.veryLikely} of each were said "very likely"`);
 });
 
 test('the README figures for the fix check are what its records give', () => {

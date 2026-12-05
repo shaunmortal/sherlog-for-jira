@@ -100,16 +100,19 @@ test('the AI controls report nothing until there are records, then count answers
   assert.equal(aiControls(null), null);
   const run = (control, case_id, answer, extra = {}) => ({ control, case_id, alarm: 70, answer, top: answer, ...extra });
   const rows = [
-    run('no-fault', 'q1', 'a'), run('no-fault', 'q2', null), { control: 'no-fault', case_id: 'q3', alarm: null },
-    run('no-fault', 'q4', null, { error: 'busy' }),
-    run('root-hidden', 'h1', 'b'), run('root-hidden', 'h2', 'c'),
+    run('no-fault', 'q1', 'a', { confidence: 0.9 }), run('no-fault', 'q2', null, { confidence: 0.95 }),
+    { control: 'no-fault', case_id: 'q3', alarm: null }, run('no-fault', 'q4', null, { error: 'busy' }),
+    run('root-hidden', 'h1', 'b', { confidence: 0.84 }), run('root-hidden', 'h2', 'c', { confidence: 0.85 }),
     ...[1, 2, 3].map((n) => run('stability', 's1', 'x', { run: n })),
     ...[1, 2, 3].map((n) => run('stability', 's2', n === 2 ? null : 'y', { run: n, top: 'y' })),
     run('stability', 's3', 'z', { run: 1 }),
   ];
-  assert.deepEqual(aiControls(rows), {
-    noFault: { n: 3, fired: 2, answered: 1, handedOver: 1 },
-    rootHidden: { n: 2, fired: 2, answered: 2, handedOver: 0 },
-    stability: { cases: 2, sameAnswer: 1, sameTop: 2 },
+  // "very likely" counts answers said at 0.85 or more (a hand-over at 0.95 is not one); a first suspect is right when it
+  // is a true cause (s1's x is, s2's y is not)
+  const truth = new Map([['s1', new Set(['x'])], ['s2', new Set(['q'])]]);
+  assert.deepEqual(aiControls(rows, truth), {
+    noFault: { n: 3, fired: 2, answered: 1, handedOver: 1, veryLikely: 1 },
+    rootHidden: { n: 2, fired: 2, answered: 2, handedOver: 0, veryLikely: 1 },
+    stability: { cases: 2, sameAnswer: 1, sameTop: 2, rightTop: 1 },
   });
 });
