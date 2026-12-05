@@ -238,12 +238,13 @@ modules:
           required: false
           description: How many minutes ago the incident started, if the person says; leave it out for just now.
   jira:workflowValidator:
-    # optional: a Jira admin adds it to the transition that resolves incidents; it fails open (see src/gate.js)
+    # optional: a Jira admin adds it to the transition that resolves incidents; it fails open unless the admin sets it
+    # to fail closed in Sherlog settings (see src/gate.js)
     - key: sherlog-fix-gate
       name: Sherlog fix check
       description: An incident Sherlog answered from monitoring can be resolved once Sherlog's fix check shows the
-        outage stopped, or a person signs off with a reason in the Sherlog panel. Any other issue, or Sherlog being
-        unreadable, lets the transition through.
+        outage stopped, or a person signs off with a reason in the Sherlog panel. Any other issue lets the transition
+        through, and so does Sherlog being unreadable unless a Jira admin sets it to fail closed in Sherlog settings.
       function: fix-gate
       projectTypes:
         - company-managed

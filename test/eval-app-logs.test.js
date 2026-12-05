@@ -1,0 +1,57 @@
+// The logs a run from monitoring reads, against the engine of record's own documents, with no model: each RE2
+// outage's lines served by a fake Loki (lokiOf) and read as a run reads them (src/run.js withLogs, src/loki.js), on all
+// 252, then on the frozen sample of 60 the app path is measured on (eval/app-path.mjs frozenSample, 20 per system).
+// The engine's documents hold 7 metrics and the app reads 4, so the app's alarm, and so its cut-off, can differ from
+// the engine's: in 10 of the 60.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readDoc } from '../src/engine/incident.js';
+import { runTool } from '../src/engine/tools.js';
+import { appDocument, frozenSample, logsChange } from '../eval/app-path.mjs';
+import { re2Docs } from '../eval/re2-docs.mjs';
+import { load } from '../eval/score.mjs';
+
+const docs = re2Docs();
+const truth = load('re2-truth.jsonl');
+const ids = frozenSample(truth.map((r) => r.case_id), 20);
+const readAll = await Promise.all(Object.keys(docs).map(async (id) => ({ id, bare: await appDocument(docs[id]), withLogs: await appDocument(docs[id], true, true) })));
+const read = readAll.filter((r) => ids.includes(r.id));
+
+test("on each of the 252 outages, the app's document holds the engine document's own lines up to its cut-off, and is otherwise the same: no cap is reached", () => {
+  const most = { service: 0, all: 0 };
+  for (const { id, bare, withLogs } of readAll) {
+    const { now } = readDoc(structuredClone(bare));
+    assert.deepEqual(withLogs, { ...bare, logs: docs[id].logs.filter((l) => l.tick <= now) }, id);
+    const per = Object.values(Object.groupBy(withLogs.logs, (l) => l.service)).map((lines) => lines.length);
+    most.service = Math.max(most.service, ...per);
+    most.all = Math.max(most.all, withLogs.logs.length);
+  }
+  assert.deepEqual(most, { service: 373, all: 612 }); // under PER_SERVICE_LINES and MAX_LINES (src/loki.js)
+  assert.equal(read.reduce((n, r) => n + r.withLogs.logs.length, 0), 7480); // on the 60, in 25 of them
+  assert.equal(read.filter((r) => r.withLogs.logs.length).length, 25);
+});
+
+test("Claude's logs tool reads the same on every service the app reads as on the engine document's lines, and as the engine's own where the alarms agree", () => {
+  let agree = 0;
+  for (const { id, bare, withLogs } of read) {
+    const app = readDoc(withLogs);
+    const all = readDoc({ ...bare, logs: docs[id].logs }); // every line the engine's document holds, after the cut-off too
+    const engine = readDoc(structuredClone(docs[id]));
+    // on each service the app reads: the engine's documents also hold a few with none of the four metrics
+    const logsOf = (inc) => app.services.map((service) => runTool(inc, 'get_logs', { service }, 'c1').text);
+    assert.deepEqual(logsOf(app), logsOf(all), id);
+    if (engine.now === app.now) {
+      agree += 1;
+      assert.deepEqual(logsOf(app), logsOf(engine), id);
+    }
+  }
+  assert.equal(agree, 50);
+});
+
+test('reading the logs moves nothing decided without AI on the 60 outages, and is where a true cause wrote lines', async () => {
+  const causes = new Map(truth.map((r) => [r.case_id, r.causes]));
+  const rows = await logsChange(ids, (id) => docs[id], (id) => causes.get(id));
+  assert.deepEqual(rows.filter((r) => r.moved), []);
+  assert.deepEqual([rows.filter((r) => r.causeWrote).length, rows.filter((r) => r.causeShown).length], [8, 7]);
+  assert.equal(rows.reduce((n, r) => n + r.lines, 0), 7480);
+});

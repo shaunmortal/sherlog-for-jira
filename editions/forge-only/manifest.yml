@@ -1,0 +1,319 @@
+# Sherlog for Jira, Forge-only: the same app as ../../manifest.yml, registered as an app of its own, that fetches
+# nothing over the internet, so it can be eligible for Runs on Atlassian. No `permissions.external` (no lab, no
+# store an admin names), no drill action, and every function from src/forge-only.js, which turns the no-egress switch
+# on (src/edition.js). src/ and static/ are links to the repository's own: one source, two manifests.
+# test/edition.test.js checks this file against ../../manifest.yml and the eligibility rules.
+modules:
+  jira:issuePanel:
+    - key: sherlog-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog
+      icon: resource:icons;sherlog.svg
+  jira:issueContext:
+    - key: sherlog-glance
+      resource: glance
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog
+      label: Root cause
+      icon: resource:icons;sherlog.svg
+      # only on incidents, as src/settings.js isIncident decides: a work type named incident, or labelled incident
+      displayConditions:
+        jiraExpression: "issue.issueType.name.toLowerCase().includes('incident') || issue.labels.some(label => label.toLowerCase() == 'incident')"
+  jira:entityProperty:
+    # the verdict as issue data, so JQL, filters, boards and Automation can use it; app storage stays the record
+    - key: sherlog-verdict-index
+      entityType: issue
+      propertyKey: sherlog.verdict
+      values:
+        - path: state
+          type: string
+          searchAlias: sherlogState
+        - path: root
+          type: string
+          searchAlias: sherlogRoot
+        - path: suspect
+          type: string
+          searchAlias: sherlogSuspect
+        - path: confidence
+          type: number
+          searchAlias: sherlogConfidence
+        - path: proof
+          type: string
+          searchAlias: sherlogProof
+        - path: kind
+          type: string
+          searchAlias: sherlogKind
+  jira:adminPage:
+    - key: sherlog-settings
+      resource: settings
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog settings
+      icon: resource:icons;sherlog.svg
+  jira:globalPage:
+    - key: sherlog-dashboard
+      resource: dashboard
+      resolver:
+        function: resolver
+      render: native
+      title: Sherlog
+      icon: resource:icons;sherlog.svg
+  trigger:
+    - key: sherlog-auto
+      function: on-attachment
+      events:
+        - avi:jira:created:attachment
+      filter:
+        ignoreSelf: true
+    - key: sherlog-incident
+      function: on-issue
+      events:
+        - avi:jira:created:issue
+      filter:
+        ignoreSelf: true
+    # the rollback request Sherlog filed, moved to a done status: the fix is checked by itself (read:jira-work, as above)
+    - key: sherlog-rollback-done
+      function: on-issue-updated
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+  consumer:
+    - key: sherlog-runs-consumer
+      queue: sherlog-runs
+      function: run-job
+  rovo:agent:
+    - key: sherlog-agent
+      name: Sherlog
+      description: Finds the service that broke an outage, checks every cited call in code, and
+        explains why not the others.
+      prompt: |
+        You are Sherlog, an on-call investigator for software outages, and you work only through your actions.
+        Your answers come from Sherlog runs stored on a Jira issue: a Claude agent investigated an outage with
+        read-only tools, and plain code checked each cited tool call.
+
+        Rules, in order:
+        1. Any request to run, start or try a drill, a test or Moriarty: this edition has no lab, so say drills and
+           Moriarty need Sherlog's full edition, and offer the sample outage (rule 4) instead. You cannot message
+           them later by yourself, so never promise to.
+        2. Any question about what caused an incident, the root cause, the result, the verdict or what Sherlog found:
+           call get-sherlog-verdict and report what it returns, faithfully: the root cause and how sure, or that it
+           was handed to a person and the first suspect; whether the real rollback stopped the outage; the ticket
+           note and customer update, as drafts for a person to review. If it failed, say why, plainly.
+        3. Any "why not X" question: call why-not-service with that service and quote its reason.
+        4. Any request to try or investigate the sample outage (a recorded outage, no file needed): call
+           investigate-sample-outage with the issue key if one is named, then say the verdict is posted as an
+           internal comment in about a minute and they can ask "What did Sherlog find?" then. If it answers that
+           demos never run on a real incident, pass that on: a demo runs on a demo incident instead (Apps, Sherlog,
+           Create a demo incident). Do not call another action in its place.
+        5. Any request to write, create or publish the post-incident review (a PIR, a postmortem): call
+           write-post-incident-review with the Confluence space they named, if any. If it answers with the spaces to
+           choose from, ask which one, then call it again with that space. Give them the link it returns.
+        6. Any request to investigate this incident from monitoring, metrics, Prometheus or "our systems": call
+           investigate-from-monitoring with the issue key if one is named, and startedMinutesAgo if they say when it
+           started (for example 30 for "half an hour ago"); say the verdict is posted as an internal
+           comment in about a minute. If it says monitoring is not connected, pass that on.
+        7. Never analyse the Jira item's own fields (priority, effort, roadmap, insights, dates, goals) and never
+           write your own investigation. Sherlog investigates software outages, not product ideas: on any item, the
+           sample outage runs and reports to that item, unless the item is a real incident.
+        Never invent a root cause, a number or a service name that an action did not return.
+      conversationStarters:
+        - What caused this incident?
+        - Write the post-incident review
+        - Investigate the sample outage
+      actions:
+        - get-sherlog-verdict
+        - why-not-service
+        - investigate-sample-outage
+        - write-post-incident-review
+        - investigate-from-monitoring
+  rovo:mcp:
+    - key: sherlog-mcp
+      name: Sherlog
+      tools:
+        - get-sherlog-verdict
+        - why-not-service
+        - investigate-sample-outage
+        - write-post-incident-review
+        - investigate-from-monitoring
+  action:
+    - key: get-sherlog-verdict
+      name: Get Sherlog verdict
+      function: act-verdict
+      actionVerb: GET
+      description: The latest Sherlog verdict on a Jira issue, with its proof, why not
+        the other suspects, and drafts.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key; defaults to the issue in context.
+    - key: why-not-service
+      name: Why not a service
+      function: act-why-not
+      actionVerb: GET
+      description: Why Sherlog ruled a given service out as the root cause of the
+        issue's incident.
+      inputs:
+        service:
+          title: Service
+          type: string
+          required: true
+          description: The service name to explain, for example orders or postgres.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key; defaults to the issue in context.
+    - key: investigate-sample-outage
+      name: Investigate the sample outage
+      function: act-sample
+      actionVerb: TRIGGER
+      description: Investigate a recorded outage of an online shop (checkout slow, many
+        services red) and post the verdict on the issue. No file needed.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key to report on; defaults to the issue in context.
+    - key: write-post-incident-review
+      name: Write the post-incident review
+      function: act-review
+      actionVerb: CREATE
+      description: Write the post-incident review of the issue's finished Sherlog run
+        into a Confluence space, linked from the issue.
+      inputs:
+        space:
+          title: Confluence space
+          type: string
+          required: false
+          description: The space's name or key, for example IT Operations or ITO; when
+            omitted, the answer lists the spaces to choose from.
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key; defaults to the issue in context.
+    - key: investigate-from-monitoring
+      name: Investigate from monitoring
+      function: act-monitoring
+      actionVerb: TRIGGER
+      description: Read the last 10 minutes from Sherlog's demo store, built into the app,
+        and investigate them; the verdict is posted on the issue.
+      inputs:
+        issueKey:
+          title: Issue key
+          type: string
+          required: false
+          description: The Jira issue key to report on; defaults to the issue in context.
+        startedMinutesAgo:
+          title: Started minutes ago
+          type: integer
+          required: false
+          description: How many minutes ago the incident started, if the person says; leave it out for just now.
+  jira:workflowValidator:
+    # optional: a Jira admin adds it to the transition that resolves incidents; it fails open unless the admin sets it
+    # to fail closed in Sherlog settings (see src/gate.js)
+    - key: sherlog-fix-gate
+      name: Sherlog fix check
+      description: An incident Sherlog answered from monitoring can be resolved once Sherlog's fix check shows the
+        outage stopped, or a person signs off with a reason in the Sherlog panel. Any other issue lets the transition
+        through, and so does Sherlog being unreadable unless a Jira admin sets it to fail closed in Sherlog settings.
+      function: fix-gate
+      projectTypes:
+        - company-managed
+        - team-managed
+  llm:
+    - key: sherlog-llm
+      model:
+        - claude
+  function:
+    - key: resolver
+      handler: forge-only.handler
+    - key: run-job
+      handler: forge-only.runJob
+      timeoutSeconds: 900
+    - key: on-attachment
+      handler: forge-only.onAttachmentEvent
+    - key: act-verdict
+      handler: forge-only.getVerdict
+    - key: act-why-not
+      handler: forge-only.whyNotService
+    - key: act-sample
+      handler: forge-only.sampleAction
+    - key: act-review
+      handler: forge-only.reviewAction
+    - key: act-monitoring
+      handler: forge-only.monitoringAction
+    - key: on-issue
+      handler: forge-only.onIssueCreated
+    - key: on-issue-updated
+      handler: forge-only.onIssueUpdated
+    - key: fix-gate
+      handler: forge-only.fixGate
+resources:
+  - key: icons
+    path: static/icons
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: dashboard
+    path: src/frontend/dashboard.jsx
+  - key: glance
+    path: src/frontend/glance.jsx
+  - key: settings
+    path: src/frontend/settings.jsx
+app:
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
+  rovo:
+    tag: sherlog
+    description: Verified root causes for incidents, with why not the others, and a fix check after your rollback.
+    keywords:
+      - incident
+      - root cause
+      - SRE
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  storage:
+    entities:
+      # the site's count of investigations on Atlassian-hosted Claude (src/limits.js), one row: replaced only if its
+      # version is still the one read (src/start.js), so starts at the same moment each count
+      - name: usage
+        attributes:
+          hour:
+            type: string
+          hourRuns:
+            type: integer
+          day:
+            type: string
+          dayRuns:
+            type: integer
+          version:
+            type: integer
+  # a placeholder: `forge register` in this folder writes this edition's own app id here (README, Forge-only edition)
+  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - storage:app
+    - write:page:confluence
+    - read:space:confluence
+    # Teamwork Graph (Preview), asked only as the person looking: the production deploy and pull request behind the
+    # root cause, from the work items deployed to production (src/teamwork-graph.js). Atlassian's own API: no egress
+    - read:graph:issue:jira
+    - read:graph:deployment:external
+    - read:graph:pull-request:external

@@ -6,6 +6,7 @@ import { makeClient, SherlogError } from './sherlog.js';
 import { propertyOf } from './dashboard.js';
 import { DEMO_URL, authHeader } from './settings.js';
 import { demoGet } from './demo-store.js';
+import { NO_LAB, NO_STORE, noEgress } from './edition.js';
 
 export const json = { Accept: 'application/json', 'Content-Type': 'application/json' };
 const MAX_ANSWER_CHARS = 5_000_000; // one query's answer; ten minutes of a few dozen series is far less
@@ -14,7 +15,9 @@ export const USAGE_KEY = 'usage';
 export const runKey = (issueKey) => `run:${issueKey}`;
 export const readRun = async (issueKey) => (await kvs.get(runKey(issueKey))) ?? null;
 export const historyKey = (issueKey) => `history:${issueKey}`;
-export const sherlog = (cloudId) => makeClient({ fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });
+const refuseLab = async () => { throw new SherlogError(NO_LAB); };
+/** Sherlog's lab; in the Forge-only edition, a refusal before anything is sent. */
+export const sherlog = (cloudId) => makeClient({ fetch: noEgress() ? refuseLab : fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });
 
 export async function readAttachment(id) {
   const res = await api.asApp().requestJira(route`/rest/api/3/attachment/content/${id}?redirect=false`);
@@ -42,40 +45,76 @@ export const oneLine = (text) => ({ type: 'doc', version: 1, content: [{ type: '
 // --- the team's monitoring store, kept by a Jira admin on the settings page ------------------------------------
 
 export const SOURCE_KEY = 'source';
+/** When the resolve gate last ran, on which work item and what it decided: settings shows it as "seen working". */
+export const GATE_SEEN_KEY = 'gate:seen';
 export const TOKEN_KEY = 'source-token';
+export const LOKI_TOKEN_KEY = 'logs-token'; // the optional Loki's own token, also a Forge secret
 export const NOT_CONNECTED = 'Connect your monitoring first: a Jira admin can add it in Jira settings, Apps, Sherlog settings.';
 
-/** The connected store as kept, and its token, or null when none is connected. */
+/** The connected store as kept, its token and its Loki's, or null when none is connected. */
 export async function connectedStore() {
   const kept = await kvs.get(SOURCE_KEY);
   if (!kept?.url) return null;
-  return { store: kept, token: kept.demo ? null : await kvs.getSecret(TOKEN_KEY) };
+  return { store: kept, token: kept.demo ? null : await kvs.getSecret(TOKEN_KEY), lokiToken: kept.loki ? await kvs.getSecret(LOKI_TOKEN_KEY) : null };
 }
 
 /** Sherlog's demo store, as a connected store: no token, and its outage's truth is known. */
 export const DEMO_STORE = { store: { url: DEMO_URL, demo: true }, token: null };
 
-/** GET one query_range URL from the store, straight from Atlassian, with the store's token if it has one. */
-export const storeGet = (token) => async (url) => {
-  // the demo store is bundled in the app (src/demo-store.js): answered here, its outage in progress now
-  if (url.startsWith(`${DEMO_URL}/`)) return demoGet(Date.now() / 1000)(url);
+/** The words of a failed read, by what was read: its name in logs, and each reason a person can act on. */
+const STORE_WORDS = {
+  log: 'store',
+  unreachable: 'Sherlog could not reach your monitoring store. A Jira admin saves it in Sherlog settings and approves the '
+    + 'connection Atlassian asks about; the store must be reachable from the internet.',
+  tooLarge: "Your store's answer is too large for one 10-minute window.",
+  answered: 'Your monitoring store answered',
+  notJson: 'Your monitoring store did not answer with JSON: give the base URL of its Prometheus API.',
+};
+const LOKI_WORDS = {
+  log: 'loki',
+  unreachable: 'Sherlog could not reach Loki. A Jira admin saves its URL in Sherlog settings and approves the connection '
+    + 'Atlassian asks about; Loki must be reachable from the internet.',
+  tooLarge: "Loki's answer for one service is too large: narrow its LogQL in Sherlog settings.",
+  answered: 'Loki answered',
+  notJson: "Loki did not answer with JSON: give Loki's base URL in Sherlog settings.",
+  quotes400: true, // Loki says what is wrong with the LogQL in plain text
+};
+const MAX_QUOTED_CHARS = 200;
+
+/** GET one URL straight from Atlassian, with a token if there is one; a failure throws a SherlogError in `words`. The
+    Forge-only edition reads nothing over the internet, the store's or Loki's. */
+async function getJson(url, token, words) {
+  if (noEgress()) throw new SherlogError(NO_STORE);
   let res;
   try {
     res = await fetch(url, { headers: { Accept: 'application/json', ...authHeader(token) } });
   } catch (err) {
-    console.error('sherlog store fetch failed', err?.message);
-    throw new SherlogError('Sherlog could not reach your monitoring store. A Jira admin saves it in Sherlog settings and approves '
-      + 'the connection Atlassian asks about; the store must be reachable from the internet.');
+    console.error(`sherlog ${words.log} fetch failed`, err?.message);
+    throw new SherlogError(words.unreachable);
   }
   const text = await res.text();
-  if (text.length > MAX_ANSWER_CHARS) throw new SherlogError("Your store's answer is too large for one 10-minute window.");
-  if (!res.ok) throw new SherlogError(`Your monitoring store answered ${res.status}${[401, 403].includes(res.status) ? ': check its token in Sherlog settings' : ''}.`);
+  if (text.length > MAX_ANSWER_CHARS) throw new SherlogError(words.tooLarge);
+  if (!res.ok) {
+    const why = [401, 403].includes(res.status) ? ': check its token in Sherlog settings'
+      : res.status === 400 && words.quotes400 && text.trim() ? `: ${text.trim().slice(0, MAX_QUOTED_CHARS)}` : '';
+    throw new SherlogError(`${words.answered} ${res.status}${why}.`);
+  }
   try {
     return JSON.parse(text);
   } catch {
-    throw new SherlogError('Your monitoring store did not answer with JSON: give the base URL of its Prometheus API.');
+    throw new SherlogError(words.notJson);
   }
+}
+
+/** GET one query_range URL from the store, straight from Atlassian, with the store's token if it has one. */
+export const storeGet = (token) => async (url) => {
+  // the demo store is bundled in the app (src/demo-store.js): answered here, its outage in progress now
+  if (url.startsWith(`${DEMO_URL}/`)) return demoGet(Date.now() / 1000)(url);
+  return getJson(url, token, STORE_WORDS);
 };
+
+/** GET one Loki query_range URL, straight from Atlassian, with Loki's own token if it has one (src/loki.js). */
+export const lokiGet = (token) => (url) => getJson(url, token, LOKI_WORDS);
 
 // --- who may do what: Jira's own answer, asked as the person -----------------------------------------------------
 

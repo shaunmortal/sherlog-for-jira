@@ -6,6 +6,7 @@ import { sureRecord, sureWords } from './calibration.js';
 import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { deployLine, graphDeployParts } from './deploys.js';
+import { logsLine } from './loki.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, quietWhy, readOf, sawOf, sentence,
   truthWords,
@@ -72,9 +73,14 @@ function fixFound(fix) {
       ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped. On your own store, this check reads the store again after your rollback.`
       : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.`;
   }
-  return fix.cleared
-    ? `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.`
-    : `After the team rolled back ${fix.service}, still abnormal: ${metricsInWords((fix.stillAbnormal || []).join(', ')) || 'the alarm'}. The fix did not clear it.`;
+  const still = metricsInWords((fix.stillAbnormal || []).join(', '));
+  if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.`;
+  // not a verified fix: the resolve gate still waits (src/run.js symptomsStopped)
+  if (fix.partly) {
+    return `After the team rolled back ${fix.service}, the outage's symptoms stopped and ${fix.service} is back to normal: no `
+      + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.`;
+  }
+  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.`;
 }
 
 const truthLine = (t) => (t ? `What was really broken: ${truthWords(t)}` : null);
@@ -149,6 +155,8 @@ export function toAdf(state) {
   if (state.anyway) content.push(para(text(ANYWAY_NOTE)));
   const deployed = deployLine(state); // which deploy to roll back, when the store could say
   if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
+  const logs = logsLine(state.logs); // what a run from monitoring read of the logs, with a Loki in settings
+  if (logs) content.push(para(strong('Logs: '), text(logs)));
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(panel(state.rollback.proves ? 'success' : 'error', para(strong('Proof by rollback. '), text(rb))));
   if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
@@ -173,7 +181,7 @@ export function toText(state, seen = null) {
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
   const lines = [title(state), headline(state), ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
-    state.anyway ? ANYWAY_NOTE : null, deployLine(state), graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
+    state.anyway ? ANYWAY_NOTE : null, deployLine(state), state.logs ? `Logs: ${logsLine(state.logs)}` : null, graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];
   if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${metricsInWords(r)}`);

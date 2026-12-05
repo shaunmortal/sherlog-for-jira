@@ -66,6 +66,23 @@ test('the README figures for the app\'s own monitoring path are what its records
   says(`right ${high[0]} times in ${high[1]} at "very likely" and ${mid[0]} in ${mid[1]} at "likely"`);
 });
 
+test("the README figures for the app's path with Loki's logs are what its records give", () => {
+  const l = f.re2.appPathLogs;
+  const { graph } = f.re2.appPath;
+  assert.equal(l.sherlog.n, 60);
+  assert.deepEqual(load('re2-app-path-logs.jsonl').map((r) => r.case_id).sort(),
+    load('re2-app-path.jsonl').filter((r) => r.graph === true).map((r) => r.case_id).sort(), 'the same 60 outages');
+  const p = (x) => x.toFixed(3).replace(/0+$/, '');
+  says(`Sherlog named the cause first in ${l.sherlog.pct}% (${l.sherlog.right} of ${l.sherlog.n}), against ${graph.sherlog.pct}% from metrics alone and the no-AI rule's ${l.noAiRule.pct}%.`);
+  says(`logs made it right ${l.vsMetrics.onlyA} times where metrics alone were wrong, and the reverse ${l.vsMetrics.onlyB} times (exact McNemar, p = ${p(l.vsMetrics.p)})`);
+  says(`against the rule, ${l.vsRule.onlyA} and ${l.vsRule.onlyB} (p = ${p(l.vsRule.p)}, so not shown beyond chance on 60)`);
+  says(`It answered ${l.answered} on its own and ${l.rightWhenAnswered} were right (the rule was right on ${l.ruleWhenAnswered} of those ${l.answered}): a wrong service on its own ${l.wrongAlone} times in 60, the rule ${l.ruleWrong}.`);
+  const { high, mid, low } = l.bands;
+  says(`right ${high[0]} times in ${high[1]} at "very likely", ${mid[0]} in ${mid[1]} at "likely" and ${low[0]} in ${low[1]} below`);
+  says(`Logs came back for ${l.withLines} of the 60, and the 60 cost a mean $${l.cost.mean.toFixed(3)} each.`);
+  says(`from metrics alone with the call graph, as this app reads your monitoring without Loki, ${l.sherlog.pct}% with Loki's logs`);
+});
+
 test('the README says where the hand-overs came from, as the records do', () => {
   const handed = load('re2-sherlog.jsonl').filter((r) => r.escalation);
   const confidence = handed.filter((r) => /^confidence \d+% is below 80%/.test(r.escalation)).length;
@@ -144,6 +161,34 @@ test('the README figures for the fix check are what its records give', () => {
   const real = re2.notStopped + lab.notStopped;
   says(`0 of the ${real} real windows where it had not stopped (at most ${(100 * (1 - 0.05 ** (1 / real))).toFixed(1)}% at 95% confidence`);
   says(`It did say not stopped after ${lab.falseAlarms} of ${lab.stopped} real fixes`);
+});
+
+test('the README figures for "the outage\'s symptoms stopped" are what the fix check records give', () => {
+  const { re2, lab, demo } = f.fixcheck;
+  const cpuOrMemory = (x) => / (cpu|memory)$/.test(x);
+  const fixes = load('fixcheck-lab.jsonl').filter((r) => r.stopped);
+  const missed = fixes.filter((r) => r.cleared === false);
+  const partly = missed.filter((r) => r.partly);
+  assert.equal(partly.length, lab.symptomsStopped);
+  assert.ok(partly.every((r) => r.decoy && r.still_abnormal.every((x) => x.startsWith(`${r.decoy} `) && cpuOrMemory(x))), 'each a hard outage whose decoy was still running');
+  says(`it now says the symptoms stopped after ${lab.symptomsStopped} of the ${lab.falseAlarms} where it said not stopped, each a hard outage whose decoy was still running`);
+  says(`The ${fixes.filter((r) => r.cleared).length} it said stopped are unchanged`);
+  const rest = missed.filter((r) => !r.partly);
+  const own = rest.filter((r) => r.still_abnormal.some((x) => x.startsWith(`${r.rolled_back} `)));
+  assert.ok(own.every((r) => r.still_abnormal.filter((x) => x.startsWith(`${r.rolled_back} `)).every((x) => x.endsWith(' cpu'))));
+  // that the others showed no latency or error rise in the incident's last minute: test/eval-fixcheck.test.js
+  says(`The other ${rest.length} stay not stopped: in ${own.length} the rolled-back service's own CPU was still up (every service's CPU, above), and in ${rest.length - own.length} the incident's last minute showed no latency or error rise`);
+  says(`Wrongly: after **${lab.falseSymptoms} of the ${lab.notStopped}** real wrong rollbacks, and on **${re2.falseSymptoms} of the ${re2.notStopped}** RE2 windows, whichever service had been rolled back`);
+  assert.equal(demo.symptomsStopped + demo.falseSymptoms, 0, 'the demo replay never says it');
+  // where only the CPU or memory of services other than the one rolled back was still abnormal: what the rule held back
+  const onlyElsewhere = (r) => r.stopped === false && r.still_abnormal.length > 0
+    && r.still_abnormal.every((x) => cpuOrMemory(x) && !x.startsWith(`${r.rolled_back} `));
+  const labOnly = load('fixcheck-lab.jsonl').filter(onlyElsewhere);
+  const re2Only = load('fixcheck-re2.jsonl').filter(onlyElsewhere);
+  assert.ok([...labOnly, ...re2Only].every((r) => !r.partly));
+  says(`${labOnly.length} of those ${lab.notStopped} rollbacks and ${re2Only.length} of those ${re2.notStopped} windows had only CPU or memory still abnormal`);
+  says(`It said not stopped on all ${labOnly.length + re2Only.length}, because`);
+  says(`for windows like those ${labOnly.length + re2Only.length}.`);
 });
 
 test('the README figures for "nothing stands out" are what its records give, design and held out apart', () => {

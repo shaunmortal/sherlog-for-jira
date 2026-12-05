@@ -45,15 +45,19 @@ const ISSUES = { 10004: 'INC-4', 10005: 'INC-5', 10006: 'INC-6', 10007: 'INC-7',
 const idOf = (key) => Object.keys(ISSUES).find((id) => ISSUES[id] === key);
 
 /** The team's store: the recorded outage for the incident's 10 minutes; any later 10, every reading back at its
-    healthy level when `cleared`, else still where the outage left it. As Prometheus answers query_range. */
+    healthy level when `cleared`, else still where the outage left it. `cleared` SYMPTOMS: back at its healthy level
+    but cache's memory, at twice it (a cache warm-up). As Prometheus answers query_range. */
+const SYMPTOMS = 'symptoms';
 const answerOf = (cleared) => (url) => {
   const params = new URL(url).searchParams;
   const answer = RECORDED.answers[params.get('query')];
   const start = Number(params.get('start'));
   if (start < END) return answer;
-  const level = (values) => (cleared ? values.slice(0, 60).reduce((sum, [, v]) => sum + Number(v), 0) / 60 : values.at(-1)[1]);
+  const warm = (r) => cleared === SYMPTOMS && params.get('query') === QUERIES.memory_mb && r.metric.service === 'cache';
+  const healthy = (values) => values.slice(0, 60).reduce((sum, [, v]) => sum + Number(v), 0) / 60;
+  const level = (r) => (warm(r) ? 2 * healthy(r.values) : cleared ? healthy(r.values) : r.values.at(-1)[1]);
   return { ...answer, data: { ...answer.data, result: answer.data.result.map((r) => ({ ...r,
-    values: Array.from({ length: 123 }, (_, i) => [start + 5 * i, String(level(r.values))]) })) } };
+    values: Array.from({ length: 123 }, (_, i) => [start + 5 * i, String(level(r))]) })) } };
 };
 
 /** Jira: attachments served by id, issues found by id, the rollback request filed as INC-5, and every comment,
@@ -160,14 +164,30 @@ test('the 10 minutes after a rollback that did not stop the outage say the fix d
   assert.deepEqual(file.run.reading, fromStore.run.reading);
 });
 
+test("after a rollback that stopped the outage's symptoms, with cache's memory still up, both checks say so and verify nothing", async (t) => {
+  quiet(t);
+  const file = await fileFlow(t, SYMPTOMS);
+  const fromStore = await storeFlow(t, SYMPTOMS, file.run);
+
+  assert.deepEqual(withoutMethod(file.run.fixCheck), withoutMethod(fromStore.run.fixCheck));
+  assert.deepEqual([file.run.fixCheck.cleared, file.run.fixCheck.partly, file.run.fixCheck.stillAbnormal], [false, true, ['cache memory']]);
+  const said = "After the team rolled back email, the outage's symptoms stopped and email is back to normal: no latency or "
+    + 'error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving.';
+  assert.deepEqual(file.said.map((c) => [c.on, c.text]), [['INC-4', said], ['INC-5', said]]);
+  assert.deepEqual(fromStore.said.map((c) => [c.on, c.text]), [['INC-6', said], ['INC-7', said]]);
+  assert.deepEqual([file.proof, fromStore.proof], ['symptoms_stopped', 'symptoms_stopped']);
+  // not a verified fix: the resolve gate still holds the incident investigated from monitoring
+  assert.equal((await index.fixGate({ issue: { key: 'INC-6' } })).result, false);
+});
+
 test('verifyFileFix on the two files is verifyStoreFix on two reads of the store, but for the source it names', async () => {
-  for (const cleared of [true, false]) {
+  for (const cleared of [true, false, SYMPTOMS]) {
     const get = async (url) => answerOf(cleared)(url);
     const reading = { service: 'email', metric: 'error_rate', normal: 0.00125, before: Array(24).fill(0.3) };
-    const fromStore = await verifyStoreFix(STORE, END, NOW, get, 0, reading);
-    const fromFiles = verifyFileFix(await readStore(STORE, END, get), await readStore(STORE, NOW, get), reading);
+    const fromStore = await verifyStoreFix(STORE, END, NOW, get, 0, reading, 'email');
+    const fromFiles = verifyFileFix(await readStore(STORE, END, get), await readStore(STORE, NOW, get), reading, 'email');
     assert.deepEqual(fromFiles, { ...fromStore, method: 'upload' });
-    assert.equal(fromFiles.cleared, cleared);
+    assert.deepEqual([fromFiles.cleared, fromFiles.partly], [cleared === true, cleared === SYMPTOMS || undefined]);
   }
   // no healthy baseline: refused in the same words
   const flat = await readStore(STORE, NOW, async (url) => answerOf(true)(url));

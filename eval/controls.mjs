@@ -68,11 +68,15 @@ function promptTokens(inc) {
 /** What the runs should cost, from what the 252 recorded RE2 runs cost (the engine of record, the same models and
     prices, reading logs too), scaled by how big the first request is here against theirs. */
 export async function estimate(todo, data) {
-  const incs = await Promise.all(todo.map((t) => appIncident(docOf(t, data))));
+  return estimateOf(await Promise.all(todo.map((t) => appIncident(docOf(t, data)))), data.docs);
+}
+
+/** The same for the Incidents a set of runs would investigate; `docs`, the 252 recorded RE2 documents. */
+export function estimateOf(incs, docs) {
   const runs = incs.filter((inc) => inc.alarm !== null);
   const recorded = load('re2-sherlog.jsonl');
   const cost = (n) => mean(recorded.filter((r) => r.route.length === n).map((r) => r.cost_usd));
-  const theirs = mean(recorded.map((r) => promptTokens(readDoc(structuredClone(data.docs[r.case_id])))));
+  const theirs = mean(recorded.map((r) => promptTokens(readDoc(structuredClone(docs[r.case_id])))));
   const scale = mean(runs.map(promptTokens)) / theirs;
   const app = load('re2-app-path.jsonl').filter((r) => r.graph);
   const handed = app.filter((r) => r.route.length === 2).length / app.length;

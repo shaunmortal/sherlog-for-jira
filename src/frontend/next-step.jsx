@@ -110,6 +110,15 @@ function Review({ run, onChange }) {
   );
 }
 
+/** What checking the fix found, as a message: verified; the outage's symptoms stopped, not verified, with something
+    still abnormal elsewhere to look at; or not cleared.
+    @returns {{ appearance: 'success' | 'information' | 'warning', title: string }} */
+function fixMessage(fix) {
+  if (fix.cleared) return { appearance: 'success', title: 'The fix is verified' };
+  return fix.partly ? { appearance: 'information', title: "The outage's symptoms stopped" }
+    : { appearance: 'warning', title: 'The fix did not clear it' };
+}
+
 /** What the loop has done so far: the rollback request, what checking the fix found, and the review. */
 function DoneSoFar({ run }) {
   return (
@@ -117,8 +126,7 @@ function DoneSoFar({ run }) {
       {run.pirUrl && <Link href={run.pirUrl} openNewTab>Open the post-incident review in Confluence</Link>}
       {run.rollbackKey && <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>}
       {run.fixCheck && (
-        <SectionMessage appearance={run.fixCheck.cleared ? 'success' : 'warning'}
-          title={run.fixCheck.cleared ? 'The fix is verified' : 'The fix did not clear it'}>
+        <SectionMessage {...fixMessage(run.fixCheck)}>
           <Text>{fixLine(run.fixCheck)}</Text>
         </SectionMessage>
       )}

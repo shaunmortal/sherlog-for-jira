@@ -26,7 +26,7 @@ const SPACES = { spaces: asSpaces([{ id: 98305, key: 'OPS', name: 'Operations', 
 
 const LINE = ['Root cause: payment', 'Very likely']; // the verdict's one line, before its button
 
-const HOW_SURE = 'How sure, and from what';
+const HOW_SURE = 'Show how sure, and from what';
 const QUIET = ['Skip to the post-incident review', 'Resolve without the fix check']; // one row, under how sure
 const NO_SIGNOFF = { 'signoff:get': { signoff: null } };
 
@@ -87,6 +87,19 @@ test('a fix that did not clear it is a warning, and the fix can be checked again
   assert.deepEqual(step.messages(), [{ title: 'The fix did not clear it', appearance: 'warning',
     text: 'After the team rolled back payment, still abnormal: payment error rate. The fix did not clear it.' }]);
   assert.deepEqual(step.decision(), [...LINE, 'Check again']);
+});
+
+test("a fix check that finds the outage's symptoms stopped says so, names what is still abnormal elsewhere, and can be checked again", async () => {
+  const partly = { ...fixCheck(false), partly: true, stillAbnormal: ['cache memory', 'cache cpu'] };
+  answer({ ...NO_SIGNOFF, verifyFix: { fixCheck: partly, reading: FROM_MONITORING.reading } });
+  const step = await show(NextStep, REQUESTED);
+  await step.click('Verify the fix');
+  assert.deepEqual(step.messages(), [{ title: "The outage's symptoms stopped", appearance: 'information',
+    text: "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or "
+      + 'error rate is abnormal. Still abnormal elsewhere: cache memory, cache CPU. Check those before resolving.' }]);
+  // not a verified fix: the step stays the fix check, and resolving without it is still offered
+  assert.deepEqual(step.decision(), [...LINE, 'Check again']);
+  assert.deepEqual(step.buttons(), ['Check again', HOW_SURE, ...QUIET]);
 });
 
 test('the review is written in the Confluence space the person picks, then linked', async () => {
@@ -158,6 +171,20 @@ test('a sign-off already given on this run is shown at once', async () => {
   const signOff = await show(SignOff, FROM_MONITORING);
   assert.deepEqual(signOff.messages().map((m) => m.text), [`Someone, ${new Date(Date.UTC(2026, 11, 5, 10)).toLocaleString()}: “Rolled back by hand.”`]);
   assert.deepEqual(signOff.buttons(), []);
+});
+
+test('where the admin requires someone else to resolve after a sign-off, the panel says so before and after signing', async () => {
+  const reason = 'Payment was rolled back by hand and every reading is normal.';
+  answer({ 'signoff:get': { signoff: null, separate: true },
+    signoff: (p) => ({ signoff: { by: 'Ada Lovelace', at: Date.UTC(2026, 11, 5, 10), reason: p.reason, requestId: FROM_MONITORING.requestId } }) });
+  const signOff = await show(SignOff, FROM_MONITORING);
+  await signOff.click('Resolve without the fix check');
+  assert.match(signOff.text(), /^Someone other than you must then resolve it: your Jira admin requires it\.$/m);
+  await signOff.type('Why resolve without it?', reason);
+  await signOff.click('Sign off');
+  assert.deepEqual(signOff.messages().map((m) => m.title), ['Signed off without the fix check']);
+  assert.match(signOff.text(), /^Someone other than the person who signed off must resolve it: your Jira admin requires it\.$/m);
+  assert.doesNotMatch(signOff.text(), /Someone other than you/);
 });
 
 test('a sign-off Jira refuses says why, and can be tried again', async () => {

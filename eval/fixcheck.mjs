@@ -1,8 +1,11 @@
 // Does "the fix is verified" mean it? This app's own fix check (verifyStoreFix in src/run.js: plain code, no AI) on
 // recorded windows where the outage had stopped and where it had not. The check says the outage stopped when no
 // reading's last minute is still EVIDENCE_Z above the incident's healthy baseline, and refuses to judge (no healthy
-// baseline) when the incident's own last minute shows nothing abnormal. A team store is read as eval/app-path.mjs
-// serves one (four metrics, through the app's fetchDocument); the demo store through its own replay.
+// baseline) when the incident's own last minute shows nothing abnormal. When it does not say stopped, it may say the
+// outage's symptoms stopped instead (`partly`, src/run.js symptomsStopped: no latency or error rate abnormal, the
+// rolled-back service back to normal, only another service's CPU or memory still up), which is never a clear. A team
+// store is read as eval/app-path.mjs serves one (four metrics, through the app's fetchDocument); the demo store
+// through its own replay, which never says it.
 //
 // - RCAEval RE2, real recordings with no fix: each of the 252 test outages, then the 10 minutes ending 3 minutes after
 //   its window (8 minutes after the fault was injected). RE2 holds no recovery: its recordings end 12 minutes after
@@ -62,20 +65,22 @@ const HOUR_SECONDS = 3600;
 const mapSeries = (series, f) => Object.fromEntries(Object.entries(series).map(([s, ms]) => [s, Object.fromEntries(Object.entries(ms).map(([m, v]) => [m, f(v, s, m)]))]));
 const round1 = (x) => Math.round(10 * x) / 10;
 
-/** The fix check's answer, or null with the reason when it refuses to judge. */
+/** The fix check's answer, whether it said only the outage's symptoms stopped (`partly`, never a clear), or null with
+    the reason when it refuses to judge. */
 async function verdict(checking) {
   try {
-    const { cleared, still_abnormal: still } = await checking;
-    return { cleared, still_abnormal: still };
+    const { cleared, partly = false, still_abnormal: still } = await checking;
+    return { cleared, partly, still_abnormal: still };
   } catch (err) {
     if (!(err instanceof SherlogError)) throw err;
     return { cleared: null, refused: err.message };
   }
 }
 
-/** The app's fix check on a team store that holds `before` for the incident's 10 minutes and `after` for the last 10. */
-const check = (before, after, from) => verdict(verifyStoreFix({ url: 'https://prom.example', config: { queries: QUERIES, calls: before.calls } },
-  END, END, storeOf(before, from), 0, null, storeOf(after, from)));
+/** The app's fix check on a team store that holds `before` for the incident's 10 minutes and `after` for the last 10,
+    `service` rolled back. */
+const check = (before, after, from, service = null) => verdict(verifyStoreFix({ url: 'https://prom.example', config: { queries: QUERIES, calls: before.calls } },
+  END, END, storeOf(before, from), 0, null, service, storeOf(after, from)));
 
 // --- RCAEval RE2 ------------------------------------------------------------------------------------------------
 
@@ -92,12 +97,19 @@ function faultZ(doc, { service, metric, last }) {
 export const shifted = (doc, late, ticks = LATE_TICKS) => ({ calls: doc.calls,
   series: mapSeries(late, (v, s, m) => [...doc.series[s][m].slice(ticks), ...v.slice(0, ticks)]) });
 
-/** One RE2 outage checked 3 minutes on, with nothing fixed. */
+/** One RE2 outage checked 3 minutes on, with nothing fixed. Nothing was rolled back, so the service taken as rolled
+    back is the one most in favour of saying the symptoms stopped: the first whose readings are all back to normal
+    (said for it, it is said for any such service; never for one with a reading still abnormal), none when no
+    service's are. */
 export async function re2Row(caseId, doc, { fault, late }) {
   const z = faultZ(doc, fault);
   const after = shifted(doc, late);
+  const [first] = Object.keys(doc.calls);
+  let found = await check(doc, after, undefined, first); // usually the one: checked again only when it is not
+  const service = Object.keys(doc.calls).find((s) => !(found.still_abnormal ?? []).some((r) => r.split(' ')[0] === s)) ?? null;
+  if (service !== first) found = await check(doc, after, undefined, service);
   return { case_id: caseId, fault: `${fault.service} ${fault.metric}`, fault_z: z === null ? null : round1(z),
-    stopped: z !== null && z >= FAULT_Z ? false : null, ...(await check(doc, after)) };
+    stopped: z !== null && z >= FAULT_Z ? false : null, rolled_back: service, ...found };
 }
 
 export async function re2Rows(docs = re2Docs(), cases = fixture(RE2_FIXTURE)) {
@@ -139,7 +151,7 @@ export async function labRows(id, { calls, culprit, decoy, series, tests }) {
   const before = cut(WINDOW_TICKS - 1);
   const rows = [];
   for (const { service, end } of tests) {
-    rows.push({ case_id: id, rolled_back: service, culprit, decoy, stopped: service === culprit, ...(await check(before, cut(end), LAB_FROM)) });
+    rows.push({ case_id: id, rolled_back: service, culprit, decoy, stopped: service === culprit, ...(await check(before, cut(end), LAB_FROM, service)) });
   }
   return rows;
 }

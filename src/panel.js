@@ -12,6 +12,7 @@ import { listSpaces, writeReview } from './review.js';
 import { seenBefore } from './seen-before.js';
 import { graphDeployOf } from './teamwork-graph.js';
 import { SherlogError } from './sherlog.js';
+import { noEgress } from './edition.js';
 import { forEditors, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
 
 /** The issue's JSON attachments small enough to investigate (sherlog-incident/1 documents). */
@@ -30,6 +31,8 @@ export function definePanel(resolver) {
   resolver.define('get', async ({ context }) => readRun(issueKeyOf(context)));
   resolver.define('attachments', async ({ context }) => jsonAttachments(issueKeyOf(context)));
   resolver.define('meta', async ({ context }) => {
+    // the Forge-only edition has no lab, and asks it nothing
+    if (noEgress()) return { labOn: false, noEgress: true, services: [], faults: [] };
     const meta = await sherlog(context.cloudId).meta();
     return { labOn: !!meta?.real?.enabled, services: meta?.real?.services || [], faults: Object.keys(meta?.faults || {}) };
   });

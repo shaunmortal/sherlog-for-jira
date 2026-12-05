@@ -108,6 +108,21 @@ test('what the fix check found reads plainly, for a team store and for the demo 
     fixCheck: { cleared: true, service: 'db', method: 'replay' } }), /stopped/);
 });
 
+// the comment on the incident and its rollback request is this line (src/fix-check.js keepFix; test/fix-from-file.test.js)
+test("a fix check whose symptoms stopped says so and names what is still abnormal elsewhere, to Rovo and in the review", () => {
+  const fixCheck = { cleared: false, partly: true, service: 'payment', method: 'monitoring', stillAbnormal: ['cache memory', 'cache cpu'] };
+  const said = "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or "
+    + 'error rate is abnormal. Still abnormal elsewhere: cache memory, cache CPU. Check those before resolving.';
+  assert.equal(fixLine(fixCheck), said);
+  assert.equal(fixLine({ ...fixCheck, auto: 'OPS-2' }), `Checked by itself when OPS-2 was resolved. ${said}`);
+  const run = { ...DONE, kind: 'monitoring', rollback: null, rollbackKey: 'OPS-2', fixCheck };
+  assert.ok(toText(run).includes(said)); // Rovo
+  assert.ok(texts(toPirAdf(run, { key: 'INC-1', summary: 'Checkout slow' })).join('').includes(said));
+  // without `partly` the same readings are a fix that did not clear
+  assert.equal(fixLine({ ...fixCheck, partly: undefined }),
+    'After the team rolled back payment, still abnormal: cache memory, cache CPU. The fix did not clear it.');
+});
+
 test('the report says where the investigation ran: inside Atlassian for the team\'s telemetry, the lab for a drill', () => {
   const done = (kind) => JSON.stringify(toAdf({ phase: 'done', kind, verdict: { answer: 'cache', causes: [] } }));
   for (const kind of ['upload', 'sample', 'monitoring']) assert.match(done(kind), /inside Atlassian on Atlassian-hosted Claude/);
@@ -178,4 +193,17 @@ test('a verdict a person asked for anyway says that "how sure" was measured wher
   assert.ok(texts(toAdf(anyway)).join('').includes(note));
   assert.ok(toText(anyway).includes(note));
   assert.ok(!toText(DONE).includes(note));
+});
+
+test('a run from monitoring with a Loki says in the comment and to Rovo what it read of the logs, or that it read none and why', () => {
+  const run = { ...DONE, kind: 'monitoring', logs: { read: true, lines: 42, services: 3 } };
+  const read = '42 warning and error lines from 3 services, read from Loki up to just after the alarm, for Claude beside the metrics.';
+  assert.ok(texts(toAdf(run)).join('').includes(`Logs: ${read}`));
+  assert.ok(toText(run).split('\n').includes(`Logs: ${read}`));
+  const failed = { ...run, logs: { read: false, why: 'Loki answered 401: check its token in Sherlog settings.' } };
+  const notRead = 'Logs: not read, so this verdict rests on the metrics alone. Loki answered 401: check its token in Sherlog settings.';
+  assert.ok(texts(toAdf(failed)).join('').includes(notRead));
+  assert.ok(toText(failed).split('\n').includes(notRead));
+  // with no Loki in settings, nothing is said of logs at all
+  assert.equal(/Logs:/.test(texts(toAdf(DONE)).join('') + toText(DONE)), false);
 });

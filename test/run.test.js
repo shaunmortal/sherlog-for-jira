@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStore, readStore, runLocal, runStore, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { checkStore, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 import { beganAt } from '../src/deploys.js';
+import { SherlogError } from '../src/sherlog.js';
 
 const clock = () => { let t = 0; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
 const VERDICT = { type: 'verdict', answer: 'payments', escalation: null, ticket_note: 'note', customer_update: 'upd',
@@ -368,4 +369,108 @@ test("a fix check on the team's own store also outlines the charted reading as i
   // a reading the store no longer reports is not drawn; the check itself already says "no data now"
   const gone = await verifyStoreFix(store, DEMO.end, now, get, 0, { service: 'email', metric: 'no_such_metric' });
   assert.equal('after' in gone, false);
+});
+
+// --- "the outage's symptoms stopped": a fix check that does not clear, but whose symptoms did (fixFound) ----------
+
+const HEALTHY = { latency_ms: 50, error_rate: 0.02, cpu_pct: 20, memory_mb: 300 };
+const LOUD = { latency_ms: 500, error_rate: 0.6, cpu_pct: 90, memory_mb: 900 }; // far past any threshold
+/** api calls pay, and cache stands apart: every reading healthy but `loud` ('service metric'), loud for the last 30
+    ticks. `own`: each service's readings, when not all four. */
+const docOf = (loud, own = null) => ({ format: 'sherlog-incident/1', tick_seconds: 5, calls: { api: ['pay'], pay: [], cache: [] },
+  ...(own ? { metrics: Object.keys(HEALTHY).concat('disk') } : {}),
+  series: Object.fromEntries(['api', 'pay', 'cache'].map((s) => [s, Object.fromEntries((own?.[s] ?? Object.keys(HEALTHY)).map((m) => [m,
+    Array.from({ length: 120 }, (_, t) => (t >= 90 && loud.includes(`${s} ${m}`) ? (LOUD[m] ?? 9) : (HEALTHY[m] ?? 1)))]))])) });
+// pay's errors reach api; cache is warming up its memory, which slows nobody down
+const INCIDENT = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb']);
+
+test("a fix check whose symptoms stopped says so, and never clears: only another service's CPU or memory is still up", () => {
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf(['cache memory_mb']), null, 'pay'),
+    { cleared: false, partly: true, still_abnormal: ['cache memory_mb'], method: 'upload' });
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf(['cache memory_mb', 'cache cpu_pct']), null, 'pay').partly, true);
+  // everything back to normal is a verified fix, and nothing more
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf([]), null, 'pay'), { cleared: true, still_abnormal: [], method: 'upload' });
+});
+
+test("the symptoms did not stop while any latency or error rate is abnormal, or the rolled-back service's own readings", () => {
+  const partly = (after, service = 'pay', before = INCIDENT) => verifyFileFix(before, after, null, service).partly ?? false;
+  assert.equal(partly(docOf(['cache memory_mb', 'api latency_ms'])), false); // a latency anywhere
+  assert.equal(partly(docOf(['cache memory_mb', 'pay error_rate'])), false); // the errors themselves
+  assert.equal(partly(docOf(['cache memory_mb', 'pay cpu_pct'])), false); // the rolled-back service's own CPU
+  assert.equal(partly(docOf(['cache memory_mb']), 'cache'), false); // rolling back the decoy leaves its memory: its own
+  assert.equal(partly(docOf(['cache memory_mb']), null), false); // no service named
+  assert.equal(partly(docOf(['cache memory_mb']), 'ghost'), false); // a service the incident does not have
+  assert.equal(partly(docOf(['cache memory_mb']), 'constructor'), false); // nor one named like an object's own key
+  // the incident showed no latency or error rise: there were no symptoms to stop, and a CPU or memory fault goes on
+  assert.equal(partly(docOf(['cache memory_mb']), 'pay', docOf(['pay cpu_pct', 'cache memory_mb'])), false);
+  // a service whose own errors were up in the incident is not one that slows nobody down
+  assert.equal(partly(docOf(['api cpu_pct'])), false);
+});
+
+test('what is still abnormal elsewhere must be CPU or memory, read now, of a service that reports its latency or error rate', () => {
+  const own = { api: ['latency_ms', 'error_rate'], pay: ['latency_ms', 'error_rate', 'cpu_pct'], cache: ['memory_mb', 'cpu_pct', 'disk'] };
+  const before = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb'], own);
+  // cache reports no latency or error rate: whether it slows anyone down cannot be read
+  assert.equal(verifyFileFix(before, docOf(['cache memory_mb'], own), null, 'pay').partly, undefined);
+  const withRequests = { ...own, cache: ['latency_ms', 'memory_mb', 'disk'] };
+  const incident = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb'], withRequests);
+  assert.equal(verifyFileFix(incident, docOf(['cache memory_mb'], withRequests), null, 'pay').partly, true);
+  assert.equal(verifyFileFix(incident, docOf(['cache disk'], withRequests), null, 'pay').partly, undefined); // not CPU or memory
+  const gone = verifyFileFix(incident, docOf([], { ...withRequests, cache: ['latency_ms', 'disk'] }), null, 'pay');
+  assert.deepEqual([gone.still_abnormal, gone.partly], [['cache memory_mb (no data now)'], undefined]); // unseen is not stopped
+});
+
+// --- logs from an optional Loki beside the store (src/loki.js): read, or not, and the run goes on either way --------
+
+const LOKI = { url: 'https://logs.example.com', query: '{service_name="$service"}' };
+const ns = (tick) => String(BigInt((END - 595 + tick * 5) * 1000) * 1_000_000n); // a moment of tick `tick` of the 10 minutes read
+const lokiAnswering = (by, asked = []) => async (url) => {
+  asked.push(new URL(url));
+  const service = new URL(url).searchParams.get('query').match(/"(.*)"/)[1];
+  return { status: 'success', data: { resultType: 'streams', result: by[service] ? [{ stream: { service_name: service }, values: by[service] }] : [] } };
+};
+const quietLog = (t) => t.mock.method(console, 'log', () => {});
+
+test("with a Loki in settings, a run reads each service's warning and error lines up to just after the alarm, for Claude's logs tool", async () => {
+  const asked = [];
+  const lines = { db: [[ns(119), 'ERROR db: out of memory, too late to be read'], [ns(83), 'ERROR db: out of memory'], [ns(82), 'WARN db: heap at 95%'],
+    [ns(10), 'DEBUG db: vacuum done']] };
+  const script = [[toolCall('get_logs', { service: 'db' })],
+    [toolCall('submit_ranking', { causes: [{ service: 'db', fault_type: 'memory', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
+  const chat = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  const final = await runStore({ ...small, loki: LOKI }, END, chat, answersFrom(SMALL, END), null, async () => {}, clock(), false, false, lokiAnswering(lines, asked));
+  assert.deepEqual(asked.map((u) => u.searchParams.get('query')), ['{service_name="api"}', '{service_name="db"}']);
+  const alarm = readDoc(await readStore(small, END, answersFrom(SMALL, END))).alarm;
+  assert.equal(asked[0].searchParams.get('end'), ns(alarm + 5)); // up to the end of the tick Claude's tools read to: the alarm + 4
+  assert.deepEqual(final.logs, { read: true, lines: 2, services: 1 });
+  assert.equal(final.verdict.answer, 'db'); // the logs tool's lines cite db twice, so the verifier accepts it from them
+  assert.match(final.trail.find((c) => c.call === 'get_logs(db)').saw, /^2 WARN\/ERROR and 0 INFO lines in the last \d+ min; newest 2:$/);
+  assert.doesNotMatch(JSON.stringify(final), /out of memory|heap/); // what is kept quotes no log line of its own
+});
+
+test('a Loki that fails leaves the run on the metrics, and the run says the logs were not read, and why', async (t) => {
+  quietLog(t);
+  const store = { ...small, loki: LOKI };
+  const failing = async () => { throw new SherlogError('Loki answered 401: check its token in Sherlog settings.'); };
+  const final = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false, failing);
+  assert.equal(final.verdict.answer, 'db');
+  assert.deepEqual(final.logs, { read: false, why: 'Loki answered 401: check its token in Sherlog settings.' });
+  const metric = async () => ({ status: 'success', data: { resultType: 'matrix', result: [] } });
+  const wrong = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false, metric);
+  assert.match(wrong.logs.why, /^The LogQL gave a matrix result, not log lines/);
+  const thrown = await runStore(store, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false,
+    async () => { throw 'socket hang up'; });
+  assert.deepEqual(thrown.logs, { read: false, why: 'socket hang up' });
+});
+
+test('with no Loki, from the demo store, or with no alarm to investigate, Loki is never asked', async () => {
+  const never = async (url) => { throw new Error(`asked ${url}`); };
+  const plain = await runStore(small, END, answering('db', 'memory'), answersFrom(SMALL, END), null, async () => {}, clock(), false, false, never);
+  assert.equal(plain.logs, undefined);
+  const demo = await runStore({ url: 'https://sherlog-jade.vercel.app/demo/prometheus', demo: true, loki: LOKI }, DEMO.end, answering('email', 'error_rate'),
+    recorded(DEMO), async () => ({ root: 'email', fault: 'errors' }), async () => {}, clock(), false, false, never);
+  assert.equal(demo.logs, undefined);
+  const calm = { series: { api: { latency_ms: flat(20), error_rate: flat(0), cpu_pct: flat(250), memory_mb: flat(300) }, db: { cpu_pct: flat(40), memory_mb: flat(100) } } };
+  await assert.rejects(runStore({ ...small, loki: LOKI }, END, answering('db', 'memory'), answersFrom(calm, END), null, async () => {}, clock(), false, false, never),
+    /No alarm fired/);
 });

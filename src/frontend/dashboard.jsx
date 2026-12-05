@@ -37,7 +37,8 @@ function Totals({ runs }) {
         detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)${t.nothingStoodOut ? `; nothing stood out in ${t.nothingStoodOut}` : ''}`} />
       <Share part={t.truthRight} of={t.truthKnown} label="Right where the truth is known" detail="first suspect = what was really broken (lab, demo)" />
       <Share part={t.proved} of={t.rolledBack} label="Proved by a real rollback" detail="the outage stopped" />
-      <Share part={t.fixVerified} of={t.fixChecked} label="Fixes verified" detail="after the team's rollback" />
+      <Share part={t.fixVerified} of={t.fixChecked} label="Fixes verified"
+        detail={`after the team's rollback${t.fixPartly ? `; symptoms stopped in ${t.fixPartly}, not verified` : ''}`} />
       <Share part={t.confirmed} of={t.reviewed} label="Confirmed by the team" detail="of the verdicts the team reviewed" />
       {t.duel && <Stat value={`${t.duel.sherlog} : ${t.duel.moriarty}`} label="Sherlog vs Moriarty" detail="duels on the real system" />}
     </Inline>
@@ -54,9 +55,10 @@ function rowOf(run) {
     cells: [
       cell('issue', <Stack space="space.0"><Link href={`/browse/${r.issueKey}`}>{r.issueKey}</Link><Text size="small">{run.summary}</Text></Stack>),
       cell('what', r.what),
-      // the root cause is a finding, not good news, so neutral; a hand-over waits on a person; only the proof is green
+      // the root cause is a finding, not good news, so neutral; a hand-over waits on a person; only the proof is green,
+      // and symptoms that stopped wait on a person too
       cell('verdict', <Lozenge appearance={!r.answered && run.phase === 'done' ? 'moved' : 'default'}>{r.verdict}</Lozenge>),
-      cell('proof', r.proof === 'n/a' ? 'n/a' : <Lozenge appearance={r.proved ? 'success' : 'removed'}>{r.proof}</Lozenge>),
+      cell('proof', r.proof === 'n/a' ? 'n/a' : <Lozenge appearance={r.proved ? 'success' : r.partly ? 'moved' : 'removed'}>{r.proof}</Lozenge>),
       cell('team', r.team),
       cell('review', r.review ? <Link href={r.review} openNewTab>Open</Link> : 'n/a'),
       cell('when', r.when ? new Date(r.when).toLocaleString() : ''),

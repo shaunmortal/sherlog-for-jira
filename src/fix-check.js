@@ -71,7 +71,7 @@ export async function verifyFix(issueKey, auto = null) {
   const { store, token } = connected;
   // the demo store has no "now" of its own: its outage is replayed with the service rolled back, in the app
   const found = store.demo ? await verifyDemoFix(end, run.verdict.answer)
-    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard, run.reading);
+    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard, run.reading, run.verdict.answer);
   return keepFix(issueKey, run, found, { auto, ownReadings: !store.demo });
 }
 
@@ -79,8 +79,9 @@ export async function verifyFix(issueKey, auto = null) {
     request, whatever it was read from. `ownReadings`: it read the team's own readings, whose outline after the
     rollback goes beside the charted reading. */
 async function keepFix(issueKey, run, found, { auto = null, ownReadings = true } = {}) {
-  const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
-    stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
+  // `partly`: the outage's symptoms stopped, said as such and never a verified fix (src/run.js symptomsStopped)
+  const fixCheck = { at: Date.now(), cleared: !!found.cleared, ...(found.partly ? { partly: true } : {}), service: run.verdict.answer,
+    method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
@@ -134,7 +135,7 @@ export async function verifyAttachedFix(attachedTo, attachmentId, doc) {
   if (JSON.stringify(before?.series) === JSON.stringify(after.doc.series)) {
     return { error: "This file holds the incident's own 10 minutes again, not the 10 minutes after the rollback." };
   }
-  const found = verifyFileFix(before, after.doc, run.reading);
+  const found = verifyFileFix(before, after.doc, run.reading, run.verdict.answer);
   // two deliveries in the same instant: the file is claimed in one storage step that hands back what it replaced
   const replaced = await kvs.set(afterFileKey(attachmentId), { issueKey: incident }, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
   if (replaced?.value) return { repeat: true };

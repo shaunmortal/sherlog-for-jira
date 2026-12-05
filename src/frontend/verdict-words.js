@@ -42,10 +42,16 @@ export function checksOf(run) {
   const k = v.blast?.explained?.length || 0;
   if (n) checks.push({ label: `Explains ${explainsWords(v.blast)}`, ok: k >= n ? true : null });
   if (run.rollback) checks.push(run.rollback.proves ? pass('Rollback stopped the outage') : fail('Rollback did not stop the outage'));
-  if (run.fixCheck) checks.push(run.fixCheck.cleared ? pass('Fix verified') : fail('Fix did not clear it'));
+  if (run.fixCheck) checks.push(fixCheckOf(run.fixCheck));
   const handoff = handoffOf(run);
   if (handoff) checks.push(pass(`Re-checked by ${modelName(handoff.to)}`));
   return checks;
+}
+
+/** The fix check as a check: verified, or not; the outage's symptoms stopping is neither, a fact to look into. */
+function fixCheckOf(fix) {
+  if (fix.cleared) return pass('Fix verified');
+  return fix.partly ? { label: 'Symptoms stopped, fix not verified', ok: null } : fail('Fix did not clear it');
 }
 
 /** Why a second model looked: "Checked twice: Claude Haiku's first answer did not stand (…), so Claude Opus …". */
@@ -308,7 +314,7 @@ export function readingSentence(reading, fixCheck) {
   const alarm = now === undefined ? '' : ` and ${level(metric, now)} just after the alarm, when Sherlog read it`;
   let then = '';
   if (after?.length) then = ` After the rollback it read about ${level(metric, after.at(-1))}.`;
-  else if (fixCheck?.method === 'replay') then = ' The demo store proves a fix by replaying the outage, which gives no readings to draw after it.';
+  else if (fixCheck?.method === 'replay') then = ' The demo store checks a fix by replaying the outage, which gives no readings to draw after it.';
   return `${capital(metricWord(metric))} of ${service} was about ${level(metric, normal)} when healthy${alarm}. `
     + `By the end of the incident's 10 minutes it was about ${level(metric, before.at(-1))}.${then}`;
 }

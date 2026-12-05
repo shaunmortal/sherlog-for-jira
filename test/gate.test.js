@@ -1,8 +1,9 @@
 // The optional resolve gate's decision, from the stored run and any sign-off: it refuses only while Sherlog's answer
-// from monitoring waits on its fix check, and lets everything else through, a storage failure included.
+// from monitoring waits on its fix check, and lets everything else through, a storage failure included unless a Jira
+// admin set it to fail closed. Under separation of duties a sign-off counts only when someone else resolves.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkResolve, cleanReason, gateDecision, needsFixCheck } from '../src/gate.js';
+import { checkResolve, cleanReason, gateDecision, gateMode, needsFixCheck } from '../src/gate.js';
 
 const ANSWERED = { kind: 'monitoring', phase: 'done', requestId: 'R1', verdict: { answer: 'checkout', causes: [] } };
 const SIGNED = { by: 'Ada', at: 1, reason: 'Rolled back by hand and watched the graphs', requestId: 'R1' };
@@ -34,6 +35,10 @@ test('a refusal says what Sherlog found and the next step in its panel', () => {
   assert.match(words(ANSWERED), /named checkout as the root cause.*request the rollback, then Verify the fix, or choose Resolve without the fix check/);
   assert.match(words({ ...ANSWERED, rollbackKey: 'INC-2' }), /click Verify the fix/);
   assert.match(words({ ...ANSWERED, rollbackKey: 'INC-2', fixCheck: { cleared: false } }), /still going after the rollback of checkout.*click Check again/);
+  // symptoms stopped but something else still abnormal: still held, and said as it is, not as "still going"
+  const partly = words({ ...ANSWERED, rollbackKey: 'INC-2', fixCheck: { cleared: false, partly: true } });
+  assert.match(partly, /^After the rollback of checkout, Sherlog's fix check found the outage's symptoms stopped but other readings still abnormal, so it has not verified the fix\. .*click Check again/);
+  assert.doesNotMatch(partly, /still going/);
 });
 
 test('the gate lets the transition through when storage cannot be read, and reads a sign-off only when it matters', async (t) => {
@@ -54,4 +59,77 @@ test('a sign-off reason is a trimmed sentence, kept short', () => {
   assert.equal(cleanReason(42), null);
   assert.equal(cleanReason('  Rolled back by hand  '), 'Rolled back by hand');
   assert.equal(cleanReason('x'.repeat(900)).length, 500);
+});
+
+// --- the stricter mode a Jira admin can turn on in settings -------------------------------------------------------
+
+const STRICT = { gateFailsClosed: true, gateSeparateDuties: true };
+const UNREADABLE = 'Sherlog could not read its record of this work item just now, and your Jira admin set its resolve gate '
+  + 'to fail closed, so it stays open. Try again in a minute. If it keeps happening, a Jira admin can turn off "fail closed" '
+  + 'in Sherlog settings.';
+const SAME_PERSON = "This incident was signed off without Sherlog's fix check, and your Jira admin requires someone other "
+  + 'than the person who signed off to resolve it. Ask a teammate to resolve it.';
+const SIGNER_UNKNOWN = 'Sherlog cannot tell who signed off on this incident: Jira has no comment recording it. Your Jira admin '
+  + 'requires someone other than the person who signed off to resolve it, so it stays open until Sherlog\'s fix check '
+  + 'clears it, or a Jira admin turns off separation of duties in Sherlog settings.';
+
+test('the stricter mode is off unless an admin turned each part on, as true', () => {
+  for (const kept of [undefined, null, {}, { gateFailsClosed: 'yes', gateSeparateDuties: 1 }]) {
+    assert.deepEqual(gateMode(kept), { failsClosed: false, separate: false });
+  }
+  assert.deepEqual(gateMode(STRICT), { failsClosed: true, separate: true });
+  assert.deepEqual(gateMode({ gateFailsClosed: true }), { failsClosed: true, separate: false });
+  assert.deepEqual(gateMode({ gateSeparateDuties: true }), { failsClosed: false, separate: true });
+});
+
+test('failing closed, a record that cannot be read keeps the work item open, with the next step, and is logged', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const failure = new Error('storage unavailable');
+  const broken = async () => { throw failure; };
+  const closed = { readMode: async () => ({ gateFailsClosed: true }) };
+  const refusal = { result: false, errorMessage: UNREADABLE };
+  assert.deepEqual(await checkResolve(broken, async () => null, closed), refusal); // the run
+  assert.deepEqual(await checkResolve(async () => ANSWERED, broken, closed), refusal); // its sign-off
+  assert.deepEqual(await checkResolve(async () => ANSWERED, async () => SIGNED, { ...closed, readMode: async () => STRICT, readSigner: broken, resolver: 'u2' }), refusal);
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), Array(3).fill(['sherlog resolve gate kept the work item open after an error', failure]));
+  // what can be read still decides: nothing to wait on goes through, and so does a sign-off
+  assert.deepEqual(await checkResolve(async () => null, broken, closed), { result: true });
+  assert.deepEqual(await checkResolve(async () => ANSWERED, async () => SIGNED, closed), { result: true });
+  assert.equal(logged.mock.callCount(), 3);
+});
+
+test('settings that cannot be read are the defaults: the gate cannot know it was asked to fail closed, so it fails open', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const failure = new Error('storage unavailable');
+  const broken = async () => { throw failure; };
+  assert.deepEqual(await checkResolve(broken, broken, { readMode: broken }), { result: true });
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['sherlog resolve gate could not read its settings, so it fails open', failure],
+    ['sherlog resolve gate let the transition through after an error', failure]]);
+  assert.equal((await checkResolve(async () => ANSWERED, async () => null, { readMode: broken })).result, false); // still the gate
+});
+
+test('under separation of duties a sign-off counts only when Jira says someone else signed it, and who is resolving', async () => {
+  const asked = [];
+  const strict = (signer, resolver) => ({ readMode: async () => STRICT, readSigner: async (s) => { asked.push(s); return signer; }, resolver });
+  const decide = async (signer, resolver, signoff = SIGNED) => checkResolve(async () => ANSWERED, async () => signoff, strict(signer, resolver));
+  assert.deepEqual(await decide('signer', 'resolver'), { result: true });
+  assert.deepEqual(asked, [SIGNED]); // Jira is asked about this sign-off
+  assert.deepEqual(await decide('same', 'same'), { result: false, errorMessage: SAME_PERSON });
+  assert.deepEqual(await decide('signer', undefined), { result: false, errorMessage: SAME_PERSON }); // Jira did not say who resolves
+  assert.deepEqual(await decide(null, 'resolver'), { result: false, errorMessage: SIGNER_UNKNOWN }); // its comment is gone
+  asked.length = 0;
+  // no sign-off on this run: the refusal as ever, and nobody is asked who signed
+  assert.match((await decide('signer', 'resolver', { ...SIGNED, requestId: 'R0' })).errorMessage, /named checkout as the root cause/);
+  assert.equal((await decide('signer', 'resolver', null)).result, false);
+  // the fix verified: no sign-off needed, so nobody is asked either
+  assert.deepEqual(await checkResolve(async () => ({ ...ANSWERED, rollbackKey: 'INC-2', fixCheck: { cleared: true } }), async () => SIGNED, strict('same', 'same')), { result: true });
+  assert.deepEqual(asked, []);
+  // turned off, the person who signed off may resolve, and Jira is not asked
+  const lenient = { readMode: async () => ({ gateFailsClosed: true }), readSigner: async (s) => { asked.push(s); return 'same'; }, resolver: 'same' };
+  assert.deepEqual(await checkResolve(async () => ANSWERED, async () => SIGNED, lenient), { result: true });
+  assert.deepEqual(asked, []);
+  // the decision alone: separation of duties is only about a sign-off that counts
+  assert.deepEqual(gateDecision(ANSWERED, SIGNED, { signer: 'a', resolver: 'b' }), { result: true });
+  assert.deepEqual(gateDecision(ANSWERED, SIGNED, { signer: 'a', resolver: 'a' }), { result: false, errorMessage: SAME_PERSON });
+  assert.deepEqual(gateDecision(ANSWERED, SIGNED, null), { result: true });
 });

@@ -1,66 +1,66 @@
-{"case_id":"demo-1","rolled_back":"frontend","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"recommend","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"checkout","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"shipping","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"catalog","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"cart","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"payment","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"email","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"currency","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"db","root":"cache","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
-{"case_id":"demo-1","rolled_back":"cache","root":"cache","stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"demo-2","rolled_back":"frontend","root":"frontend","stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"demo-2","rolled_back":"recommend","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"checkout","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"shipping","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"catalog","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"cart","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"payment","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"email","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"currency","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"db","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-2","rolled_back":"cache","root":"frontend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
-{"case_id":"demo-3","rolled_back":"frontend","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"recommend","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"checkout","root":"checkout","stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"demo-3","rolled_back":"shipping","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"catalog","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"cart","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"payment","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"email","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"currency","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"db","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-3","rolled_back":"cache","root":"checkout","stopped":false,"cleared":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
-{"case_id":"demo-4","rolled_back":"frontend","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"recommend","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"checkout","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"shipping","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"catalog","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"cart","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"payment","root":"payment","stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"demo-4","rolled_back":"email","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"currency","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"db","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-4","rolled_back":"cache","root":"payment","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
-{"case_id":"demo-5","rolled_back":"frontend","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"recommend","root":"recommend","stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"demo-5","rolled_back":"checkout","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"shipping","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"catalog","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"cart","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"payment","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"email","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"currency","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"db","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-5","rolled_back":"cache","root":"recommend","stopped":false,"cleared":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
-{"case_id":"demo-6","rolled_back":"frontend","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"recommend","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"checkout","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"shipping","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"catalog","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"cart","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"payment","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"email","root":"email","stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"demo-6","rolled_back":"currency","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"db","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
-{"case_id":"demo-6","rolled_back":"cache","root":"email","stopped":false,"cleared":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-1","rolled_back":"frontend","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"recommend","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"checkout","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"shipping","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"catalog","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"cart","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"payment","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"email","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"currency","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"db","root":"cache","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","cart latency_ms","cache latency_ms","cache memory_mb"]}
+{"case_id":"demo-1","rolled_back":"cache","root":"cache","stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"demo-2","rolled_back":"frontend","root":"frontend","stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"demo-2","rolled_back":"recommend","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"checkout","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"shipping","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"catalog","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"cart","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"payment","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"email","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"currency","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"db","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-2","rolled_back":"cache","root":"frontend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","frontend memory_mb"]}
+{"case_id":"demo-3","rolled_back":"frontend","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"recommend","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"checkout","root":"checkout","stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"demo-3","rolled_back":"shipping","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"catalog","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"cart","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"payment","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"email","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"currency","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"db","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-3","rolled_back":"cache","root":"checkout","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout latency_ms","checkout memory_mb"]}
+{"case_id":"demo-4","rolled_back":"frontend","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"recommend","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"checkout","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"shipping","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"catalog","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"cart","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"payment","root":"payment","stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"demo-4","rolled_back":"email","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"currency","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"db","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-4","rolled_back":"cache","root":"payment","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","payment error_rate"]}
+{"case_id":"demo-5","rolled_back":"frontend","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"recommend","root":"recommend","stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"demo-5","rolled_back":"checkout","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"shipping","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"catalog","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"cart","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"payment","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"email","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"currency","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"db","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-5","rolled_back":"cache","root":"recommend","stopped":false,"cleared":false,"partly":false,"still_abnormal":["frontend latency_ms","recommend latency_ms","recommend cpu_pct"]}
+{"case_id":"demo-6","rolled_back":"frontend","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"recommend","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"checkout","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"shipping","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"catalog","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"cart","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"payment","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"email","root":"email","stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"demo-6","rolled_back":"currency","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"db","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}
+{"case_id":"demo-6","rolled_back":"cache","root":"email","stopped":false,"cleared":false,"partly":false,"still_abnormal":["checkout error_rate","email error_rate"]}

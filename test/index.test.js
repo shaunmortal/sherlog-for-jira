@@ -726,6 +726,84 @@ test('a sign-off is refused when nothing waits on the fix check, and not saved w
   assert.equal(store.get('signoff:INC-3'), undefined);
 });
 
+test('the resolve gate notes when it last ran, on which work item and what it decided; a failure to note it changes nothing', async (t) => {
+  store.set('run:INC-3', UNVERIFIED);
+  const before = Date.now();
+  assert.equal((await index.fixGate(transition('INC-3'))).result, false);
+  const seen = store.get('gate:seen');
+  assert.deepEqual({ ...seen, at: undefined }, { issueKey: 'INC-3', at: undefined, result: false });
+  assert.ok(seen.at >= before && seen.at <= Date.now());
+  assert.deepEqual(await index.fixGate(transition('INC-404')), { result: true });
+  assert.deepEqual({ ...store.get('gate:seen'), at: undefined }, { issueKey: 'INC-404', at: undefined, result: true });
+  const logged = t.mock.method(console, 'error', () => {});
+  const failure = new Error('storage unavailable');
+  t.mock.method(store, 'set', () => { throw failure; });
+  assert.equal((await index.fixGate(transition('INC-3'))).result, false);
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['sherlog resolve gate could not note that it ran', failure]]);
+});
+
+test('failing closed, set by a Jira admin, the gate keeps a work item open when its record cannot be read', async (t) => {
+  store.set('run:INC-3', { ...UNVERIFIED, rollbackKey: 'INC-4', fixCheck: { cleared: true } });
+  const read = Map.prototype.get.bind(store);
+  let unreadable = 'run:';
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(store, 'get', (key) => { if (key.startsWith(unreadable)) throw new Error('storage unavailable'); return read(key); });
+  assert.deepEqual(await index.fixGate(transition('INC-3')), { result: true }); // the default: through
+  store.set('source', { url: DEMO_URL, demo: true, auto: true, gateFailsClosed: true });
+  const refused = await index.fixGate(transition('INC-3'));
+  assert.equal(refused.result, false);
+  assert.match(refused.errorMessage, /^Sherlog could not read its record of this work item just now, and your Jira admin set its resolve gate to fail closed/);
+  unreadable = ''; // its settings too: it cannot know
+  assert.deepEqual(await index.fixGate(transition('INC-3')), { result: true });
+});
+
+test('under separation of duties Jira says who signed off, from the comment, so Sherlog keeps no account ID', async (t) => {
+  store.set('run:INC-3', UNVERIFIED);
+  store.set('source', { url: DEMO_URL, demo: true, auto: true, gateSeparateDuties: true });
+  const asked = [];
+  const ada = { id: '7', author: { accountId: 'acc-123', displayName: 'Ada Lovelace' } };
+  let [posted, read] = [() => ok(ada, 201), () => ok(ada)];
+  jira = async (path, opts = {}, as) => {
+    if (String(path).endsWith('/comment') && opts.method === 'POST') return posted();
+    asked.push({ path: String(path), as });
+    return read();
+  };
+  assert.deepEqual(await call('signoff:get', {}, 'INC-3'), { signoff: null, separate: true }); // the panel says so before
+  await call('signoff', { reason: 'Rolled back by hand; the graphs are flat' }, 'INC-3');
+  assert.equal(store.get('signoff:INC-3').commentId, '7');
+  assert.equal(JSON.stringify(store.get('signoff:INC-3')).includes('acc-123'), false);
+  assert.equal((await call('signoff:get', {}, 'INC-3')).separate, true);
+  const by = (accountId) => index.fixGate({ ...transition('INC-3'), user: { accountId } });
+  const same = await by('acc-123');
+  assert.equal(same.result, false);
+  assert.match(same.errorMessage, /requires someone other than the person who signed off to resolve it/);
+  assert.deepEqual(asked, [{ path: '/rest/api/3/issue/INC-3/comment/7', as: 'app' }]);
+  assert.deepEqual(await by('acc-456'), { result: true });
+  const unknown = /^Sherlog cannot tell who signed off on this incident/;
+  read = () => ok({}, 404); // the comment deleted: Jira no longer says who signed off
+  assert.match((await by('acc-456')).errorMessage, unknown);
+  read = () => ok({ id: '7' }); // nor when it names no author
+  assert.match((await by('acc-456')).errorMessage, unknown);
+  posted = () => ok({}, 201); // a comment Jira gave no ID: nothing to ask Jira about
+  await call('signoff', { reason: 'Rolled back by hand; the graphs are flat' }, 'INC-3');
+  assert.deepEqual([store.get('signoff:INC-3').commentId, store.get('signoff:INC-3').by], [null, null]);
+  asked.length = 0;
+  assert.match((await by('acc-456')).errorMessage, unknown);
+  assert.deepEqual(asked, []);
+  posted = () => ok(ada, 201);
+  await call('signoff', { reason: 'Rolled back by hand; the graphs are flat' }, 'INC-3');
+  read = () => ok(ada);
+  t.mock.method(console, 'error', () => {});
+  read = () => ok({}, 500); // Jira cannot answer: a failure to read, so through unless failing closed
+  assert.deepEqual(await by('acc-456'), { result: true });
+  store.set('source', { url: DEMO_URL, demo: true, auto: true, gateSeparateDuties: true, gateFailsClosed: true });
+  assert.match((await by('acc-456')).errorMessage, /fail closed/);
+  store.set('source', { url: DEMO_URL, demo: true, auto: true }); // turned off: whoever signed off may resolve
+  asked.length = 0;
+  assert.deepEqual(await by('acc-123'), { result: true });
+  assert.deepEqual(asked, []);
+});
+
 // --- the call graph found by itself, and which deploy to roll back (src/callgraph.js, src/deploys.js) ------------
 
 test('"Find who calls whom" is for an admin: the approved store is read with its token, and calls come back to read, unsaved', async () => {

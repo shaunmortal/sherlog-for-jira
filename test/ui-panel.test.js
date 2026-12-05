@@ -3,7 +3,7 @@
 // progress and an error, and what their clicks send.
 import { test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
+import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING, answer, calls, openPage, settle, textOf } from './ui-render.js';
 import { LATE_RECORD, QUIET_RECORD } from '../src/frontend/verdict-words.js';
 import { cleanFeedback } from '../src/feedback.js';
 import { slim } from '../src/dashboard.js';
@@ -25,7 +25,8 @@ async function verdictOf(run, more = {}) {
   return { panel, line };
 }
 
-const HOW_SURE = 'How sure, and from what';
+const HOW_SURE = 'Show how sure, and from what';
+const HIDE_HOW_SURE = 'Hide how sure, and from what';
 
 test('a finished verdict opens with one line and the checks it passed; what how sure has meant on real outages is one click away', async () => {
   const { panel, line } = await verdictOf(DONE);
@@ -38,8 +39,8 @@ test('a finished verdict opens with one line and the checks it passed; what how 
   assert.ok(!panel.text().includes(calibration));
   await panel.click(HOW_SURE);
   const words = panel.text().split('\n');
-  assert.deepEqual(words.slice(words.indexOf(HOW_SURE), words.indexOf(HOW_SURE) + 3),
-    [HOW_SURE, calibration, 'Sherlog investigation of a sample outage: an online shop where checkout is slow.']);
+  assert.deepEqual(words.slice(words.indexOf(HIDE_HOW_SURE), words.indexOf(HIDE_HOW_SURE) + 3),
+    [HIDE_HOW_SURE, calibration, 'Sherlog investigation of a sample outage: an online shop where checkout is slow.']);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
   // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
   assert.ok(panel.buttons().includes('Investigate again, try a demo'));
@@ -200,16 +201,17 @@ test('above the fold: the line with how sure and its one button, what the step d
   const closed = () => !panel.text().includes(calibration) && !panel.text().includes(provenance);
   const [disclosure] = panel.rowOf(HOW_SURE);
   assert.deepEqual(disclosure, [HOW_SURE, 'subtle']);
-  const chevron = () => panel.all('Button').find((b) => b.props.iconAfter).props.iconAfter;
+  // the state is in the button's name, with no icon whose glyph name a screen reader would read out with it
+  const toggle = () => panel.all('Button').find((b) => /how sure, and from what$/.test(panel.within(b).text()));
   assert.ok(closed(), 'closed at first');
-  assert.equal(chevron(), 'chevron-down');
+  assert.equal(toggle().props.iconAfter, undefined);
 
   await panel.click(HOW_SURE);
   const words = panel.text().split('\n');
-  assert.deepEqual(words.slice(words.indexOf(HOW_SURE), words.indexOf(HOW_SURE) + 3), [HOW_SURE, calibration, provenance]);
-  assert.equal(chevron(), 'chevron-up');
+  assert.deepEqual(words.slice(words.indexOf(HIDE_HOW_SURE), words.indexOf(HIDE_HOW_SURE) + 3), [HIDE_HOW_SURE, calibration, provenance]);
+  assert.ok(!panel.buttons().includes(HOW_SURE));
 
-  await panel.click(HOW_SURE);
+  await panel.click(HIDE_HOW_SURE);
   assert.ok(closed(), 'closed again');
   // after it, the quiet actions side by side in one row, never lines of their own between sections
   assert.deepEqual(panel.rowOf('Skip to the post-incident review'),
@@ -242,6 +244,18 @@ test("once the fix is verified, the one next step is Write the review, under the
   assert.equal(words.indexOf('Write the review'), words.indexOf('Confluence space') + 1, 'the button comes right under the picker');
   assert.deepEqual(panel.messages()[0], { title: 'The fix is verified', appearance: 'success',
     text: 'After the team rolled back payment, every reading is back to normal: the fix worked.' });
+});
+
+test("once the outage's symptoms stopped, the panel says what is still abnormal elsewhere, verifies nothing, and offers Check again", async () => {
+  const partly = { ...VERIFIED, cleared: false, partly: true, stillAbnormal: ['cache memory'] };
+  const { panel, line } = await verdictOf({ ...DEPLOYED, rollbackKey: 'OPS-42', fixCheck: partly });
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Check again']);
+  assert.deepEqual(panel.messages()[0], { title: "The outage's symptoms stopped", appearance: 'information',
+    text: "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving." });
+  // among the verdict's checks: a fact, with no tick or cross, never the green of a verified fix
+  const check = panel.all('Lozenge').find((l) => textOf(l).includes('Symptoms stopped'));
+  assert.deepEqual([textOf(check), check.props.appearance], ['Symptoms stopped, fix not verified', 'default']);
+  assert.ok(panel.buttons().includes('Resolve without the fix check'), 'the resolve gate still waits, so the sign-off stays');
 });
 
 test('while Sherlog works: where it is, what it is doing, and the no-AI first look, with no controls to start again', async () => {
@@ -439,4 +453,12 @@ test('seen before sits under the verdict and the checks it passed, above its tab
   const seen = words.indexOf("Seen before: payment's error rate, 1 earlier incident");
   assert.ok(seen > words.indexOf('✓ Evidence checked by code'), words.join('\n'));
   assert.ok(seen < words.indexOf('Why'), words.join('\n'));
+});
+
+test('a run from monitoring with a Loki says beside its call graph what it read of the logs, or that it read none and why', async () => {
+  const read = await verdictOf({ ...FROM_MONITORING, logs: { read: true, lines: 42, services: 3 } });
+  assert.match(read.panel.text(), /^Logs: 42 warning and error lines from 3 services, read from Loki up to just after the alarm, for Claude beside the metrics\.$/m);
+  const failed = await verdictOf({ ...FROM_MONITORING, logs: { read: false, why: 'Loki answered 401: check its token in Sherlog settings.' } });
+  assert.match(failed.panel.text(), /^Logs: not read, so this verdict rests on the metrics alone\. Loki answered 401: check its token in Sherlog settings\.$/m);
+  assert.doesNotMatch((await verdictOf(FROM_MONITORING)).panel.text(), /^Logs:/m);
 });

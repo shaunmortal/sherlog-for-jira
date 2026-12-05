@@ -22,7 +22,7 @@ import { stillAbnormal } from './engine/checks.js';
 
 export const WEAK_Z = 10;
 export const CALM_Z = 30;
-const REQUESTS = ['latency_ms', 'error_rate'];
+export const REQUESTS = ['latency_ms', 'error_rate']; // a service's request readings: what its callers feel
 // what the rule did, as its records give (a test keeps these equal): on the recordings held out when it was set, of
 // the quiet windows whose alarm fired, how many it stopped, and of the real outages, how many it stopped wrongly; and
 // of all 252 outages read with their start stated a minute late, how many of those whose alarm fired it stopped

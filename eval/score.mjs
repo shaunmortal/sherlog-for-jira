@@ -80,6 +80,16 @@ function appPathBands(rows, truth) {
   return bands(rows.map((r) => ({ case_id: r.case_id, causes: r.confidence == null ? [] : [{ service: r.top, confidence: r.confidence }] })), truth);
 }
 
+/** The app's path with each case's own logs served by a fake Loki (eval/live.mjs --logs): the same 60 outages as the
+    metrics-only runs with the call graph, against those runs and against the no-AI rule on the same cases. */
+function appPathLogs(truth) {
+  const rows = folded(load('re2-app-path-logs.jsonl'));
+  const metrics = folded(load('re2-app-path.jsonl')).filter((r) => r.graph === true);
+  const rule = rows.map((r) => ({ case_id: r.case_id, top: fold(r.rule_top) }));
+  return { ...appPath(rows, truth), vsMetrics: paired(rows, metrics, truth), vsRule: paired(rows, rule, truth),
+    bands: appPathBands(rows, truth), cost: costs(rows), withLines: rows.filter((r) => r.log_lines > 0).length };
+}
+
 /** "Nothing stands out" (src/nothing-stands-out.js) on the app's path, no AI: per set, of the cases whose alarm fired,
     how many it stopped, on the 60 its thresholds were chosen on (design), on the rest (held out) and on all; and what
     the stopped runs would have been, from the investigations on record. `ai`, Claude on the quiet windows and hidden
@@ -189,7 +199,8 @@ export function aiControls(rows = existsSync(new URL('controls-ai.jsonl', DIR)) 
 
 /** The fix check (eval/fixcheck.mjs) on windows whose outage had stopped or had not (unknown ones left out): how
     often it said the outage stopped, how often wrongly (a false clear), how often it said not stopped of one that had
-    (a false alarm), and how often it refused to judge, for want of a healthy baseline. */
+    (a false alarm), and how often it refused to judge, for want of a healthy baseline. Of those it did not clear,
+    how often it said the outage's symptoms stopped (never a clear): after a fix, and wrongly. */
 export function fixChecks(rows) {
   const judged = rows.filter((r) => r.stopped !== null);
   const notStopped = judged.filter((r) => !r.stopped);
@@ -200,6 +211,8 @@ export function fixChecks(rows) {
     clears: judged.filter((r) => r.cleared).length,
     falseClears: notStopped.filter((r) => r.cleared).length,
     falseAlarms: stopped.filter((r) => r.cleared === false).length,
+    symptomsStopped: stopped.filter((r) => r.cleared === false && r.partly).length,
+    falseSymptoms: notStopped.filter((r) => r.cleared === false && r.partly).length,
   };
 }
 
@@ -228,6 +241,7 @@ export function figures() {
       appPath: Object.fromEntries([['graph', true], ['noGraph', false]].map(([k, g]) =>
         [k, appPath(folded(load('re2-app-path.jsonl')).filter((r) => r.graph === g), re2)])),
       appPathBands: appPathBands(folded(load('re2-app-path.jsonl')), re2),
+      appPathLogs: appPathLogs(re2),
       controls: controls(re2),
       controlsAi: aiControls(),
       nothingStandsOut: nothingFigures(re2),

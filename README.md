@@ -9,7 +9,7 @@ explains why not the others, and checks your fix after the rollback.**
 |---|---|
 | **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
 | **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
-| **What is measured** | On held-out real outages, the true cause first in 92.5% of 252 with logs, and in 80% of 60 from metrics alone with the call graph, as this app reads your monitoring; there it named a wrong service on its own 2 times in 60, a no-AI rule 11. CI recomputes every figure from the committed records. |
+| **What is measured** | On held-out real outages, the true cause first in 92.5% of 252 with logs, and in 80% of 60 from metrics alone with the call graph, as this app reads your monitoring without Loki, 90% with Loki's logs; from metrics alone it named a wrong service on its own 2 times in 60, a no-AI rule 11. CI recomputes every figure from the committed records. |
 
 An outage starts and an Incident is opened in Jira. Before anyone opens it, Sherlog reads the team's monitoring, and
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
@@ -27,7 +27,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
 [The incident loop](#the-incident-loop) · [Who it is for](#who-it-is-for-and-what-it-costs) · [How accurate is it](#how-accurate-is-it) ·
 [Where your data goes](#where-your-data-goes) · [How it is built](#how-it-is-built) · [Modules](#modules) · [Connect your monitoring](#connect-your-monitoring) ·
-[Tests and CI](#tests-and-ci) · [Develop](#develop)
+[Forge-only edition](#forge-only-edition-runs-on-atlassian) · [Tests and CI](#tests-and-ci) · [Develop](#develop)
 
 ## For judges: 5 minutes, no outage of your own needed
 
@@ -36,7 +36,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 | 1. Install from the link above on any Jira site. Add Confluence if you want the review in step 6. | **Sherlog** in Jira's **Apps** menu. |
 | 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as you (labelled `sherlog-demo`) and investigates it from its demo shop's monitoring: no admin setup, and nothing of yours is touched. | **Created INC-n**: "Sherlog is investigating it from its demo store; the verdict is there in about a minute", with a link, **Open INC-n**. |
 | 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause too. |
-| 4. Click **How sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
+| 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
 | 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
 | 6. Pick a **Confluence space** and click **Write the review**. | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
 | 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
@@ -88,7 +88,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 </tr>
 </table>
 
-<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, the fix proven"></p>
+<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, and the demo fix check: Sherlog replayed the outage with checkout rolled back and it stopped; on your own store the check reads the store again after your rollback"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
 <p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: 5 investigations, 5 of 5 answered, 3 of 3 right where the truth is known, 1 of 1 proved by a real rollback, 1 of 2 fixes verified, 1 of 1 confirmed by the team, and one row per incident, including a drill whose outage stopped and a fix that did not clear it"></p>
@@ -116,8 +116,9 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
   [`eval/records/re2-sherlog.jsonl`](eval/records/re2-sherlog.jsonl)). In the app the models are Atlassian-hosted
   and billed to the app's developer. Each site is capped at 20 investigations an hour and 100 a day, so a site's
   worst month is bounded.
-- **Proposed price.** Free for up to 10 users, then $1 per user a month on the Atlassian Marketplace. At the mean
-  cost, 100 investigations a month use $3.18 of model calls.
+- **Proposed price.** Free for up to 10 users, then $3 per user a month on the Atlassian Marketplace: a 50-person
+  engineering team pays $150 a month, less than one minute of the downtime cost estimated above. At the mean cost, 100
+  investigations a month use $3.18 of model calls.
 
 ## How accurate is it
 
@@ -137,7 +138,7 @@ run.
 
 - **When it answers on its own, it is usually right.** On the 252 outages it answered 214, and 208 were right. It
   handed the other 38 to a person.
-- **From your monitoring, which reads metrics only.** The runs above read logs too (the RE2 runs made 639 log calls),
+- **From your monitoring, on metrics alone.** The runs above read logs too (the RE2 runs made 639 log calls),
   so the app's own path was measured on its own: 60 of the RE2 outages (20 per system), each served from a
   Prometheus-shaped store and read by this app's JavaScript engine on Claude, with the call graph and without
   ([`eval/live.mjs`](eval/live.mjs), records in [`eval/records/re2-app-path.jsonl`](eval/records/re2-app-path.jsonl)).
@@ -149,6 +150,20 @@ run.
   those 48); without, it answered 41 and 39 were right (the rule 38). Its suspects were right 61 times in 62 at "very
   likely" and 24 in 27 at "likely", and a verdict from your monitoring quotes these numbers, not the ones from runs
   with logs.
+- **From your monitoring with Loki's logs: the AI pulls ahead.** Settings can add Grafana Loki beside the store
+  ([below](#connect-your-monitoring)), so a run from your monitoring reads the services' warning and error lines too.
+  Measured on the same 60 outages with the call graph, each case's own log lines served by a fake Loki and read as
+  the app reads them ([`eval/live.mjs`](eval/live.mjs) `--logs`, records in
+  [`eval/records/re2-app-path-logs.jsonl`](eval/records/re2-app-path-logs.jsonl)): **Sherlog named the cause first in
+  90% (54 of 60), against 80% from metrics alone and the no-AI rule's 81.7%.** Case by case, logs made it right 6
+  times where metrics alone were wrong, and the reverse 0 times (exact McNemar, p = 0.031); against the rule, 5 and 0
+  (p = 0.063, so not shown beyond chance on 60). It answered 53 on its own and 50 were right (the rule was right on 48
+  of those 53): a wrong service on its own 3 times in 60, the rule 11. Its suspects were right 37 times in 38 at "very
+  likely", 13 in 15 at "likely" and 4 in 7 below; a verdict that read logs still quotes the metrics-only numbers
+  above, the more cautious of the two. Logs came back for 25 of the 60, and the 60 cost a mean $0.027 each. Nothing
+  decided without AI moves: the no-AI rankings, the first look and "nothing stands out" read metrics only. Checked
+  with no model too ([`test/eval-app-logs.test.js`](test/eval-app-logs.test.js)): the app reads the engine's own log
+  lines up to the moment Claude's tools read to, so its logs tool answers as on the engine's documents.
 - **The design matters, not just the model.** The same model, given a code sandbox and the same telemetry, scored
   85.7% on the 252 outages. Case by case, Sherlog was right where that agent was wrong 22 times, and the reverse 5
   times (p = 0.0015).
@@ -262,6 +277,25 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   In these windows it never said stopped when the outage had not: 0 of the 251 real windows where it had not stopped
   (at most 1.2% at 95% confidence, if they were independent). It did say not stopped after 11 of 29 real fixes.
   Then a person signs off with **Resolve without the fix check** and a reason.
+- **A third answer: "the outage's symptoms stopped".** When the check does not say stopped, it says this instead if
+  the incident's own last minute had a latency or error rate abnormal, the service rolled back is back to normal,
+  and every reading still abnormal is the CPU or memory of another service that reports its latency or error rate
+  and had neither abnormal in the incident's last minute (a batch job or a cache warm-up that slows nobody down). For
+  example: "After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no
+  latency or error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving." It is
+  never a verified fix: the resolve gate still waits, and the dashboard counts it apart from the fixes verified.
+  - After a real fix: it now says the symptoms stopped after 8 of the 11 where it said not stopped, each a hard
+    outage whose decoy was still running, and names the decoy's readings. The 18 it said stopped are unchanged. The
+    other 3 stay not stopped: in 1 the rolled-back service's own CPU was still up (every service's CPU, above), and
+    in 2 the incident's last minute showed no latency or error rise, so there were no symptoms to stop.
+  - Wrongly: after **0 of the 10** real wrong rollbacks, and on **0 of the 241** RE2 windows, whichever service had
+    been rolled back (each was checked with a service whose readings were all back to normal, the case most in its
+    favour). 2 of those 10 rollbacks and 17 of those 241 windows had only CPU or memory still abnormal: the culprit's
+    CPU or memory fault left running after a decoy was rolled back, or an RE2 fault still showing in CPU or memory
+    alone. It said not stopped on all 19, because the incident showed no latency or error rise, or a service still
+    abnormal had its own latency or errors up in the incident, or reports neither.
+  - The rule was set with these records in view, not held out. The engine of record's own rollback check forgives
+    any CPU or memory still up once latency and errors end; this one asks more, for windows like those 19.
 - **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
   without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
   the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 60 holds by construction.
@@ -281,15 +315,23 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 
 | Run | Where it runs | What leaves Atlassian |
 |---|---|---|
-| Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store is read from Atlassian's servers after your Jira admin approves its address in Atlassian's own dialog. Its token is a Forge secret and is never sent back to a page |
+| Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store, and Loki if you add it, are read from Atlassian's servers after your Jira admin approves each address in Atlassian's own dialog. Their tokens are Forge secrets and are never sent back to a page |
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
+  For the resolve gate it also keeps when the gate last ran, on which work item and what it decided.
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
   each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
   abnormal metric, the same two levels and a 24-point outline of the 10 minutes, plus the outline after a fix check
   on your own store. When nothing stands out, which reading was strongest and how many standard deviations above
   normal, to one decimal.
+- **Logs, with Loki added.** A run asks Loki once per service for the lines its LogQL lets through, in the 10 minutes
+  read up to just after the alarm, and holds in memory only those whose level is WARN or ERROR: at most 500 a service
+  and 1,000 in all, each cut to 500 characters. Claude reads them through its logs tool, at most 12 lines a call. The
+  run keeps no log line. It saves how many lines it read from how many services (or why Loki could not be read), and
+  for each logs call in the evidence trail the tool's count line ("2 WARN/ERROR and 0 INFO lines in the last 5 min"),
+  never a line itself. Only the verdict's own words, the reason, ticket note and customer update Claude writes, can
+  quote one.
 - Teamwork Graph is asked only as the person looking, from Atlassian: when they open the panel on a root cause from
   your monitoring, and when they file the rollback request. Each answer holds only what that person can see, so it is
   never stored, and the investigation's own comment never carries it. The rollback request's description keeps the
@@ -299,7 +341,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   to edit the issue (for a demo incident, to create work items in the project). Without it, Sherlog writes nothing.
 - Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
   reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
-  lists it). The optional lab's host is the other reason.
+  lists it). The optional lab's host is the other reason. The [Forge-only edition](#forge-only-edition-runs-on-atlassian),
+  a separate app that reads no store and has no lab, can be.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
 
@@ -319,7 +362,8 @@ flowchart LR
         L[Forge LLMs<br/>Claude Haiku, then Opus]
         S[(App storage<br/>run summaries)]
     end
-    M[(Your Prometheus-compatible store<br/>the one address your admin approved)]
+    M[(Your Prometheus-compatible store<br/>an address your admin approved)]
+    K[(Your Grafana Loki, optional<br/>an address your admin approved)]
     X[Sherlog's lab<br/>demos only: drills, Moriarty]
 
     P --> Q
@@ -328,6 +372,7 @@ flowchart LR
     Q --> E
     E <--> L
     E -- reads 10 minutes --> M
+    E -. warnings and errors .-> K
     E --> S
     S --> P
     S --> R
@@ -354,17 +399,17 @@ by itself when the request is marked done.
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off, and turn on **Nothing stands out** ([above](#how-accurate-is-it)) |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([above](#how-accurate-is-it)), see whether the resolve gate has been seen working, and turn on its stricter mode: fail closed, separation of duties ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
 | `llm` | Claude Haiku 5.5 and Claude Opus 5.5 through Forge LLMs |
 | `rovo:agent` + 6 `action`s | The verdict, why not a service, a drill, the sample, the post-incident review, an investigation from monitoring |
 | `rovo:mcp` | The same 6 tools for MCP clients through Atlassian's MCP server |
-| `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
+| `jira:workflowValidator` | Optional: an incident stays open until the fix is verified, or a person signs off; stricter if an admin chooses: it fails closed, and the person who signed off cannot resolve ([below](#optional-keep-incidents-open-until-the-fix-is-verified)) |
 
 Permissions: `read:jira-work`, `write:jira-work`, `storage:app`, `read:space:confluence`, `write:page:confluence`, and
 for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `read:graph:pull-request:external`.
-Egress: Sherlog's lab, and the one monitoring address your admin approves.
+Egress: Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's.
 
 **A major version.** Adding the Teamwork Graph scopes is a scope change, so this is a new major version of the app
 ([Forge versions](https://developer.atlassian.com/platform/forge/versions/)). A site that already has Sherlog keeps
@@ -432,6 +477,20 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
 - **Optionally, `deploy_label`.** Sherlog matches a service to a Kubernetes Deployment of the same name. If yours are
   named otherwise, give the `kube_replicaset_labels` label that holds the service name, for example
   `label_app_kubernetes_io_name`.
+- **Optionally, Loki, for logs.** Give Grafana Loki's base URL (on Grafana Cloud, `https://logs-prod-…grafana.net`), a
+  token if it needs one (a bearer token, or `user:token` for Basic auth: on Grafana Cloud, your Loki user ID and an
+  access policy token with `logs:read`), and the LogQL each service's lines are read with, `$service` standing for its
+  name as your queries' service label holds it. The default is
+  `{service_name="$service"} |~ "(?i)err|warn|exception|fatal|panic|fail|timeout|timed out|refused|unavailable|retry|severe|crit"`:
+  Loki 3 gives every stream a `service_name`, and the filter lets through every line the level rule below could call
+  a warning or an error. Sherlog keeps a line when its level is WARN or ERROR: as a `level` or `detected_level` label
+  states it, else as the line does (`level=error`, `[WARN]`, a timestamp then `ERROR`), else by its words
+  (`exception`, `timeout`, `refused`…). That is the engine of record's rule, and it gives the engine's level on all
+  55,057 log lines of the 252 RE2 outages. A line is placed at its 5-second tick of the 10 minutes, as the engine's
+  converter places them ([`src/loki.js`](src/loki.js)). Loki's address is approved in Atlassian's dialog like the
+  store's, under its own name. **Test connection** reads the first 3 services' lines of the last 10 minutes and says
+  how many, or what Loki answered (its own words for a LogQL it cannot parse). If a run cannot read Loki, or Loki takes
+  over 2 minutes, the run goes on from the metrics and the verdict says the logs were not read, and why.
 - **Optionally, "Say when nothing stands out"**, off unless you turn it on: a run from your monitoring whose readings
   look like a quiet window's ends as **Nothing stands out**, without asking Claude
   ([how it was measured, and why it is off](#how-accurate-is-it)). Turn it on only where your incidents' start times
@@ -450,6 +509,10 @@ Limits today:
   touched more than a day before it went out, or one opened long after the outage, may be missed. It shows only in the
   panel and the rollback request, as the person looking sees it. It needs no deployment tool in Kubernetes, but
   Bamboo's deployments are not found ("these do not work for Bamboo deployments", Jira's own search).
+- Logs from Grafana Loki only, read up to just after the alarm: Claude's logs tool never shows a later line, so none
+  is read. At most 500 lines a service and 1,000 in all, each cut to 500 characters; read this way, the 252 RE2
+  outages hold at most 373 a service and 612 in all. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
+  Cloud needs none). The demo store has no logs.
 
 ### Store not reachable from the internet?
 
@@ -496,8 +559,8 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   `"incident": "KEY"`. The app tells it from the incident's own file by that field, and checks the fix instead of
   investigating. It reads the incident's own file again and makes the store check's comparison on the two files: the
   last minute of every reading against the incident's healthy baseline. The result is kept, said on the incident and
-  the rollback request, and shown in the panel in the store check's words ("The fix is verified", "The fix did not
-  clear it"). The file can also go on the rollback request. The app refuses, in a comment where the file was
+  the rollback request, and shown in the panel in the store check's words ("The fix is verified", "The outage's
+  symptoms stopped", "The fix did not clear it"). The file can also go on the rollback request. The app refuses, in a comment where the file was
   attached and keeping nothing, an after-window with no incident run, no rollback request yet, a fix already
   verified, a malformed document, the incident's own 10 minutes again, or a different work item. Moving the request to Done alone does nothing for
   these incidents: the check waits for the file. Like any run from a file, the resolve gate below does not hold them.
@@ -507,7 +570,8 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   count, as in the app. A failed read or attach is tried again at the next poll. It stops asking after a week, and
   like the alert groups this is kept in memory: after a restart, push with `--after`.
 - **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
-  lab and the store address an admin approves), so it is still not eligible.
+  lab and the store address an admin approves), so it is still not eligible. The
+  [Forge-only edition](#forge-only-edition-runs-on-atlassian) is this path alone, with no egress declared.
 
 ## Optional: keep incidents open until the fix is verified
 
@@ -519,6 +583,16 @@ waits on its fix check. It is off until a Jira admin adds it to a workflow:
 3. Add a rule, a validator, and pick **Sherlog fix check**.
 4. Save or publish the workflow.
 
+It can go on the workflows of company-managed and team-managed projects: Sherlog's manifest declares both
+(`projectTypes`). Forge offers an app's validator to company-managed workflows only unless the app declares
+team-managed too, so another app's validator can be missing from a team-managed project's editor. Forge's
+documentation says an app's validator is added in Jira's new workflow editor. We have checked this against that
+documentation and Sherlog's manifest, not on a live team-managed project.
+
+**Seen working.** Once the gate has run, **Sherlog settings** shows when, on which work item and what it decided, for
+example "Resolve gate: seen working on INC-12, 2 hours ago. It kept the work item open." Until then it says "Resolve
+gate: not seen yet" with the steps above. Sherlog keeps only that: the last run's time, work item and decision.
+
 What a person then sees:
 - **Blocked.** Resolving an incident whose fix Sherlog has not verified shows Jira's error with the next step, for
   example: "Sherlog named checkout as the root cause and has not seen a fix work yet. In the Sherlog panel on this
@@ -526,35 +600,96 @@ What a person then sees:
 - **Through.** Once **Verify the fix** finds the outage stopped, the transition goes through.
 - **Signed off.** **Resolve without the fix check** in the panel takes a reason. The reason is posted as an
   internal comment in the person's name. The panel shows who signed off, when and why; Sherlog keeps the name shown
-  on that comment, never an account ID. It counts for this verdict only; a new investigation needs a new sign-off.
+  on that comment and the comment's ID, never an account ID. It counts for this verdict only; a new investigation needs
+  a new sign-off.
 
-It fails open. The transition always goes through for:
+By default it fails open. The transition goes through for:
 - an issue Sherlog has not answered from monitoring;
 - a handover to a person, or a run where nothing stood out;
 - a run still working, or one that failed;
-- a moment when Sherlog's storage cannot be read.
+- a moment when Sherlog's storage cannot be read, unless it is set to fail closed (below).
+
+**A stricter gate, if you want one.** Two settings in **Sherlog settings**, each off until a Jira admin turns it on
+and clicks **Save**:
+- **Resolve gate: fail closed.** When Sherlog cannot read its record of a work item, its sign-off, or Jira's comment
+  that says who signed off, the gate keeps the work item open, and Jira's error says why and to try again. While storage
+  fails it holds every work item that takes that transition, not only Sherlog's incidents: it cannot tell which they are.
+  The setting itself is kept in Sherlog's storage: if Sherlog cannot read even that, it cannot know you chose it, and
+  lets the transition through (and logs it).
+- **Resolve gate: separation of duties.** A sign-off counts only when someone other than the person who signed off
+  resolves the incident. Jira tells the gate who is resolving. Who signed off comes from Jira's own record, the author
+  of the sign-off's internal comment, so Sherlog still keeps no account ID. If that comment is deleted, the sign-off
+  no longer counts. If Jira cannot be asked about it, that is a failure to read: the transition goes through unless
+  the gate is also set to fail closed. The panel says so before and after someone signs off.
 
 It reads Sherlog's own storage, never the `sherlog.verdict` issue property, which anyone who can edit the issue can
 change. It needs no new permission: Sherlog never edits your workflows, so an admin adds the rule by hand.
 
+## Forge-only edition (Runs on Atlassian)
+
+[`editions/forge-only`](editions/forge-only/manifest.yml) is Sherlog with a manifest of its own, registered as a
+separate app, that fetches nothing over the internet, so it can be eligible for Runs on Atlassian. Its `src/` and
+`static/` are links to this repository's own, so both editions run the same code. Its functions come from
+[`src/forge-only.js`](src/forge-only.js), which turns on one switch ([`src/edition.js`](src/edition.js)) before
+Jira calls anything.
+
+- **What it drops.** The whole `permissions.external` block: no store address an admin approves, and no lab. The
+  panel's demos are the sample outage alone (no drills, no Moriarty), and the Rovo agent and MCP have 5 tools, without
+  the drill. Settings keep no store but Sherlog's demo store: any other URL is refused, on the server too, with "This
+  edition reads no store over the internet: push incidents with scripts/push-incident.mjs." A Loki URL is refused the
+  same way. With no store of your own there is no deploy check.
+- **How incidents get in.** As attached `sherlog-incident/1` files, which
+  [`scripts/push-incident.mjs`](scripts/push-incident.mjs) builds from inside your network and attaches
+  ([above](#store-not-reachable-from-the-internet)): by hand, from Alertmanager with `--serve`, and the after-window
+  with `--after` for the fix check. The demo store, built into the app, still works. Everything else is the same:
+  Atlassian-hosted Claude, the verdict and its checks, the Rovo agent and MCP, the glance, the dashboard, the rollback
+  request, the review and the resolve gate.
+- **Register and deploy it.** With the Forge CLI, after `npm install` at the repository's root:
+
+  ```bash
+  cd editions/forge-only
+  forge register "Sherlog for Jira, Forge-only"   # writes this edition's own app id into its manifest.yml
+  forge deploy -e development                      # says whether this version is eligible for Runs on Atlassian
+  forge eligibility -e development                 # and if not, which rule it breaks
+  forge deploy -e production && forge eligibility -e production
+  forge install --site YOUR-SITE.atlassian.net --product jira -e production
+  ```
+
+  It needs no Forge variables. `forge lint` in the folder works once the app is registered: its server-side check
+  needs the app id.
+- **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
+  the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
+  `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
+  address of any host, no remotes, Connect modules or providers, no web trigger and no SQL. It also checks that the
+  manifest has every module of the full edition's but the drill, the same scopes, and that only `src/shared.js`
+  imports Forge's fetch, where both guards stand. The platform decides the rules, so only `forge eligibility` after a
+  deploy proves the badge, and the program's data residency requirement rests on Forge's own storage.
+- **The full edition stays not eligible.** It reads a team's store, which is configurable egress, and Forge does not
+  let an app that turned that on in production turn it off again; its lab's host is declared too.
+- **Never install both on one site.** They are two apps answering the same Jira events: every attached
+  `sherlog-incident/1` file, and every new incident while each has a store with automatic runs on, would be
+  investigated twice, with two internal comments, two verdicts and two Atlassian-hosted Claude bills (each app keeps
+  its own count of 20 an hour and 100 a day). Each has its own storage, so neither sees the other's runs, and Jira
+  would show two Sherlog panels, glances and Rovo agents.
+
 ## Tests and CI
 
-`npm test` runs 4,111 tests with no login, in under half a minute: 4,109 pass, and 2 are marked todo because they record
+`npm test` runs 4,186 tests with no login, in about half a minute: 4,184 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
-| Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 831 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
-| Rendered UI | 62 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard and the settings page's "nothing stands out" |
+| Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
+| Unit and integration | 888 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Rendered UI | 78 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard, the settings page's "nothing stands out", resolve gate and Loki fields, and the Forge-only edition's panel and settings page |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 570 of 575 changes caught (99.1%) in the gate, the verifier and verdict,
+  at a time, and checks that some test fails: 622 of 627 changes caught (99.2%) in the gate, the verifier and verdict,
   the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.5% of branches, 99.6% of functions. The pages are
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 97.8% of branches, 99.6% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -568,7 +703,7 @@ How we know the tests would catch a mistake:
 - `npm audit` on what ships, failing on any high or critical advisory;
 - gitleaks, for secrets in what was pushed;
 - [Semgrep](https://semgrep.dev)'s JavaScript, React, Node.js and secrets rules over the code, failing on any finding;
-- every page bundles, and every function the manifest names is exported.
+- every page bundles, and every function either edition's manifest names is exported.
 
 ## Accessibility
 
@@ -580,8 +715,25 @@ reads every page's source and fails if:
   example, "✓ Citations checked by code");
 - a spinner, progress tracker or set of tabs has no accessible name.
 
-That is all we have checked. It reads the source as text, so it can miss a shape it does not know. We have not yet
-done a keyboard-only pass or a screen reader pass on a live site, and we claim no WCAG conformance.
+It reads the source as text, so it can miss a shape it does not know. So on 5 Dec 2026 we also checked the published
+app's issue panel on a live Jira site in Chrome, after a demo incident's fix was verified:
+- **What a screen reader is given** (Chrome's accessibility tree, which screen readers read): all 12 controls in the
+  panel had a name, the tabs are tabs, and the chart has a text alternative in the sentence under it (healthy level,
+  just after the alarm, end of the window). One fault: the "How sure, and from what" toggle was named "How sure, and
+  from what chevron-down", its icon's name read out with it. Fixed: the toggle has no icon and its name says its state,
+  **Show** or **Hide** how sure, and from what, since UI Kit's Button takes no `aria-expanded`.
+- **Keyboard only:** Tab moved through the space picker, the rollback request's link, the toggle, Seen before's link,
+  the tabs and the chart, in reading order, with a visible focus ring; the disabled review button was skipped; the
+  arrow keys moved between tabs; Enter opened the toggle and focus stayed on it.
+- **axe-core in the browser** (4.14.1, the WCAG 2.0, 2.1 and 2.2 A and AA rules, scoped to Sherlog's own content, in
+  a signed-in Chrome on the published app; results in [`docs/a11y/2026-12-05.json`](docs/a11y/2026-12-05.json)):
+  0 violations on the issue panel (27 rules passed), the side glance (2), Apps → Sherlog (21) and the settings page
+  (17). Left for a person to check, as axe could not decide: colour contrast on all three pages, links inside text on
+  the panel, and a field with more than one label on the settings page. To run it again:
+  [`scripts/a11y-live.mjs`](scripts/a11y-live.mjs), which also tries a narrow width.
+- **Not done:** listening with a screen reader (VoiceOver or NVDA), dark mode, the narrow width, and a check in CI on
+  every push (it needs a signed-in site); and the panel's verdict heading comes before Atlassian's section-message
+  headings in a lower level than they use. We claim no WCAG conformance.
 
 ## Develop
 
@@ -589,7 +741,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,111 tests, no login
+npm test                                            # 4,186 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

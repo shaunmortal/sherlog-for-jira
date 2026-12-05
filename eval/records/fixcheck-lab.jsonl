@@ -1,39 +1,39 @@
-{"case_id":"real-n00","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n01","rolled_back":"gateway","culprit":"gateway","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h00","rolled_back":"payments","culprit":"payments","decoy":"catalog","stopped":true,"cleared":false,"still_abnormal":["catalog cpu","catalog memory"]}
-{"case_id":"real-n02","rolled_back":"payments","culprit":"ledger","decoy":null,"stopped":false,"cleared":false,"still_abnormal":["gateway latency_ms","orders latency_ms","payments latency_ms","ledger latency_ms","ledger cpu"]}
-{"case_id":"real-n02","rolled_back":"ledger","culprit":"ledger","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n03","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":false,"still_abnormal":["store memory"]}
-{"case_id":"real-n04","rolled_back":"payments","culprit":"payments","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h01","rolled_back":"gateway","culprit":"auth","decoy":"orders","stopped":false,"cleared":false,"still_abnormal":["gateway error_rate","auth error_rate","orders memory"]}
-{"case_id":"real-h01","rolled_back":"auth","culprit":"auth","decoy":"orders","stopped":true,"cleared":false,"still_abnormal":["orders memory"]}
-{"case_id":"real-n05","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h02","rolled_back":"orders","culprit":"store","decoy":"catalog","stopped":false,"cleared":false,"still_abnormal":["gateway latency_ms","gateway cpu","auth cpu","catalog memory","orders latency_ms","orders cpu","inventory latency_ms","payments latency_ms","store latency_ms","store cpu"]}
-{"case_id":"real-h02","rolled_back":"store","culprit":"store","decoy":"catalog","stopped":true,"cleared":false,"still_abnormal":["catalog memory"]}
-{"case_id":"real-n06","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n07","rolled_back":"inventory","culprit":"inventory","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h03","rolled_back":"payments","culprit":"catalog","decoy":"payments","stopped":false,"cleared":false,"still_abnormal":["catalog memory"]}
-{"case_id":"real-n08","rolled_back":"inventory","culprit":"inventory","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n09","rolled_back":"gateway","culprit":"auth","decoy":null,"stopped":false,"cleared":false,"still_abnormal":["gateway error_rate","gateway cpu","auth error_rate","auth cpu"]}
-{"case_id":"real-n09","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":false,"still_abnormal":["gateway cpu","auth cpu","catalog cpu","orders cpu","inventory cpu","payments cpu","store cpu","ledger cpu"]}
-{"case_id":"real-h04","rolled_back":"ledger","culprit":"ledger","decoy":"store","stopped":true,"cleared":false,"still_abnormal":["store memory"]}
-{"case_id":"real-n10","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n11","rolled_back":"ledger","culprit":"ledger","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n12","rolled_back":"gateway","culprit":"gateway","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h05","rolled_back":"catalog","culprit":"ledger","decoy":"catalog","stopped":false,"cleared":false,"still_abnormal":["gateway error_rate","orders error_rate","payments error_rate","ledger error_rate"]}
-{"case_id":"real-h05","rolled_back":"ledger","culprit":"ledger","decoy":"catalog","stopped":true,"cleared":false,"still_abnormal":["catalog cpu","catalog memory"]}
-{"case_id":"real-h06","rolled_back":"inventory","culprit":"inventory","decoy":"ledger","stopped":true,"cleared":false,"still_abnormal":["ledger cpu","ledger memory"]}
-{"case_id":"real-n13","rolled_back":"orders","culprit":"inventory","decoy":null,"stopped":false,"cleared":false,"still_abnormal":["gateway error_rate","orders error_rate","inventory error_rate"]}
-{"case_id":"real-n13","rolled_back":"inventory","culprit":"inventory","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n14","rolled_back":"gateway","culprit":"gateway","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n15","rolled_back":"store","culprit":"store","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n16","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h07","rolled_back":"inventory","culprit":"orders","decoy":"inventory","stopped":false,"cleared":false,"still_abnormal":["orders cpu","orders memory"]}
-{"case_id":"real-h07","rolled_back":"orders","culprit":"orders","decoy":"inventory","stopped":true,"cleared":false,"still_abnormal":["inventory memory"]}
-{"case_id":"real-n17","rolled_back":"payments","culprit":"payments","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h08","rolled_back":"orders","culprit":"store","decoy":"auth","stopped":false,"cleared":false,"still_abnormal":["gateway latency_ms","auth memory","orders latency_ms","inventory latency_ms","payments latency_ms","store latency_ms"]}
-{"case_id":"real-h08","rolled_back":"store","culprit":"store","decoy":"auth","stopped":true,"cleared":false,"still_abnormal":["auth memory"]}
-{"case_id":"real-n18","rolled_back":"payments","culprit":"payments","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-n19","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"still_abnormal":[]}
-{"case_id":"real-h09","rolled_back":"orders","culprit":"inventory","decoy":"ledger","stopped":false,"cleared":false,"still_abnormal":["gateway error_rate","orders error_rate","inventory error_rate","ledger memory"]}
-{"case_id":"real-h09","rolled_back":"inventory","culprit":"inventory","decoy":"ledger","stopped":true,"cleared":false,"still_abnormal":["ledger memory"]}
+{"case_id":"real-n00","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n01","rolled_back":"gateway","culprit":"gateway","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h00","rolled_back":"payments","culprit":"payments","decoy":"catalog","stopped":true,"cleared":false,"partly":true,"still_abnormal":["catalog cpu","catalog memory"]}
+{"case_id":"real-n02","rolled_back":"payments","culprit":"ledger","decoy":null,"stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway latency_ms","orders latency_ms","payments latency_ms","ledger latency_ms","ledger cpu"]}
+{"case_id":"real-n02","rolled_back":"ledger","culprit":"ledger","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n03","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":false,"partly":false,"still_abnormal":["store memory"]}
+{"case_id":"real-n04","rolled_back":"payments","culprit":"payments","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h01","rolled_back":"gateway","culprit":"auth","decoy":"orders","stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway error_rate","auth error_rate","orders memory"]}
+{"case_id":"real-h01","rolled_back":"auth","culprit":"auth","decoy":"orders","stopped":true,"cleared":false,"partly":true,"still_abnormal":["orders memory"]}
+{"case_id":"real-n05","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h02","rolled_back":"orders","culprit":"store","decoy":"catalog","stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway latency_ms","gateway cpu","auth cpu","catalog memory","orders latency_ms","orders cpu","inventory latency_ms","payments latency_ms","store latency_ms","store cpu"]}
+{"case_id":"real-h02","rolled_back":"store","culprit":"store","decoy":"catalog","stopped":true,"cleared":false,"partly":true,"still_abnormal":["catalog memory"]}
+{"case_id":"real-n06","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n07","rolled_back":"inventory","culprit":"inventory","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h03","rolled_back":"payments","culprit":"catalog","decoy":"payments","stopped":false,"cleared":false,"partly":false,"still_abnormal":["catalog memory"]}
+{"case_id":"real-n08","rolled_back":"inventory","culprit":"inventory","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n09","rolled_back":"gateway","culprit":"auth","decoy":null,"stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway error_rate","gateway cpu","auth error_rate","auth cpu"]}
+{"case_id":"real-n09","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":false,"partly":false,"still_abnormal":["gateway cpu","auth cpu","catalog cpu","orders cpu","inventory cpu","payments cpu","store cpu","ledger cpu"]}
+{"case_id":"real-h04","rolled_back":"ledger","culprit":"ledger","decoy":"store","stopped":true,"cleared":false,"partly":true,"still_abnormal":["store memory"]}
+{"case_id":"real-n10","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n11","rolled_back":"ledger","culprit":"ledger","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n12","rolled_back":"gateway","culprit":"gateway","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h05","rolled_back":"catalog","culprit":"ledger","decoy":"catalog","stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway error_rate","orders error_rate","payments error_rate","ledger error_rate"]}
+{"case_id":"real-h05","rolled_back":"ledger","culprit":"ledger","decoy":"catalog","stopped":true,"cleared":false,"partly":true,"still_abnormal":["catalog cpu","catalog memory"]}
+{"case_id":"real-h06","rolled_back":"inventory","culprit":"inventory","decoy":"ledger","stopped":true,"cleared":false,"partly":true,"still_abnormal":["ledger cpu","ledger memory"]}
+{"case_id":"real-n13","rolled_back":"orders","culprit":"inventory","decoy":null,"stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway error_rate","orders error_rate","inventory error_rate"]}
+{"case_id":"real-n13","rolled_back":"inventory","culprit":"inventory","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n14","rolled_back":"gateway","culprit":"gateway","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n15","rolled_back":"store","culprit":"store","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n16","rolled_back":"auth","culprit":"auth","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h07","rolled_back":"inventory","culprit":"orders","decoy":"inventory","stopped":false,"cleared":false,"partly":false,"still_abnormal":["orders cpu","orders memory"]}
+{"case_id":"real-h07","rolled_back":"orders","culprit":"orders","decoy":"inventory","stopped":true,"cleared":false,"partly":false,"still_abnormal":["inventory memory"]}
+{"case_id":"real-n17","rolled_back":"payments","culprit":"payments","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h08","rolled_back":"orders","culprit":"store","decoy":"auth","stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway latency_ms","auth memory","orders latency_ms","inventory latency_ms","payments latency_ms","store latency_ms"]}
+{"case_id":"real-h08","rolled_back":"store","culprit":"store","decoy":"auth","stopped":true,"cleared":false,"partly":true,"still_abnormal":["auth memory"]}
+{"case_id":"real-n18","rolled_back":"payments","culprit":"payments","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-n19","rolled_back":"orders","culprit":"orders","decoy":null,"stopped":true,"cleared":true,"partly":false,"still_abnormal":[]}
+{"case_id":"real-h09","rolled_back":"orders","culprit":"inventory","decoy":"ledger","stopped":false,"cleared":false,"partly":false,"still_abnormal":["gateway error_rate","orders error_rate","inventory error_rate","ledger memory"]}
+{"case_id":"real-h09","rolled_back":"inventory","culprit":"inventory","decoy":"ledger","stopped":true,"cleared":false,"partly":true,"still_abnormal":["ledger memory"]}

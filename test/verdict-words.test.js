@@ -41,6 +41,12 @@ test('a failed citation, a failed rollback and a fix that did not clear are show
   assert.deepEqual(checksOf({ phase: 'done' }), []);
 });
 
+test("a fix check whose symptoms stopped is a fact, neither passed nor failed, and the fix can still be checked again", () => {
+  const run = { ...RUN, rollbackKey: 'INC-7', fixCheck: { cleared: false, partly: true } };
+  assert.deepEqual(checksOf(run).at(-1), { label: 'Symptoms stopped, fix not verified', ok: null });
+  assert.equal(nextStepOf(run), 'verify');
+});
+
 test('a hand-over from the cheap model says why the strong one looked again', () => {
   const run = { ...RUN, handoffs: [{ from: 'claude-haiku-5-5', to: 'claude-opus-5-5', reason: 'cart would explain more of the outage than db' }] };
   assert.equal(routeLine(run), "Checked twice: Claude Haiku's first answer did not stand (cart would explain more of the outage than db), "
@@ -259,7 +265,7 @@ test('the sentence beside the chart says what it shows, for anyone who cannot re
   assert.equal(readingSentence({ ...READING, after: [...Array(23).fill(400), 382] }, { cleared: true, method: 'monitoring' }),
     'Memory of recommend was about 380 MB when healthy and 464 MB just after the alarm, when Sherlog read it. '
     + "By the end of the incident's 10 minutes it was about 625 MB. After the rollback it read about 382 MB.");
-  assert.match(readingSentence(READING, { cleared: true, method: 'replay' }), /The demo store proves a fix by replaying the outage, which gives no readings to draw after it\.$/);
+  assert.match(readingSentence(READING, { cleared: true, method: 'replay' }), /The demo store checks a fix by replaying the outage, which gives no readings to draw after it\.$/);
   // a spike that passed: the end of the 10 minutes is said as it was, not the spike
   assert.match(readingSentence({ ...READING, before: [380, 900, 381] }), /it was about 381 MB\.$/);
   assert.equal(readingSentence({ service: 'email', metric: 'error_rate', normal: 0.00125, now: 0.15, nowPoint: 1, before: [0, 0.36] }),

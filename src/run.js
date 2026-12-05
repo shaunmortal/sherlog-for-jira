@@ -11,7 +11,8 @@ import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
-import { nothingStandsOut } from './nothing-stands-out.js';
+import { readLogs } from './loki.js';
+import { REQUESTS, nothingStandsOut } from './nothing-stands-out.js';
 import { onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
@@ -180,6 +181,21 @@ async function foundGraph(store, doc, end, get) {
   }
 }
 
+/** With a Loki in settings, the document with the WARN and ERROR lines of its services up to the moment Claude's tools
+    read to (src/loki.js), and what the run says of them: {read, lines, services}, or {read: false, why}. Best effort: a
+    Loki that fails leaves the document on metrics. Nothing is read without an alarm, as nothing is investigated. */
+export async function withLogs(store, doc, guard, end, get, clock) {
+  const inc = store.loki ? incidentOf(doc, guard) : null;
+  if (!inc || inc.alarm === null) return { doc };
+  try {
+    const logs = await readLogs(store.loki, inc.services, end, inc.now, get, { clock, rename: store.config?.rename });
+    return { doc: { ...doc, logs }, said: { read: true, lines: logs.length, services: new Set(logs.map((l) => l.service)).size } };
+  } catch (err) {
+    console.log('sherlog logs not read, so the run goes on with the metrics alone', err?.message ?? err);
+    return { doc, said: { read: false, why: String(err?.message ?? err) } };
+  }
+}
+
 /** After the verdict: whether the service it names (the answer, else the first suspect) was deployed shortly before
     the outage began, from the same store (src/deploys.js). Null when the store cannot say; never fails the run. */
 function deployFor(store, verdict, began, end, get) {
@@ -241,15 +257,17 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
     time with the onset guard (src/onset.js). With no `calls` in settings, the store's own service-graph metrics are
     asked for the call graph first, and the run says it was found, not given (src/callgraph.js). After the verdict the
     store is asked whether the service it names was deployed shortly before the outage (src/deploys.js). With the
-    store's `nothingStandsOut` setting on, a run where nothing stands out ends there (runLocal), unless `anyway`. */
-export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false) {
+    store's `nothingStandsOut` setting on, a run where nothing stands out ends there (runLocal), unless `anyway`. With
+    a Loki in settings (never the demo store's), its log lines are read too, through `getLogs` (withLogs). */
+export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false, getLogs = get) {
   const onset = findOnset && !store.demo ? await onsetOf(store.url, end, get) : null; // the demo store has no alerts
   const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
   const read = await readStore(store, readEnd, get);
   const found = store.config?.calls ? null : await foundGraph(store, read, readEnd, get);
-  const doc = found ? withGraph(read, found.calls) : read;
+  const logs = await withLogs(store.demo ? {} : store, found ? withGraph(read, found.calls) : read, onset?.guard, readEnd, getLogs, clock);
+  const doc = logs.doc;
   let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
-    ...(found ? { graph: foundSummary(found) } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
+    ...(found ? { graph: foundSummary(found) } : {}), ...(logs.said ? { logs: logs.said } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
   // when the outage began is kept: the panel asks Teamwork Graph, as the person, about deploys before it (src/teamwork-graph.js)
   const began = beganAt(incidentOf(doc, onset?.guard).alarm, readEnd);
   const deploy = await deployFor(store, state.verdict, began, readEnd, get);
@@ -264,20 +282,21 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
 
 /** After the team's rollback: the incident's 10 minutes and the last 10, read again; every reading's last minute
     against the incident's healthy baseline. No AI. With the run's charted `reading`, the same reading's outline now
-    comes back as `after`, for the chart's second line. `getNow` reads the last 10 minutes, the same store as `get`
-    unless told otherwise (the demo store's replay, src/demo-store.js). */
-export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, getNow = get) {
+    comes back as `after`, for the chart's second line. `service`, the one rolled back, lets a check that does not
+    clear say the outage's symptoms stopped (symptomsStopped). `getNow` reads the last 10 minutes, the same store as
+    `get` unless told otherwise (the demo store's replay, src/demo-store.js). */
+export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, service = null, getNow = get) {
   const before = baselineOf(await readStore(store, end, get), onsetGuard);
-  return fixFound(before, incidentOf(await readStore(store, now, getNow)), reading, 'monitoring');
+  return fixFound(before, incidentOf(await readStore(store, now, getNow)), reading, 'monitoring', service);
 }
 
 /** The same check on two sherlog-incident/1 documents instead of two reads of a store: the incident's own 10 minutes
     (the file its run investigated, read as it was: with no onset guard) and the 10 after the rollback
     (src/fix-check.js verifyAttachedFix). The file after is read first, so a malformed one is refused before the
     incident's is judged. */
-export function verifyFileFix(beforeDoc, afterDoc, reading = null) {
+export function verifyFileFix(beforeDoc, afterDoc, reading = null, service = null) {
   const after = incidentOf(afterDoc);
-  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload');
+  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload', service);
 }
 
 /** The incident's 10 minutes as the engine reads them, refused when their end is not abnormal against their start. */
@@ -290,9 +309,30 @@ function baselineOf(doc, onsetGuard) {
   return before;
 }
 
-/** Every reading's last minute after the rollback against the incident's healthy baseline; `method` names the source. */
-function fixFound(before, after, reading, method) {
+/** Every reading's last minute after the rollback against the incident's healthy baseline; `method` names the source.
+    `partly`: not cleared, but the outage's symptoms stopped (symptomsStopped), which is said and never verifies. */
+function fixFound(before, after, reading, method, service) {
   const still = stillAbnormal(before, after);
   const outline = outlineAfter(after, reading);
-  return { cleared: !still.length, still_abnormal: still, method, ...(outline ? { after: outline } : {}) };
+  return { cleared: !still.length, ...(symptomsStopped(before, still, service) ? { partly: true } : {}), still_abnormal: still,
+    method, ...(outline ? { after: outline } : {}) };
+}
+
+// what may still be abnormal when the symptoms stopped: CPU and memory, by a store's names and by the app's own
+const RESOURCES = ['cpu', 'memory', 'cpu_pct', 'memory_mb'];
+
+/** Whether the outage's symptoms stopped though readings are `still` abnormal after rolling back `service`: the
+    incident's own last minute had a latency or error rate abnormal; `service` is read and none of its readings is
+    still abnormal; and every reading still abnormal is the CPU or memory of another service that reports its latency
+    or error rate, neither abnormal in the incident's last minute: it slows nobody down (a batch job, a cache
+    warm-up). So no latency or error rate is abnormal now, and a reading with no data now rules it out. The engine of
+    record's rollback proves an answer once latency and errors end (testbed/outage.py rollback_decision); this asks
+    more, and it never clears: the resolve gate still waits. Measured in eval/fixcheck.mjs. */
+function symptomsStopped(before, still, service) {
+  if (!service || !still.length || !Object.hasOwn(before.measured, service)) return false; // every service read reports a metric
+  const hurt = new Set(stillAbnormal(before, before).map((r) => r.split(' ')).filter(([, m]) => REQUESTS.includes(m)).map(([s]) => s));
+  return hurt.size > 0 && still.every((r) => {
+    const [s, m, gone] = r.split(' ');
+    return !gone && s !== service && RESOURCES.includes(m) && !hurt.has(s) && before.measured[s].some((x) => REQUESTS.includes(x));
+  });
 }
