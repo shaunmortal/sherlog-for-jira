@@ -373,7 +373,7 @@ the incident's 10 minutes to Jira from inside your network instead, with
 and a copy of this repository (no `npm install`). It takes the settings page's JSON (`queries`, `service_label`, and
 optionally `calls` and `rename`) or a preset, and builds the `sherlog-incident/1` file with the app's own code: the
 file the app would build from the store itself. It checks the file with the app's own reader and 2 MB limit before
-sending anything. Three modes:
+sending anything. Four modes:
 
 ```bash
 export STORE_TOKEN=...   # only if the store needs one, as settings take it
@@ -383,7 +383,9 @@ npm run push-incident -- --store http://prometheus:9090 --config sherlog.json --
 export JIRA_SITE=https://your-team.atlassian.net JIRA_EMAIL=you@example.com JIRA_API_TOKEN=...
 npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --issue OPS-123
 npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --project OPS --summary "Checkout is slow"
-# 3. receive Alertmanager's webhooks: one incident per firing alert group
+# 3. after the rollback: attach the 10 minutes to now, and the app checks the fix
+npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --after --issue OPS-123
+# 4. receive Alertmanager's webhooks: one incident per firing alert group, and mode 3 by itself once its rollback is done
 export WEBHOOK_TOKEN=...   # the bearer token Alertmanager sends
 npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --project OPS --serve 9095
 ```
@@ -400,9 +402,24 @@ npm run push-incident -- --store http://prometheus:9090 --preset kubernetes --pr
   work items for a new incident).
 - **What the app does.** The attachment starts an investigation by itself, as any attached `sherlog-incident/1` file
   does: the app reads the file inside Atlassian and fetches nothing for that incident. The verdict, comment, rollback
-  request and review work as usual. The fix check and the deploy check read the store, so these incidents don't get
-  them. If the site also has a store connected with automatic runs on, a new Incident is first investigated from that
-  store, and the file waits for **Investigate** in the panel; use `--issue` there.
+  request and review work as usual. The deploy check reads the store, so these incidents don't get it. If the site
+  also has a store connected with automatic runs on, a new Incident is first investigated from that store, and the
+  file waits for **Investigate** in the panel; use `--issue` there.
+- **The fix check.** After the rollback, `--after --issue KEY` reads the 10 minutes to now and attaches them to the
+  incident as its after-window: the same `sherlog-incident/1` document with two more fields, `"window": "after"` and
+  `"incident": "KEY"`. The app tells it from the incident's own file by that field, and checks the fix instead of
+  investigating. It reads the incident's own file again and makes the store check's comparison on the two files: the
+  last minute of every reading against the incident's healthy baseline. The result is kept, said on the incident and
+  the rollback request, and shown in the panel in the store check's words ("The fix is verified", "The fix did not
+  clear it"). The file can also go on the rollback request. The app refuses, in a comment where the file was
+  attached and keeping nothing, an after-window with no incident run, no rollback request yet, a fix already
+  verified, a malformed document, the incident's own 10 minutes again, or a different work item. Moving the request to Done alone does nothing for
+  these incidents: the check waits for the file. Like any run from a file, the resolve gate below does not hold them.
+- **`--serve` does it by itself.** For each incident it filed, it asks Jira for the incident's links every 2 minutes
+  (`--poll SECONDS` changes this). When the rollback request Sherlog filed and linked (its summary ends "root cause of
+  KEY (Sherlog)") reaches a done status, it attaches the after-window once. A declined or cancelled request does not
+  count, as in the app. A failed read or attach is tried again at the next poll. It stops asking after a week, and
+  like the alert groups this is kept in memory: after a restart, push with `--after`.
 - **Not Runs on Atlassian.** This changes nothing the app declares. As published it still declares egress (Sherlog's
   lab and the store address an admin approves), so it is still not eligible.
 
@@ -436,7 +453,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,026 tests with no login, in under half a minute: 4,024 pass, and 2 are marked todo because they record
+`npm test` runs 4,035 tests with no login, in under half a minute: 4,033 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -444,7 +461,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 762 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 771 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -485,7 +502,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,026 tests, no login
+npm test                                            # 4,035 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

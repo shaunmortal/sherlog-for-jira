@@ -1,13 +1,14 @@
 // What Sherlog does by itself, on Jira's events: a new incident investigated from monitoring, an attached
-// sherlog-incident/1 file investigated, and the fix checked when the rollback request is moved to a done status.
+// sherlog-incident/1 file investigated, and the fix checked when the rollback request is moved to a done status or,
+// for an incident investigated from a file, when the 10 minutes after the rollback are attached.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { SherlogError } from './sherlog.js';
-import { FORMAT, cloudIdOf, maybeTelemetry } from './auto.js';
+import { FORMAT, cloudIdOf, maybeTelemetry, saysWindow } from './auto.js';
 import { incidentInSummary, isDoneStatus, moveId, movedToDone, rollbackRecordKey } from './rollback.js';
 import { isRealIncident } from './demo.js';
 import { start } from './start.js';
-import { verifyFix } from './fix-check.js';
+import { verifyAttachedFix, verifyFix } from './fix-check.js';
 import { SOURCE_KEY, json, oneLine, postInternal, readAttachment, readRun, typeAndLabels } from './shared.js';
 
 /** Whether a work item is in a done status now, asked as the app. */
@@ -34,8 +35,9 @@ export async function onIssueUpdated(event) {
     const issueKey = record?.issueKey ?? incidentInSummary(event.issue.fields?.summary);
     if (!issueKey) return;
     const run = await readRun(issueKey);
-    // the incident's own run must name this request, and a fix already seen to work needs no second check
-    if (run?.rollbackKey !== changeKey || run.fixCheck?.cleared) return;
+    // the incident's own run must name this request, and a fix already seen to work needs no second check; an
+    // incident investigated from a file is checked from the file of the 10 minutes after (onAttachmentEvent)
+    if (run?.rollbackKey !== changeKey || run.fixCheck?.cleared || run.kind === 'upload') return;
     // the event left the new status's category out: ask Jira once
     if (done === null && !(await inDoneStatus(changeKey))) return;
     // the move is claimed in one storage step that hands back the record it replaced: of two deliveries in the same
@@ -59,8 +61,8 @@ export async function onIssueUpdated(event) {
 }
 
 /** Automatic: a sherlog-incident/1 file attached to an issue (when it is created, in a comment, or later) starts an
-    investigation as if someone had pressed Investigate. Other files, and issues already being worked on, are left
-    alone. */
+    investigation as if someone had pressed Investigate, and one of the 10 minutes after a rollback (src/auto.js) checks
+    the fix. Other files, and issues already being worked on, are left alone. */
 export async function onAttachmentEvent(event, context) {
   const attachment = event?.attachment;
   if (!maybeTelemetry(attachment)) return;
@@ -77,11 +79,27 @@ export async function onAttachmentEvent(event, context) {
     });
     if (!res.ok) throw new Error(`Jira answered ${res.status}`);
     const { key } = await res.json();
+    if (saysWindow(doc)) return await checkFixFrom(key, attachment, doc);
     const state = await start(key, cloudIdOf(context), { kind: 'upload', attachmentId: String(attachment.id) }, 'automation');
     console.log('sherlog automatic run', key, state.refused || state.phase);
   } catch (err) {
     console.error('sherlog automatic run not started', err);
   }
+}
+
+/** The fix checked from an after-window file attached to `key`: kept and said as any fix check is, or, when the file
+    cannot be checked, the reason said on `key`, where it was attached. Nothing is thrown. */
+async function checkFixFrom(key, attachment, doc) {
+  const found = /** @type {{ error?: string, repeat?: boolean, fixCheck?: { cleared: boolean } }} */ (
+    await verifyAttachedFix(key, String(attachment.id), doc).catch((err) => {
+      console.error('sherlog fix check from a file failed', key, err instanceof SherlogError ? err.message : err);
+      return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked.' };
+    }));
+  if (found.repeat) return;
+  console.log('sherlog fix check from a file', key, found.error || (found.fixCheck.cleared ? 'cleared' : 'not cleared'));
+  if (!found.error) return;
+  await postInternal(key, oneLine(`Sherlog could not check the fix from ${attachment.fileName}: ${found.error}`))
+    .catch((err) => console.error('sherlog fix refusal not said', key, err));
 }
 
 /** Automatic: a new incident on a site with its monitoring connected is investigated from the store at once, before

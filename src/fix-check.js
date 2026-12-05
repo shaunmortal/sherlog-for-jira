@@ -1,13 +1,17 @@
 // The rollback request Sherlog files for a verified answer, and the fix check after the team's rollback: from the
-// panel's buttons, or by itself when the request is moved to a done status (onIssueUpdated in src/triggers.js).
+// panel's buttons, or by itself when the request is moved to a done status (onIssueUpdated in src/triggers.js), or,
+// for an incident investigated from an attached file, when the 10 minutes after the rollback are attached
+// (onAttachmentEvent there).
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { verifyStoreFix } from './run.js';
+import { verifyFileFix, verifyStoreFix } from './run.js';
 import { fixLine, toRollbackAdf } from './report.js';
 import { canRequestRollback, pickWorkType, rollbackRecordKey } from './rollback.js';
 import { withAfter } from './evidence.js';
 import { verifyDemoFix } from './demo-store.js';
-import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, json, oneLine, postInternal, readRun, runKey, storeGet } from './shared.js';
+import { readAfterWindow } from './auto.js';
+import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, json, oneLine, postInternal, readAttachment, readRun, runKey,
+  storeGet } from './shared.js';
 
 /** File a rollback request for the verified answer, as the person, in the incident's project, linked to it. */
 export async function requestRollback(issueKey) {
@@ -65,14 +69,21 @@ export async function verifyFix(issueKey, auto = null) {
   // the demo store has no "now" of its own: its outage is replayed with the service rolled back, in the app
   const found = store.demo ? await verifyDemoFix(end, run.verdict.answer)
     : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard, run.reading);
+  return keepFix(issueKey, run, found, { auto, ownReadings: !store.demo });
+}
+
+/** A fix check's result, kept on the incident's run, indexed for JQL, and said on the incident and on the rollback
+    request, whatever it was read from. `ownReadings`: it read the team's own readings, whose outline after the
+    rollback goes beside the charted reading. */
+async function keepFix(issueKey, run, found, { auto = null, ownReadings = true } = {}) {
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, service: run.verdict.answer, method: found.method,
     stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
-  // the charted reading's outline after the rollback, from the team's own store only: the demo's replay answers
+  // the charted reading's outline after the rollback, from the team's own readings only: the demo's replay answers
   // whether the outage stopped and returns no readings (what is kept: src/evidence.js)
-  const reading = !store.demo && now.reading ? withAfter(now.reading, found.after) : now.reading;
+  const reading = ownReadings && now.reading ? withAfter(now.reading, found.after) : now.reading;
   const checked = { ...now, fixCheck, ...(reading ? { reading } : {}) };
   await kvs.set(runKey(issueKey), checked);
   await indexVerdict(issueKey, checked);
@@ -85,3 +96,51 @@ export async function verifyFix(issueKey, auto = null) {
 
 // a check that ran by itself may have run before the readings settled: say what to do, rather than alarm
 const SETTLING = ' Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident.';
+
+/** Where an after-window file is claimed, so the same attachment event delivered again checks nothing twice. */
+const afterFileKey = (attachmentId) => `after-file:${attachmentId}`;
+
+/** After the team's rollback, for an incident investigated from an attached file (its store out of Atlassian's
+    reach): the 10 minutes after the rollback, attached to the incident or to its rollback request as an after-window
+    (src/auto.js), against the incident's own 10 minutes, read again from the file its run investigated. The check
+    verifyStoreFix makes on two reads of a store, on the two files instead (src/run.js verifyFileFix), kept and said as
+    a store check is, its `method` 'upload'. A file that cannot be checked gets the reason, and nothing is kept. */
+export async function verifyAttachedFix(attachedTo, attachmentId, doc) {
+  const after = readAfterWindow(doc);
+  if (after.error) return after;
+  // the same attachment event delivered again after its check: nothing more is checked or said
+  if (await kvs.get(afterFileKey(attachmentId))) return { repeat: true };
+  const { incident } = after;
+  const run = await readRun(incident);
+  if (!run) return { error: `${incident} has no Sherlog investigation, so there is no fix to check.` };
+  if (attachedTo !== incident && run.rollbackKey !== attachedTo) {
+    return { error: `These 10 minutes are for ${incident}: attach them there, or to its rollback request.` };
+  }
+  if (run.kind !== 'upload') {
+    return { error: `${incident} was not investigated from an attached file, so its fix is not checked from one. One `
+      + 'investigated from your monitoring is checked with Verify the fix in the Sherlog panel.' };
+  }
+  if (!run.rollbackKey) return { error: 'Request the rollback first, then check the fix once it is done.' };
+  // as when the request is moved to done (onIssueUpdated): a fix already seen to work needs no second check
+  if (run.fixCheck?.cleared) return { error: `The fix of ${incident} is already verified.` };
+  if (!run.attachmentId) {
+    return { error: "This run is older than the fix check from a file. Attach the incident's 10 minutes again to "
+      + 'investigate them, request the rollback, then attach the 10 minutes after it.' };
+  }
+  const before = await readAttachment(run.attachmentId);
+  if (JSON.stringify(before?.series) === JSON.stringify(after.doc.series)) {
+    return { error: "This file holds the incident's own 10 minutes again, not the 10 minutes after the rollback." };
+  }
+  const found = verifyFileFix(before, after.doc, run.reading);
+  // two deliveries in the same instant: the file is claimed in one storage step that hands back what it replaced
+  const replaced = await kvs.set(afterFileKey(attachmentId), { issueKey: incident }, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
+  if (replaced?.value) return { repeat: true };
+  // a check that kept nothing lets the file go, so the same event delivered again is checked again
+  const release = () => kvs.delete(afterFileKey(attachmentId));
+  const kept = await keepFix(incident, run, found).catch(async (err) => {
+    await release();
+    throw err;
+  });
+  if (kept.error) await release();
+  return kept;
+}

@@ -3,12 +3,16 @@
 // the app's own code (src/run.js readStore over src/engine/prometheus.js fetchDocument, and with no `calls` given the
 // call graph from the store's service-graph metrics, as a run does), checks it with the app's own readDoc, and then
 // writes it to a file or attaches it to a work item. The app investigates an attached sherlog-incident/1 file by
-// itself, inside Atlassian, and fetches nothing for it. Node 24, no dependencies, no npm install:
+// itself, inside Atlassian, and fetches nothing for it. After the team's rollback, the 10 minutes to now are attached
+// the same way as an after-window (src/auto.js), and the app checks the fix from them. Node 24, no dependencies, no
+// npm install:
 //
 //   npm run push-incident -- --store URL (--config FILE | --preset ID [--label L]) [--at TIME] --out FILE
 //   npm run push-incident -- --store URL … --issue KEY                  attach to a work item
 //   npm run push-incident -- --store URL … --project KEY [--summary S]  file an incident, then attach
-//   npm run push-incident -- --store URL … --project KEY --serve PORT   an Alertmanager webhook receiver
+//   npm run push-incident -- --store URL … --after --issue KEY          after the rollback: the 10 minutes to now
+//   npm run push-incident -- --store URL … --project KEY --serve PORT   an Alertmanager webhook receiver, which also
+//                                                                       pushes the after-window when the rollback is done
 //
 // Environment: STORE_TOKEN (the store's token as the app's settings take it: user:password for Basic auth, else a
 // bearer token); JIRA_SITE, JIRA_EMAIL and JIRA_API_TOKEN for Jira; WEBHOOK_TOKEN, with --serve, the bearer token
@@ -17,11 +21,12 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { parseArgs } from 'node:util';
-import { MAX_ATTACHMENT_BYTES } from '../src/auto.js';
+import { MAX_ATTACHMENT_BYTES, afterWindow, readAfterWindow } from '../src/auto.js';
 import { findGraph, withGraph } from '../src/callgraph.js';
 import { DEMO_LABEL, demoWorkType, isProjectKey } from '../src/demo.js';
 import { TICK_SECONDS, WINDOW_TICKS, checkCalls, readDoc } from '../src/engine/incident.js';
 import { PRESETS, withPreset } from '../src/presets.js';
+import { incidentInSummary, isDoneStatus } from '../src/rollback.js';
 import { readStore } from '../src/run.js';
 import { authHeader, cleanConfig } from '../src/settings.js';
 
@@ -37,6 +42,10 @@ const MAX_NOTE_CHARS = 1000;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[1-9]\d*$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']); // the only hosts Jira may be reached over plain http
 const TOKEN_PAGE = 'https://id.atlassian.com/manage-profile/security/api-tokens';
+// --serve asks Jira this often whether the rollback request of an incident it filed is done (--poll), and stops
+// asking about an incident after a week
+const POLL_SECONDS = 120;
+const WATCH_MS = 7 * 24 * 3600 * 1000;
 
 const USAGE = `Push an incident's 10 minutes of metrics from a store Atlassian cannot reach, for Sherlog for Jira.
 
@@ -49,14 +58,18 @@ then one of:
   --out FILE         write the sherlog-incident/1 file
   --issue KEY        attach it to that work item
   --project KEY      file an Incident (or a Task labelled incident) there and attach it; --summary sets its title
-  --project KEY --serve PORT   receive Alertmanager webhooks: one incident per firing alert group
+  --after --issue KEY          after the rollback: attach the 10 minutes to now, and Sherlog checks the fix of KEY
+  --project KEY --serve PORT   receive Alertmanager webhooks: one incident per firing alert group; when the rollback
+                               request Sherlog filed for one is done, attach the 10 minutes after it
+  --poll SECONDS     with --serve: how often Jira is asked whether a rollback request is done (default ${POLL_SECONDS})
 
 Environment: STORE_TOKEN; JIRA_SITE, JIRA_EMAIL, JIRA_API_TOKEN (${TOKEN_PAGE}); WEBHOOK_TOKEN with --serve.`;
 
 const OPTIONS = {
   store: { type: 'string' }, config: { type: 'string' }, preset: { type: 'string' }, label: { type: 'string' },
   at: { type: 'string' }, out: { type: 'string' }, issue: { type: 'string' }, project: { type: 'string' },
-  summary: { type: 'string' }, serve: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+  summary: { type: 'string' }, serve: { type: 'string' }, after: { type: 'boolean' }, poll: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
 };
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -154,9 +167,11 @@ async function documentOf(store, end, get) {
   return found?.calls ? withGraph(doc, found.calls) : doc;
 }
 
-/** The file the app will read: under its attachment limit, and accepted by its own readDoc. */
-function fileOf(doc, end) {
-  const text = JSON.stringify(doc);
+/** The file the app will read: under its attachment limit, and accepted by its own readers. With `incident`, the
+    after-window of that incident: the 10 minutes after its rollback, from which the app checks the fix. */
+function fileOf(doc, end, incident = null) {
+  const sent = incident ? afterWindow(doc, incident) : doc;
+  const text = JSON.stringify(sent);
   const bytes = Buffer.byteLength(text);
   if (bytes > MAX_ATTACHMENT_BYTES) {
     throw new Error(`the document is ${bytes.toLocaleString('en-US')} bytes, over the ${MAX_ATTACHMENT_BYTES.toLocaleString('en-US')} `
@@ -164,13 +179,15 @@ function fileOf(doc, end) {
   }
   let inc;
   try {
-    inc = readDoc(doc);
+    const read = incident ? readAfterWindow(sent) : { doc };
+    if (read.error) throw new Error(read.error);
+    inc = readDoc(read.doc);
   } catch (err) {
     throw new Error(`the app would refuse this document: ${err.message}`, { cause: err });
   }
-  if (inc.alarm === null) console.error('Note: no alarm fires in these 10 minutes, so Sherlog will find nothing to investigate in them (is the start time right?).');
+  if (inc.alarm === null && !incident) console.error('Note: no alarm fires in these 10 minutes, so Sherlog will find nothing to investigate in them (is the start time right?).');
   const alarm = inc.alarm === null ? 'no alarm' : `alarm at ${utc(end - (WINDOW_TICKS - 1 - inc.alarm) * TICK_SECONDS)}`;
-  const name = `sherlog-incident-${new Date(end * 1000).toISOString().slice(0, 19).replace(/[-:]/g, '')}Z.json`;
+  const name = `sherlog-${incident ? 'after' : 'incident'}-${new Date(end * 1000).toISOString().slice(0, 19).replace(/[-:]/g, '')}Z.json`;
   return { text, name, about: `${inc.services.length} services, the 10 minutes to ${utc(end)}, ${alarm}` };
 }
 
@@ -256,6 +273,14 @@ async function createIncident(jira, project, summary, lines) {
   }
 }
 
+/** After the rollback: the 10 minutes to now (to the second), attached to the incident `key` as its after-window. */
+async function pushAfter(jira, store, get, key) {
+  const end = Math.floor(Date.now() / 1000);
+  const file = fileOf(await documentOf(store, end, get), end, key);
+  await attach(jira, key, file);
+  return file;
+}
+
 const readLine = (file) => `Sherlog for Jira investigates the attached ${file.name} by itself, inside Atlassian: ${file.about}, `
   + 'read from your monitoring inside your network.';
 
@@ -305,11 +330,12 @@ const sameSecret = (given, expected) => {
     already filed (new alerts joining it, or the repeat interval) files nothing; its resolved notification forgets
     it, so the group's next outage is a new incident. Answers 4xx for a payload Alertmanager should not resend, 5xx
     (which it retries) when the store or Jira failed. */
-function serve(port, { project, store, get, jira, secret }) {
+function serve(port, { project, store, get, jira, secret, pollMs }) {
   // ponytail: kept in memory and handled one at a time. A restart forgets which groups were filed, and a group whose
   // resolved notice never comes (send_resolved: false) is filed once until then; a file or KVS if that bites.
   let filed = new Map(); // groupKey -> {key, attached}
   let queue = Promise.resolve();
+  const watcher = watchRollbacks({ store, get, jira }, pollMs);
   const handle = async (payload) => {
     const firing = firingOf(payload);
     if (!firing.length) {
@@ -325,6 +351,7 @@ function serve(port, { project, store, get, jira, secret }) {
     filed = new Map(filed).set(payload.groupKey, { key, attached: false });
     await attach(jira, key, file);
     filed = new Map(filed).set(payload.groupKey, { key, attached: true });
+    watcher.watch(key);
     console.log(`${key}: ${summary}. Attached ${file.name} (${file.about}): ${jira.site}/browse/${key}`);
     return { key };
   };
@@ -352,8 +379,48 @@ function serve(port, { project, store, get, jira, secret }) {
     console.error(`push-incident: could not listen on port ${port} (${err.code ?? err.message}); pick another with --serve`);
     process.exitCode = 1;
   });
-  server.listen(port, () => console.log(`Listening for Alertmanager webhooks on port ${server.address().port}; incidents are filed in ${project}.`));
+  server.listen(port, () => console.log(`Listening for Alertmanager webhooks on port ${server.address().port}; incidents are filed in ${project}, `
+    + `and their rollback requests checked every ${pollMs / 1000} s.`));
   return server;
+}
+
+/** The rollback request the app filed for incident `key`, among the work items linked to it (src/fix-check.js links
+    it): the one whose summary names `key` as the app writes it, with its status; null before one is filed. */
+function rollbackRequestOf(key, links) {
+  return (Array.isArray(links) ? links : []).map((link) => link?.inwardIssue ?? link?.outwardIssue)
+    .find((linked) => incidentInSummary(linked?.fields?.summary) === key) ?? null;
+}
+
+/** For each incident filed here: every `pollMs`, Jira is asked for its links; once the rollback request the app filed
+    for it is in a done status (the app's own rule, src/rollback.js isDoneStatus: not declined or cancelled), the 10
+    minutes to now are attached to it as its after-window, once. A failed read or push is tried again at the next
+    poll. */
+function watchRollbacks({ store, get, jira }, pollMs) {
+  // ponytail: in memory, as the groups filed are; a restart forgets the incidents watched (push those with --after)
+  let watched = new Map(); // incident key -> when it was filed (ms)
+  let polling = false;
+  const forget = (key) => { watched = new Map([...watched].filter(([k]) => k !== key)); };
+  const check = async (key) => {
+    const issue = await jiraCall(jira, 'GET', `/rest/api/3/issue/${encodeURIComponent(key)}?fields=issuelinks`,
+      { what: `the links of ${key}`, needs: 'Browse projects' });
+    const request = rollbackRequestOf(key, issue?.fields?.issuelinks);
+    if (!request || !isDoneStatus(request.fields?.status)) return;
+    const file = await pushAfter(jira, store, get, key);
+    forget(key);
+    console.log(`${key}: its rollback request ${request.key} is done. Attached ${file.name} (${file.about}), the 10 minutes after it; `
+      + `Sherlog checks the fix: ${jira.site}/browse/${key}`);
+  };
+  const poll = async () => {
+    if (polling) return; // a poll still going (a slow store or Jira) is not run twice at once
+    polling = true;
+    for (const [key, since] of watched) {
+      if (Date.now() - since > WATCH_MS) forget(key);
+      else await check(key).catch((err) => console.error(`push-incident: ${key}: ${err.message}; tried again at the next poll`));
+    }
+    polling = false;
+  };
+  setInterval(poll, pollMs).unref(); // the server keeps the process running; a port refused ends it
+  return { watch: (key) => { watched = new Map(watched).set(key, Date.now()); } };
 }
 
 // --- the command line -----------------------------------------------------------------------------------------
@@ -367,6 +434,13 @@ function optionsOf(argv) {
   }
   if (values.help || !argv.length) return { help: true };
   const modes = ['out', 'issue', 'project'].filter((m) => values[m] !== undefined);
+  const poll = Number(values.poll);
+  if (values.poll !== undefined && (values.serve === undefined || !/^\d+(\.\d+)?$/.test(values.poll) || !(poll > 0 && poll * 1000 <= WATCH_MS))) {
+    throw new Error(`--poll goes with --serve, and is how often to ask Jira, in seconds, up to a week (default ${POLL_SECONDS})`);
+  }
+  if (values.after && (values.issue === undefined || modes.length > 1 || values.serve !== undefined || values.at !== undefined)) {
+    throw new Error('--after takes --issue KEY, the incident, and no --at, --out, --project or --serve: it reads the 10 minutes to now');
+  }
   if (values.serve !== undefined) {
     if (values.project === undefined || modes.length > 1 || values.at !== undefined || values.summary !== undefined) {
       throw new Error('--serve takes --project KEY, and no --out, --issue, --at or --summary: each alert gives its own');
@@ -390,7 +464,12 @@ async function main(argv, env) {
   const store = { url: opts.store, config: await configOf(opts) };
   const get = storeGet(env.STORE_TOKEN?.trim() || null);
   if (opts.serve !== undefined) {
-    return serve(Number(opts.serve), { project: opts.project, store, get, jira, secret: env.WEBHOOK_TOKEN?.trim() || null });
+    return serve(Number(opts.serve), { project: opts.project, store, get, jira, secret: env.WEBHOOK_TOKEN?.trim() || null,
+      pollMs: Number(opts.poll ?? POLL_SECONDS) * 1000 });
+  }
+  if (opts.after) {
+    const file = await pushAfter(jira, store, get, opts.issue);
+    return console.log(`Attached ${file.name} to ${opts.issue} (${file.about}), the 10 minutes after the rollback; Sherlog checks the fix by itself: ${jira.site}/browse/${opts.issue}`);
   }
   const end = endFor(started, now);
   const file = fileOf(await documentOf(store, end, get), end);
