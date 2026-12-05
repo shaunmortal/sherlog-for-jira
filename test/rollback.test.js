@@ -111,3 +111,10 @@ test('a request declined or cancelled is in a done status too, but was not carri
   // an item with no label of its own is not read as one (every object has a toString)
   assert.equal(movedToDone({ ...moved(WORKING, FINISHED), changelog: { id: '1', items: [{ field: 'status', fieldId: 'status', to: FINISHED.id }] } }), true);
 });
+
+test("a name that says the work was not carried out, in any case and spelling; any other name, or none, does not", async () => {
+  const { notCarriedOut } = await import('../src/rollback.js');
+  for (const name of ['Cancel', 'Cancelled', 'CANCELED', 'Declined', 'Decline', 'Rejected', "Won't Do", 'WON’T FIX', 'wont fix', 'Duplicate',
+    'Close as duplicate', 'Abandoned', 'Withdrawn', 'Withdraw request']) assert.equal(notCarriedOut(name), true, name);
+  for (const name of ['Done', 'Resolved', 'Close', 'Closed', 'Completed', 'Mitigated', 'Fixed', '', undefined, null]) assert.equal(notCarriedOut(name), false, String(name));
+});

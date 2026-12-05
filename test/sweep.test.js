@@ -67,7 +67,9 @@ beforeEach(() => {
 });
 
 test('a run with no progress past the stale limit is marked failed with a plain reason; finished and live runs are left alone', async (t) => {
-  const { log } = logs(t);
+  const { log, error } = logs(t);
+  const reads = [];
+  beforeRead = (k) => reads.push(k);
   const stuck = working('investigating', STALE_MS + MINUTE, { trail: [{ id: 'c1', call: 'get_metric(cart)', saw: 'p99 120 ms' }] });
   const lost = working('queued', 3 * 60 * MINUTE); // its queue job never came
   keep('INC-1', stuck);
@@ -88,6 +90,8 @@ test('a run with no progress past the stale limit is marked failed with a plain 
   assert.equal(STOPPED, 'This run stopped without finishing: it made no progress for 8 minutes. Start it again in the Sherlog panel.');
   assert.deepEqual(said(log), ['sherlog sweep marked a stopped run failed INC-1 investigating', 'sherlog sweep marked a stopped run failed INC-2 queued',
     'sherlog sweep done: 2 marked failed of 4 runs read']);
+  assert.deepEqual(said(error), []);
+  assert.deepEqual(reads, ['run:INC-1', 'run:INC-2'], 'only the runs that stopped are read again');
 });
 
 test('reads are bounded: the window from a day and an hour before the stale limit to it, at most 300 rows, in batches of 25', async (t) => {
@@ -119,8 +123,17 @@ test('the window reaches back exactly a day and an hour before the stale limit, 
   assert.deepEqual(['INC-1', 'INC-2', 'INC-3', 'INC-4'].map((k) => store.get(`run:${k}`).phase), ['recording', 'failed', 'failed', 'recording']);
 });
 
-test('a run that moved on after it was read is never marked: a new run, or progress saved meanwhile', async (t) => {
+test('stale means more than 8 minutes with no progress, to the millisecond', async (t) => {
   logs(t);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-05T09:30:00.500Z') });
+  keep('INC-1', working('investigating', STALE_MS));
+  keep('INC-2', working('investigating', STALE_MS + 1));
+  await sweep({ context: {} });
+  assert.deepEqual([store.get('run:INC-1').phase, store.get('run:INC-2').phase], ['investigating', 'failed']);
+});
+
+test('a run that moved on after it was read is never marked: a new run, or progress saved meanwhile', async (t) => {
+  const { log } = logs(t);
   keep('INC-1', working('investigating', STALE_MS + MINUTE));
   keep('INC-2', working('investigating', STALE_MS + MINUTE));
   keep('INC-3', working('investigating', STALE_MS + MINUTE));
@@ -134,6 +147,7 @@ test('a run that moved on after it was read is never marked: a new run, or progr
   };
   await sweep({ context: {} });
   assert.deepEqual([store.get('run:INC-1').phase, store.get('run:INC-2').phase, store.has('run:INC-3')], ['queued', 'investigating', false]);
+  assert.equal(said(log).at(-1), 'sherlog sweep done: 0 marked failed of 3 runs read');
 });
 
 test('a run storage would not give or would not take is logged and the others still swept; nothing is thrown', async (t) => {
@@ -141,11 +155,12 @@ test('a run storage would not give or would not take is logged and the others st
   keep('INC-1', working('investigating', STALE_MS + MINUTE));
   keep('INC-2', working('investigating', STALE_MS + 2 * MINUTE));
   keep('INC-3', working('investigating', STALE_MS + 3 * MINUTE));
-  failBatch = (k) => k === 'run:INC-2';
+  keep('INC-4', working('investigating', STALE_MS + 4 * MINUTE));
+  failBatch = (k) => k === 'run:INC-2' || k === 'run:INC-4';
   failSet = (k) => k === 'run:INC-1';
   await sweep({ context: {} });
-  assert.deepEqual([1, 2, 3].map((n) => store.get(`run:INC-${n}`).phase), ['investigating', 'investigating', 'failed']);
-  assert.deepEqual(said(error), ['sherlog sweep could not read runs run:INC-2: INTERNAL_SERVER_ERROR',
+  assert.deepEqual([1, 2, 3, 4].map((n) => store.get(`run:INC-${n}`).phase), ['investigating', 'investigating', 'failed', 'investigating']);
+  assert.deepEqual(said(error), ['sherlog sweep could not read runs run:INC-2: INTERNAL_SERVER_ERROR, run:INC-4: INTERNAL_SERVER_ERROR',
     'sherlog sweep could not mark INC-1 Error: storage is down']);
   assert.equal(said(log).at(-1), 'sherlog sweep done: 1 marked failed of 2 runs read');
   // the index itself unreadable: logged, and the sweep ends quietly

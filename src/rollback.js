@@ -31,7 +31,7 @@ const NOT_CARRIED_OUT = /declin|cancel|reject|won[’']?t|abandon|withdraw|dupli
 
 /** Whether a status's or a transition's name says the work was not carried out: declined, cancelled, rejected, won't
     do, abandoned, withdrawn or a duplicate. The resolve gate leaves such transitions alone (src/gate-setup.js). */
-export const notCarriedOut = (name) => NOT_CARRIED_OUT.test(String(name ?? ''));
+export const notCarriedOut = (name) => NOT_CARRIED_OUT.test(String(name));
 
 /** Whether a status says the work was carried out: in Jira's `done` category (every workflow's finished statuses,
     whatever they are named), and not named as declined or cancelled. */
