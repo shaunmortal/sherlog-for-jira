@@ -43,6 +43,8 @@ import { SOURCE_KEY, isAdmin, json, readRun } from './shared.js';
 export const INTAKE_MODULE = 'sherlog-intake';
 /** {projectKey, secretAt}: the project new incidents are filed in, and when the secret was made. */
 export const INTAKE_KEY = 'intake';
+// the name the secret is kept under in Forge's secret storage, not the secret itself, which is made at random in settings
+// nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret
 export const INTAKE_SECRET = 'intake-secret'; // a Forge secret, never sent back to a page
 const USAGE_KEY = 'intake:usage';
 /** The answers, by the key of the manifest's static output that says each (test/edition.test.js checks both). */

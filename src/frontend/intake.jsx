@@ -5,6 +5,8 @@ import { invoke } from '@forge/bridge';
 /** What src/intake.js answers: intake:get, then intake:save and intake:secret (the secret, this once).
     @typedef {{ error?: string, url?: string | null, projectKey?: string | null, secretAt?: number | null, secret?: string }} IntakeAnswer */
 
+// the path of the file Alertmanager reads the secret from, on the team's own machine; no secret is written here
+// nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret
 const SECRET_FILE = '/etc/alertmanager/sherlog-intake-secret';
 const ABOUT = "Alert intake: Alertmanager, Grafana alerting or scripts/push-incident.mjs send alerts, and incidents' 10 minutes, "
   + 'straight to Sherlog inside Atlassian, with no Jira API token. A firing alert group files one incident in the project '

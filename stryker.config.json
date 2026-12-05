@@ -15,7 +15,7 @@
   "coverageAnalysis": "off",
   "ignorePatterns": [
     "eval/fixtures",
-    "docs",
+    "docs/screenshots",
     "editions",
     "skills",
     ".github",
