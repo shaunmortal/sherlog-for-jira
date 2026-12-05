@@ -84,6 +84,11 @@ modules:
         - avi:jira:updated:issue
       filter:
         ignoreSelf: true
+  scheduledTrigger:
+    # every hour: a run with no progress past the stale limit is marked failed, with the reason (src/sweep.js)
+    - key: sherlog-sweep
+      function: sweep
+      interval: hour
   consumer:
     - key: sherlog-runs-consumer
       queue: sherlog-runs
@@ -261,6 +266,8 @@ modules:
       handler: forge-only.onIssueUpdated
     - key: fix-gate
       handler: forge-only.fixGate
+    - key: sweep
+      handler: forge-only.sweep
 resources:
   - key: icons
     path: static/icons

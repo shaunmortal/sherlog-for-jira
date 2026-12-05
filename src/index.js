@@ -18,3 +18,4 @@ export { runJob } from './consumer.js';
 export { onAttachmentEvent, onIssueCreated, onIssueUpdated } from './triggers.js';
 export { getVerdict, monitoringAction, reviewAction, sampleAction, startDrillAction, whyNotService } from './rovo.js';
 export { fixGate } from './resolve-gate.js';
+export { sweep } from './sweep.js';
