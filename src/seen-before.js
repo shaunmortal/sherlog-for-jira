@@ -1,21 +1,11 @@
 // Incident memory, "Seen before": for an issue's finished run, the earlier incidents on this site whose root cause
 // (the answer, else the first suspect) was the same service, those whose most abnormal reading was also the same
 // first. Read from the runs the dashboard lists, and shown only for issues the person can see in Jira, as there.
-import { slim } from './dashboard.js';
+import { rootOf, slim, worldOf } from './dashboard.js';
 import { storedRuns, visibleIssues } from './dashboard-page.js';
 import { runKey } from './shared.js';
 
 const SEEN_SHOWN = 5;
-
-/** The run's root cause: the answer, else the first suspect. */
-const rootOf = (run) => run.verdict?.answer ?? run.verdict?.causes?.[0]?.service ?? null;
-
-/** Which incidents a run is compared with: the team's own (from a file or their monitoring), or the demo store's
-    simulated shop. A sample or a lab drill is no incident of the team's, so it has no memory. */
-const worldOf = (run) => {
-  if (run.kind === 'monitoring' && run.demo) return 'demo';
-  return ['monitoring', 'upload'].includes(run.kind) ? 'team' : null;
-};
 
 /** Whether a run's root cause read abnormal in the same metric as `metric`'s. */
 const sameReading = (r, metric) => metric !== null && r.metric === metric;

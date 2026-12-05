@@ -211,7 +211,7 @@ function EarlierRuns({ runs }) {
       <Heading as="h4">Earlier runs on this issue</Heading>
       {runs.map((r) => {
         const row = toRow(r);
-        return <Text key={`${r.updatedAt}-${r.kind}`}>{`${row.what}: ${row.verdict}${row.proof !== 'n/a' ? ` · ${row.proof}` : ''}${r.feedback ? ` · ${row.team}` : ''} · ${new Date(r.updatedAt).toLocaleString()}`}</Text>;
+        return <Text key={`${r.updatedAt}-${r.kind}`}>{`${row.what}: ${row.verdict}${row.checked ? ` · ${row.proof}` : ''}${r.feedback ? ` · ${row.team}` : ''} · ${new Date(r.updatedAt).toLocaleString()}`}</Text>;
       })}
     </Stack>
   );

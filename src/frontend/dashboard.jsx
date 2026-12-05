@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, DynamicTable, EmptyState, Heading, Inline, Link, Lozenge, SectionMessage, Spinner, Stack, Text, xcss,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { summarize, toRow } from '../dashboard.js';
+import { countLine, culpritLine, practiceLine, repeatCulprits, summarize, toRow, valueTiles } from '../dashboard.js';
 import { CreateDemo } from './create-demo.jsx';
 
 // every tile one width, so a row of them reads as a row; the Inline stretches them to one height
@@ -12,7 +12,7 @@ const tile = xcss({
   padding: 'space.200', width: '240px',
 });
 
-/** One number and what it is out of. */
+/** One figure and what it is out of, in words. */
 function Stat({ value, label, detail }) {
   return (
     <Box xcss={tile}>
@@ -25,23 +25,26 @@ function Stat({ value, label, detail }) {
   );
 }
 
-/** "2 of 3", or no tile at all while there is nothing to count: "0 of 0" says nothing. */
-const Share = ({ part, of, label, detail }) => (of ? <Stat value={`${part} of ${of}`} label={label} detail={detail} /> : null);
-
+/** The leader's view: four tiles (how often Sherlog was right here, how fast, how often a person took over, whether
+    the fixes held), the services named more than once, then the practice runs and the count, each said in words. */
 function Totals({ runs }) {
   const t = summarize(runs);
+  const culprits = repeatCulprits(runs);
+  const practice = practiceLine(t);
   return (
-    <Inline space="space.200" alignBlock="stretch" shouldWrap>
-      <Stat value={t.finished} label="Investigations" detail={t.running ? `${t.running} running now` : 'finished'} />
-      <Share part={t.answered} of={t.finished} label="Answered by Sherlog"
-        detail={`${t.handedOver} handed to a person (under 80% sure, or unverified)${t.nothingStoodOut ? `; nothing stood out in ${t.nothingStoodOut}` : ''}`} />
-      <Share part={t.truthRight} of={t.truthKnown} label="Right where the truth is known" detail="first suspect = what was really broken (lab, demo)" />
-      <Share part={t.proved} of={t.rolledBack} label="Proved by a real rollback" detail="the outage stopped" />
-      <Share part={t.fixVerified} of={t.fixChecked} label="Fixes verified"
-        detail={`after the team's rollback${t.fixPartly ? `; symptoms stopped in ${t.fixPartly}, not verified` : ''}`} />
-      <Share part={t.confirmed} of={t.reviewed} label="Confirmed by the team" detail="of the verdicts the team reviewed" />
-      {t.duel && <Stat value={`${t.duel.sherlog} : ${t.duel.moriarty}`} label="Sherlog vs Moriarty" detail="duels on the real system" />}
-    </Inline>
+    <Stack space="space.200">
+      <Inline space="space.200" alignBlock="stretch" shouldWrap>
+        {valueTiles(runs).map((figure) => <Stat key={figure.label} {...figure} />)}
+      </Inline>
+      {culprits.length > 0 && (
+        <Stack space="space.050">
+          <Heading as="h3">Named more than once</Heading>
+          {culprits.map((c) => <Text key={`${c.demo} ${c.service}`}>{culpritLine(c)}</Text>)}
+        </Stack>
+      )}
+      {practice && <Text size="small">{practice}</Text>}
+      <Text>{countLine(t)}</Text>
+    </Stack>
   );
 }
 
@@ -58,9 +61,10 @@ function rowOf(run) {
       // the root cause is a finding, not good news, so neutral; a hand-over waits on a person; only the proof is green,
       // and symptoms that stopped wait on a person too
       cell('verdict', <Lozenge appearance={!r.answered && run.phase === 'done' ? 'moved' : 'default'}>{r.verdict}</Lozenge>),
-      cell('proof', r.proof === 'n/a' ? 'n/a' : <Lozenge appearance={r.proved ? 'success' : r.partly ? 'moved' : 'removed'}>{r.proof}</Lozenge>),
+      // a proof in a lozenge whose words say what it showed; no proof yet, in plain words that say why
+      cell('proof', r.checked ? <Lozenge appearance={r.proved ? 'success' : r.partly ? 'moved' : 'removed'}>{r.proof}</Lozenge> : r.proof),
       cell('team', r.team),
-      cell('review', r.review ? <Link href={r.review} openNewTab>Open</Link> : 'n/a'),
+      cell('review', r.review ? <Link href={r.review} openNewTab>{r.reviewText}</Link> : r.reviewText),
       cell('when', r.when ? new Date(r.when).toLocaleString() : ''),
     ],
   };
@@ -86,7 +90,7 @@ function Runs({ data }) {
   if (data.error) return <SectionMessage appearance="error"><Text>{data.error}</Text></SectionMessage>;
   if (!data.runs.length) {
     return <EmptyState header="No investigations yet"
-      description="Create a demo incident above, or open any issue and use the Sherlog panel: investigate the sample outage, or run a drill on a real system." />;
+      description="Create a demo incident below, or open any issue and use the Sherlog panel: investigate the sample outage, or run a drill on a real system." />;
   }
   return (
     <>
@@ -104,11 +108,12 @@ function App() {
   return (
     <Stack space="space.300">
       <Text>
-        Every investigation on this site that you can see: what ran, Sherlog's verdict, whether a real rollback proved
-        it, and what your team said. A Claude agent investigates with read-only tools; plain code checks every citation.
+        How Sherlog has done on this site, from the investigations you can see: how often it was right, how fast it
+        reached a verdict, what it handed to a person and whether the fixes held. Then the investigations, newest first.
+        A Claude agent investigates with read-only tools; plain code checks every citation.
       </Text>
-      <DemoLab />
       <Runs data={data} />
+      <DemoLab />
     </Stack>
   );
 }

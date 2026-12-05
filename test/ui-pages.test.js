@@ -113,51 +113,67 @@ test('with no project to file in, the dashboard says so and cannot create one', 
 });
 
 const at = Date.UTC(2026, 11, 4, 14, 2);
-/** 'dashboard': every stored run slimmed as src/index.js slims it, with the summary of an issue the viewer can see. */
+const MINUTE = 60_000;
+/** 'dashboard': every stored run slimmed as src/index.js slims it, with the summary of an issue the viewer can see and
+    when it was created in Jira. */
 const SITE = [
   { ...slim('run:OPS-12', { ...FROM_MONITORING, rollbackKey: 'OPS-42', updatedAt: at,
     fixCheck: { at, cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [] },
-    pirUrl: 'https://acme.atlassian.net/wiki/spaces/OPS/pages/98411' }), summary: 'Checkout failing for some shoppers' },
-  { ...slim('run:OPS-9', { ...DONE, feedback: { right: true, cause: null, at }, updatedAt: at - 60_000 }), summary: 'Trying Sherlog on the sample' },
+    pirUrl: 'https://acme.atlassian.net/wiki/spaces/OPS/pages/98411' }), summary: 'Checkout failing for some shoppers', created: at - 6 * MINUTE },
+  { ...slim('run:OPS-9', { ...DONE, feedback: { right: true, cause: null, at }, updatedAt: at - 60_000 }), summary: 'Trying Sherlog on the sample',
+    created: at - 2 * 24 * 60 * MINUTE },
   { ...slim('run:LAB-3', { kind: 'moriarty', phase: 'done', updatedAt: at - 120_000,
     verdict: { answer: null, escalation: 'confidence 55% is below 80%', causes: [{ service: 'catalog', confidence: 0.55 }] },
     rollback: { service: 'catalog', proves: false, stillAlarming: ['frontend'] },
     duel: { sherlogWon: false, score: { sherlog: 3, moriarty: 4 } }, truth: { root: 'cart', fault: 'cpu', aiRight: false } }),
-    summary: 'Moriarty duel' },
-  { ...slim('run:OPS-15', RUNNING), summary: 'Search is slow' },
+    summary: 'Moriarty duel', created: at - 3 * MINUTE },
+  { ...slim('run:OPS-15', RUNNING), summary: 'Search is slow', created: at },
 ];
 
-test('the dashboard totals say what each number is out of', async () => {
+/** The dashboard's tiles: the boxes that open with a number or a word, each as its lines. */
+const tilesOf = (page) => page.all('Box').filter((b) => b.children[0]?.children?.[0]?.props?.as === 'h2').map((t) => page.within(t).text());
+
+test("the dashboard opens with the leader's view: accuracy here, incident to verdict, hand-overs and fixes, each in words", async () => {
   answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
-  const totals = page.text();
-  for (const stat of [
-    '3\nInvestigations\n1 running now',
-    '2 of 3\nAnswered by Sherlog\n1 handed to a person (under 80% sure, or unverified)',
-    '0 of 1\nRight where the truth is known',
-    '0 of 1\nProved by a real rollback\nthe outage stopped',
-    '1 of 1\nFixes verified\nafter the team\'s rollback',
-    '1 of 1\nConfirmed by the team',
-    '3 : 4\nSherlog vs Moriarty\nduels on the real system',
-  ]) assert.ok(totals.includes(stat), stat);
+  assert.deepEqual(tilesOf(page), [
+    "2 of 3 right\nAccuracy here\nToo few to say yet: under 10 judged. Judged by the team's word on 1, fix checks on 1, lab rollbacks on 1.",
+    "6 min\nIncident to verdict (median)\nSlowest 6 min, OPS-12. Timed from the incident's creation in Jira to Sherlog's verdict, over 1 incident from monitoring or a file.",
+    '1 of 3\nHanded to a person\nSherlog named the cause on its own in 2. It hands over when under 80% sure, or when its evidence fails the check.',
+    "1 of 1\nFixes verified\nAfter the team's rollback. 1 rollback requested through Sherlog.",
+  ]);
+  const words = page.text();
+  assert.ok(words.includes('Practice: the first suspect was right in 0 of 1 lab drills and demos where the truth is known. Sherlog vs Moriarty: 3 : 4.'));
+  assert.ok(words.includes('3 investigations finished, 1 running now.'));
+  // calm: the tiles, then the table, then the demo; nothing above the tiles but the page's one line
+  assert.ok(words.indexOf('Accuracy here') < words.indexOf('OPS-12'));
+  assert.ok(words.indexOf('OPS-15') < words.indexOf('See the whole loop on a demo incident'));
+  assert.doesNotMatch(words, /\bn\/a\b|\b0 of 0\b/);
 });
 
-/** The dashboard's tiles: the boxes that open with a number. */
-const tilesOf = (page) => page.all('Box').filter((b) => b.children[0]?.children?.[0]?.props?.as === 'h2');
-
-test('a tile with nothing to count yet is hidden, never "0 of 0"; every tile has one width', async () => {
-  answer({ dashboard: { runs: [slim('run:OPS-9', DONE)] }, 'demo:projects': { projects: [] } }); // one sample, nobody's word yet
+test('with one sample, every tile says in words what there is not yet, never "0 of 0"; every tile has one width', async () => {
+  answer({ dashboard: { runs: [{ ...slim('run:OPS-9', DONE), summary: 'Trying Sherlog', created: at }] }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
-  const tiles = tilesOf(page).map((t) => page.within(t).text());
-  assert.deepEqual(tiles, ['1\nInvestigations\nfinished', '1 of 1\nAnswered by Sherlog\n0 handed to a person (under 80% sure, or unverified)']);
-  assert.doesNotMatch(page.text(), /\b0 of 0\b/);
-
-  answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
-  const full = tilesOf(await openPage('dashboard'));
-  assert.equal(full.length, 7, 'with data, every tile shows');
-  const widths = new Set(full.map((t) => t.props.xcss.width));
+  assert.deepEqual(tilesOf(page).map((t) => t.split('\n').slice(0, 2)), [
+    ['Not judged yet', 'Accuracy here'], ['No incidents timed yet', 'Incident to verdict (median)'], ['0 of 1', 'Handed to a person'],
+    ['None checked yet', 'Fixes verified'],
+  ]);
+  assert.doesNotMatch(page.text(), /\b0 of 0\b|Practice|Named more than once/);
+  const widths = new Set(page.all('Box').filter((b) => b.children[0]?.children?.[0]?.props?.as === 'h2').map((t) => t.props.xcss.width));
   assert.equal(widths.size, 1);
   assert.match([...widths][0], /^\d+px$/);
+});
+
+test('services named as the root cause more than once are listed, with how often and whether the fix cleared it', async () => {
+  const again = (key, ago, extra) => ({ ...slim(`run:${key}`, { ...FROM_MONITORING, updatedAt: at - ago * MINUTE, ...extra }), summary: key });
+  answer({ dashboard: { runs: [again('OPS-30', 0, { fixCheck: { cleared: false } }), again('OPS-31', 60, { fixCheck: { cleared: true } }),
+    again('OPS-32', 120, {}), ...SITE] }, 'demo:projects': { projects: [] } });
+  const page = await openPage('dashboard');
+  const words = page.text();
+  assert.ok(page.headings().includes('Named more than once'));
+  assert.ok(words.includes('payment: root cause of 4 incidents · the fix cleared it 2 of 3 times it was checked'), words);
+  assert.ok(words.indexOf('Named more than once') > words.indexOf('Fixes verified'));
+  assert.ok(words.indexOf('Named more than once') < words.indexOf('OPS-30\n'));
 });
 
 test("a fix check whose symptoms stopped is counted apart from the fixes verified, and its row says so, amber", async () => {
@@ -166,7 +182,7 @@ test("a fix check whose symptoms stopped is counted apart from the fixes verifie
   summary: 'Payments slow after the deploy' };
   answer({ dashboard: { runs: [partly, ...SITE] }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
-  assert.ok(page.text().includes("1 of 2\nFixes verified\nafter the team's rollback; symptoms stopped in 1, not verified"));
+  assert.ok(tilesOf(page).includes("1 of 2\nFixes verified\nAfter the team's rollback. 2 rollbacks requested through Sherlog; symptoms stopped in 1, not verified."));
   const [first] = page.all('Row');
   assert.deepEqual(page.within(first).text().split('\n').slice(0, 5),
     ['OPS-14', 'Payments slow after the deploy', 'Your monitoring', 'payment · very likely', 'Symptoms stopped']);
@@ -177,23 +193,26 @@ test("a fix check whose symptoms stopped is counted apart from the fixes verifie
 test('runs where nothing stood out are counted apart from hand-overs, and their row says so', async () => {
   answer({ dashboard: { runs: [{ ...slim('run:OPS-20', QUIET), summary: 'Pager went off' }, ...SITE] }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
-  assert.ok(page.text().includes('2 of 4\nAnswered by Sherlog\n1 handed to a person (under 80% sure, or unverified); nothing stood out in 1'));
+  assert.ok(tilesOf(page).includes('1 of 4\nHanded to a person\nSherlog named the cause on its own in 2; nothing stood out in 1. '
+    + 'It hands over when under 80% sure, or when its evidence fails the check.'));
   const [first] = page.all('Row').map((r) => page.within(r).text().split('\n'));
-  assert.deepEqual(first.slice(0, 4), ['OPS-20', 'Pager went off', 'Your monitoring', 'Nothing stands out']);
+  assert.deepEqual(first.slice(0, 5), ['OPS-20', 'Pager went off', 'Your monitoring', 'Nothing stands out', 'Nothing to roll back']);
 });
 
-test('the dashboard has one row per investigation: the issue, what ran, the verdict, the proof, the team and the review', async () => {
+test('the dashboard has one row per investigation: the issue, what ran, the verdict, the proof, the team and the review, each in words', async () => {
   answer({ dashboard: { runs: SITE }, 'demo:projects': { projects: [] } });
   const page = await openPage('dashboard');
   const rows = page.all('Row').map((r) => page.within(r).text().split('\n'));
   assert.deepEqual(rows.map((r) => r.slice(0, -1)), [
-    ['OPS-12', 'Checkout failing for some shoppers', 'Your monitoring', 'payment · very likely', 'Fix verified', 'Not reviewed', 'Open'],
-    ['OPS-9', 'Trying Sherlog on the sample', 'Sample outage', 'cache · very likely', 'n/a', 'Confirmed', 'n/a'],
-    ['LAB-3', 'Moriarty duel', 'Moriarty duel', 'Handed to a person · first suspect catalog', 'Outage kept going', 'n/a: the lab knows the truth', 'n/a'],
-    ['OPS-15', 'Search is slow', 'Sample outage', 'Working…', 'n/a', 'Not reviewed', 'n/a'],
+    ['OPS-12', 'Checkout failing for some shoppers', 'Your monitoring', 'payment · very likely', 'Fix verified', 'Not judged yet', 'Open'],
+    ['OPS-9', 'Trying Sherlog on the sample', 'Sample outage', 'cache · very likely', 'A sample: nothing to roll back', 'Confirmed', 'Not written yet'],
+    ['LAB-3', 'Moriarty duel', 'Moriarty duel', 'Handed to a person · first suspect catalog', 'Outage kept going', 'Missed: the lab broke cart',
+      'Not written yet'],
+    ['OPS-15', 'Search is slow', 'Sample outage', 'Working…', 'Waiting for the verdict', 'No verdict yet', 'No verdict yet'],
   ]);
   assert.equal(rows[0].at(-1), new Date(at).toLocaleString());
-  // the verdict's colour: a root cause neutral, a hand-over amber, a run still working neutral; green is only for proof
+  // the verdict's colour: a root cause neutral, a hand-over amber, a run still working neutral; green is only for proof,
+  // and a row with no proof says why in plain words, not in a lozenge
   const looks = page.all('Row').map((r) => page.within(r).all('Lozenge').map((l) => [l.props.appearance, textOf(l)]));
   assert.deepEqual(looks, [
     [['default', 'payment · very likely'], ['success', 'Fix verified']],

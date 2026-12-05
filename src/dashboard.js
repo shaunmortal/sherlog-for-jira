@@ -1,9 +1,19 @@
-// Every Sherlog run on the site, as the dashboard shows it: totals that say what they are out of, and one row per
-// issue. Plain values only, so this is tested without Forge.
+// Every Sherlog run on the site, as the dashboard shows it: how Sherlog has done here, in figures that say what they
+// are out of, and one row per issue. Plain values only, so this is tested without Forge.
 
 import { sureWords } from './calibration.js';
 
 const LAB = new Set(['drill', 'moriarty']);
+
+/** The run's root cause: the answer, else the first suspect. */
+export const rootOf = (run) => run.verdict?.answer ?? run.verdict?.causes?.[0]?.service ?? null;
+
+/** Which incidents a run is compared with: the team's own (from a file or their monitoring), or the demo store's
+    simulated shop. A sample or a lab drill is no incident of the team's, so it has no memory. */
+export const worldOf = (run) => {
+  if (run.kind === 'monitoring' && run.demo) return 'demo';
+  return ['monitoring', 'upload'].includes(run.kind) ? 'team' : null;
+};
 
 /** The root cause's most abnormal reading, a metric's name: the charted one, else the first look's for that service. */
 function rootMetric(run, service) {
@@ -16,7 +26,7 @@ function rootMetric(run, service) {
 export function slim(key, run) {
   const v = run.verdict || {};
   const top = v.causes?.[0];
-  const root = v.answer ?? top?.service;
+  const root = rootOf(run);
   return {
     issueKey: key.replace(/^run:/, ''), kind: run.kind, phase: run.phase, service: run.service ?? null,
     metric: root ? rootMetric(run, root) : null,
@@ -27,35 +37,176 @@ export function slim(key, run) {
     duel: run.duel?.score ? { score: run.duel.score } : null,
     truth: run.truth ? { root: run.truth.root, aiRight: !!run.truth.aiRight } : null,
     fixCheck: run.fixCheck ?? null,
+    rollbackRequested: !!run.rollbackKey, // that the team asked for it, not the request's key
   };
+}
+
+/** How the run's root cause (the answer, else the first suspect) was judged, if it was: by the team's word, which is
+    theirs to give, else a fix check after their rollback, else a lab rollback. Symptoms that stopped judge nothing,
+    and a run where nothing stood out named no cause to judge. */
+export function judgementOf(run) {
+  if (run.phase !== 'done' || !rootOf(run)) return null;
+  if (run.feedback) return { by: 'team', right: !!run.feedback.right };
+  if (run.fixCheck && !run.fixCheck.partly) return { by: 'fix', right: !!run.fixCheck.cleared };
+  if (run.rollback) return { by: 'rollback', right: !!run.rollback.proves };
+  return null;
 }
 
 /** Totals over finished runs; each count comes with what it is out of. */
 export function summarize(runs) {
   const done = runs.filter((r) => r.phase === 'done');
-  const rolled = done.filter((r) => r.rollback);
-  const reviewed = done.filter((r) => r.feedback);
   const lastDuel = [...done].filter((r) => r.duel?.score).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const judged = done.map(judgementOf).filter(Boolean);
+  const judgedBy = (by) => judged.filter((j) => j.by === by).length;
   return {
     finished: done.length,
     running: runs.filter((r) => !['done', 'failed'].includes(r.phase)).length,
     answered: done.filter((r) => r.verdict?.answer).length,
     handedOver: done.filter((r) => r.verdict && !r.verdict.answer && !r.verdict.nothing).length,
     nothingStoodOut: done.filter((r) => r.verdict?.nothing).length,
-    rolledBack: rolled.length,
-    proved: rolled.filter((r) => r.rollback.proves).length,
     // on the team's own incidents: after their rollback, did the outage stop?
     fixChecked: done.filter((r) => r.fixCheck).length,
     fixVerified: done.filter((r) => r.fixCheck?.cleared).length,
     fixPartly: done.filter((r) => r.fixCheck?.partly).length, // the symptoms stopped: said, never counted as verified
-    reviewed: reviewed.length,
-    confirmed: reviewed.filter((r) => r.feedback.right).length,
     duel: lastDuel ? lastDuel.duel.score : null,
     // where the truth is known (a lab drill, the demo store): was Sherlog's first suspect the real cause?
     truthKnown: done.filter((r) => r.truth).length,
     truthRight: done.filter((r) => r.truth?.aiRight).length,
+    judged: judged.length,
+    judgedRight: judged.filter((j) => j.right).length,
+    judgedBy: { team: judgedBy('team'), fix: judgedBy('fix'), rollback: judgedBy('rollback') },
+    rollbacksRequested: done.filter((r) => r.rollbackRequested).length,
   };
 }
+
+// --- the leader's view: how Sherlog has done here, in a few figures a person can repeat ------------------------------
+
+/** Under this many judged verdicts, a share says too little to repeat. */
+export const MIN_JUDGED = 10;
+const Z95 = 1.96;
+
+/** The Wilson score interval at 95% for `right` of `n`, as fractions: honest at small n and at 0 or n right, where
+    the plain p ± z·se is not. Null when nothing was judged. */
+export function wilson(right, n) {
+  if (!n) return null;
+  const p = right / n;
+  const z2 = Z95 * Z95;
+  const scale = 1 + z2 / n;
+  const centre = (p + z2 / (2 * n)) / scale;
+  const half = (Z95 / scale) * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
+  return [Math.max(0, centre - half), Math.min(1, centre + half)];
+}
+
+/** The middle value, or the mean of the two middle ones; null for none. */
+export function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+const MINUTE = 60_000;
+const HOURS_SHOWN = 48; // up to two days in hours and minutes, then in days
+
+/** A duration as a person says it: "under a minute", "4 min", "2 h 5 min", "3 days". */
+export function durationWords(ms) {
+  if (ms < MINUTE) return 'under a minute';
+  const minutes = Math.round(ms / MINUTE);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < HOURS_SHOWN) return `${hours} h${rest ? ` ${rest} min` : ''}`;
+  return `${Math.round(minutes / (60 * 24))} days`;
+}
+
+/** From each incident's creation in Jira (`created`, read with its summary) to Sherlog's verdict (when the finished
+    run was kept: later writes, the team's word, a fix check or a review, keep that time). Only incidents investigated
+    from monitoring or a file: a drill, a duel or the sample runs on any issue whenever someone asks. */
+export function verdictTimes(runs) {
+  return runs.filter((r) => r.phase === 'done' && worldOf(r) && Number.isFinite(r.created) && r.updatedAt >= r.created)
+    .map((r) => ({ issueKey: r.issueKey, ms: r.updatedAt - r.created, demo: !!r.demo }));
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function accuracyTile(t) {
+  const label = 'Accuracy here';
+  if (!t.judged) {
+    return { label, value: 'Not judged yet',
+      detail: 'Answer "Was Sherlog right?" on an incident, or check the fix after a rollback: each one counts here.' };
+  }
+  const by = [[t.judgedBy.team, "the team's word"], [t.judgedBy.fix, 'fix checks'], [t.judgedBy.rollback, 'lab rollbacks']]
+    .filter(([n]) => n).map(([n, what]) => `${what} on ${n}`).join(', ');
+  const [lo, hi] = wilson(t.judgedRight, t.judged);
+  const spread = t.judged < MIN_JUDGED ? `Too few to say yet: under ${MIN_JUDGED} judged.`
+    : `Likely between ${Math.round(100 * lo)}% and ${Math.round(100 * hi)}% of the time (a 95% interval).`;
+  return { label, value: `${t.judgedRight} of ${t.judged} right`, detail: `${spread} Judged by ${by}.` };
+}
+
+function speedTile(runs) {
+  const label = 'Incident to verdict (median)';
+  const times = verdictTimes(runs);
+  if (!times.length) {
+    return { label, value: 'No incidents timed yet',
+      detail: "Timed from an incident's creation in Jira to Sherlog's verdict, for incidents investigated from monitoring or a file." };
+  }
+  const slowest = times.reduce((a, b) => (b.ms > a.ms ? b : a));
+  const demos = times.filter((x) => x.demo).length;
+  return { label, value: durationWords(median(times.map((x) => x.ms))),
+    detail: `Slowest ${durationWords(slowest.ms)}, ${slowest.issueKey}. Timed from the incident's creation in Jira to Sherlog's verdict, `
+      + `over ${plural(times.length, 'incident')} from monitoring or a file${demos ? `, ${demos} of them a demo` : ''}.` };
+}
+
+const handOverTile = (t) => ({ label: 'Handed to a person', value: `${t.handedOver} of ${t.finished}`,
+  detail: `Sherlog named the cause on its own in ${t.answered}${t.nothingStoodOut ? `; nothing stood out in ${t.nothingStoodOut}` : ''}. `
+    + 'It hands over when under 80% sure, or when its evidence fails the check.' });
+
+function fixTile(t) {
+  const label = 'Fixes verified';
+  const requested = t.rollbacksRequested ? `${plural(t.rollbacksRequested, 'rollback')} requested through Sherlog`
+    : 'No rollback requested through Sherlog yet';
+  if (!t.fixChecked) return { label, value: 'None checked yet', detail: `${requested}. A fix is checked once its rollback request is done.` };
+  return { label, value: `${t.fixVerified} of ${t.fixChecked}`,
+    detail: `After the team's rollback. ${requested}${t.fixPartly ? `; symptoms stopped in ${t.fixPartly}, not verified` : ''}.` };
+}
+
+/** The leader's row: how often Sherlog was right here, how fast, how often a person took over, and whether the fixes
+    held. Each tile a value and what it is out of, in words; none while nothing has finished. */
+export function valueTiles(runs) {
+  const t = summarize(runs);
+  if (!t.finished) return [];
+  return [accuracyTile(t), speedTile(runs), handOverTile(t), fixTile(t)];
+}
+
+/** Services named as the root cause of more than one finished incident, from the same runs and in the same world as
+    "Seen before" (src/seen-before.js): how many times, and how often a fix check found the fix cleared it. */
+export function repeatCulprits(runs) {
+  const groups = new Map();
+  for (const r of runs.filter((x) => x.phase === 'done' && worldOf(x) && rootOf(x))) {
+    const key = `${worldOf(r)} ${rootOf(r)}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  return [...groups.values()].filter((g) => g.length > 1)
+    .map((g) => ({ service: rootOf(g[0]), demo: worldOf(g[0]) === 'demo', times: g.length,
+      checked: g.filter((r) => r.fixCheck).length, cleared: g.filter((r) => r.fixCheck?.cleared).length }))
+    .sort((a, b) => b.times - a.times || Number(a.demo) - Number(b.demo) || a.service.localeCompare(b.service));
+}
+
+/** "checkout: root cause of 3 incidents · the fix cleared it 1 of 2 times it was checked". */
+export const culpritLine = (c) => `${c.service}${c.demo ? ' (demo shop)' : ''}: root cause of ${c.times} incidents · `
+  + (c.checked ? `the fix cleared it ${c.cleared} of ${plural(c.checked, 'time')} it was checked` : 'no fix checked yet');
+
+/** The lab's and the demo's runs, said apart from the team's: where the truth is known, and the last duel. */
+export function practiceLine(t) {
+  const parts = [
+    t.truthKnown ? ` the first suspect was right in ${t.truthRight} of ${t.truthKnown} lab drills and demos where the truth is known.` : '',
+    t.duel ? ` Sherlog vs Moriarty: ${t.duel.sherlog} : ${t.duel.moriarty}.` : '',
+  ].join('');
+  return parts ? `Practice:${parts}` : null;
+}
+
+/** "4 investigations finished, 1 running now." */
+export const countLine = (t) => `${plural(t.finished, 'investigation')} finished${t.running ? `, ${t.running} running now` : ''}.`;
 
 function what(run) {
   if (run.kind === 'drill') return `Drill: ${run.service} · ${run.fault}`;
@@ -75,10 +226,16 @@ function verdictText(run) {
   return `Handed to a person${top ? ` · first suspect ${top.service}` : ''}`;
 }
 
+/** What the team said; for the lab and the demo, which know the truth, whether Sherlog's first suspect matched it. */
 function teamText(run) {
-  if (LAB.has(run.kind)) return 'n/a: the lab knows the truth';
-  if (run.demo) return 'n/a: the demo knows the truth';
-  if (!run.feedback) return 'Not reviewed';
+  const lab = LAB.has(run.kind);
+  if (lab || run.demo) {
+    const who = lab ? 'lab' : 'demo';
+    if (!run.truth) return `The ${who} knows the truth`;
+    return `${run.truth.aiRight ? 'Right' : 'Missed'}: the ${who} broke ${run.truth.root}`;
+  }
+  if (run.phase !== 'done') return 'No verdict yet';
+  if (!run.feedback) return 'Not judged yet';
   return run.feedback.right ? 'Confirmed' : `Corrected${run.feedback.cause ? `: ${run.feedback.cause}` : ''}`;
 }
 
@@ -87,14 +244,30 @@ function fixText(fix) {
   return fix.partly ? 'Symptoms stopped' : 'Fix did not clear it';
 }
 
-/** One table row: what was run, the verdict, the proof, what the team said, the review. `partly`: the proof is that
-    the outage's symptoms stopped after the team's rollback, which is not a proof. */
+/** The proof, or why there is none yet. */
+function proofText(run) {
+  if (run.rollback) return run.rollback.proves ? 'Outage stopped' : 'Outage kept going';
+  if (run.fixCheck) return fixText(run.fixCheck);
+  if (run.phase === 'failed') return 'No verdict';
+  if (run.phase !== 'done') return 'Waiting for the verdict';
+  if (run.verdict?.nothing) return 'Nothing to roll back';
+  if (!run.verdict?.answer) return 'Handed to a person';
+  if (LAB.has(run.kind)) return 'The lab did not roll back';
+  if (run.kind === 'sample') return 'A sample: nothing to roll back';
+  return run.rollbackRequested ? 'Rollback requested, fix not checked yet' : 'No rollback yet';
+}
+
+/** One table row: what was run, the verdict, the proof, what the team said, the review, each in words. `checked`: a
+    rollback or a fix check gave the proof; `partly`: the proof is that the outage's symptoms stopped after the team's
+    rollback, which is not a proof. */
 export function toRow(run) {
+  const done = run.phase === 'done';
   return {
     issueKey: run.issueKey, what: what(run), verdict: verdictText(run), answered: !!run.verdict?.answer,
-    proof: run.rollback ? (run.rollback.proves ? 'Outage stopped' : 'Outage kept going') : run.fixCheck ? fixText(run.fixCheck) : 'n/a',
+    proof: proofText(run), checked: !!(run.rollback || run.fixCheck),
     proved: !!(run.rollback?.proves || run.fixCheck?.cleared), partly: !run.rollback && !!run.fixCheck?.partly,
-    team: teamText(run), review: run.pirUrl ?? null, when: run.updatedAt ?? 0,
+    team: teamText(run), review: run.pirUrl ?? null,
+    reviewText: run.pirUrl ? 'Open' : done ? 'Not written yet' : 'No verdict yet', when: run.updatedAt ?? 0,
   };
 }
 

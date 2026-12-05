@@ -11,7 +11,7 @@ const SCORE = { sherlog: 3, moriarty: 6 };
 test('a run with nothing optional is slimmed to nulls, a zero time and no demo flag', () => {
   assert.deepEqual(slim('run:INC-1', { kind: 'upload', phase: 'investigating' }), {
     issueKey: 'INC-1', kind: 'upload', phase: 'investigating', service: null, metric: null, fault: null, demo: false, updatedAt: 0,
-    pirUrl: null, feedback: null, verdict: null, rollback: null, duel: null, truth: null, fixCheck: null,
+    pirUrl: null, feedback: null, verdict: null, rollback: null, duel: null, truth: null, fixCheck: null, rollbackRequested: false,
   });
 });
 
@@ -154,26 +154,26 @@ test('a run handed to a person is not answered', () => {
   assert.equal(toRow({ kind: 'upload', phase: 'done', verdict: { answer: null, causes: [{ service: 'cart', confidence: 0.6 }] } }).answered, false);
 });
 
-test('a Moriarty duel needs no review: the lab knows the truth', () => {
-  assert.equal(toRow({ kind: 'moriarty', phase: 'done' }).team, 'n/a: the lab knows the truth');
+test('a Moriarty duel needs no word from the team: the lab knows the truth', () => {
+  assert.equal(toRow({ kind: 'moriarty', phase: 'done' }).team, 'The lab knows the truth');
 });
 
-test('a demo run needs no review: the demo knows the truth', () => {
-  assert.equal(toRow({ kind: 'monitoring', phase: 'done', demo: true }).team, 'n/a: the demo knows the truth');
+test('a demo run needs no word from the team: the demo knows the truth', () => {
+  assert.equal(toRow({ kind: 'monitoring', phase: 'done', demo: true }).team, 'The demo knows the truth');
 });
 
-test('a run nobody has reviewed says so', () => {
-  assert.equal(toRow({ kind: 'upload', phase: 'done' }).team, 'Not reviewed');
+test('a run nobody has judged says so', () => {
+  assert.equal(toRow({ kind: 'upload', phase: 'done' }).team, 'Not judged yet');
 });
 
 test('a correction that names no cause says only Corrected', () => {
   assert.equal(toRow({ kind: 'upload', phase: 'done', feedback: { right: false, cause: null } }).team, 'Corrected');
 });
 
-test('with no rollback and no fix check there is no proof', () => {
-  const row = toRow({ kind: 'upload', phase: 'done' });
+test('with no rollback and no fix check there is no proof, and the row says why', () => {
+  const row = toRow({ kind: 'upload', phase: 'done', verdict: { answer: 'db' } });
 
-  assert.deepEqual([row.proof, row.proved], ['n/a', false]);
+  assert.deepEqual([row.proof, row.checked, row.proved], ['No rollback yet', false, false]);
 });
 
 test('a rollback is the proof shown, ahead of a fix check', () => {
