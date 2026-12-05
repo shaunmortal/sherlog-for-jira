@@ -20,8 +20,8 @@ Sherlog reads the monitoring again by itself and says whether the outage stopped
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; what that request does; Evidence checked by code, Explains the only abnormal service, Re-checked by Claude Opus; the deploy line with its ReplicaSet; How sure, and from what, closed; Skip to the post-incident review and Resolve without the fix check side by side; tabs Why, Ruled out (1), Evidence (7) and Drafts"></p>
-<p align="center"><sub>This build on a test site (the DEV label is Forge's, for a development install). The demo store's outage: checkout leaking memory. The Evidence and review shots follow an earlier demo incident (frontend)</sub></p>
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: payment, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; what that step does; Evidence checked by code and Explains both abnormal services; the deploy line with its ReplicaSet; How sure, and from what; Skip to the post-incident review and Resolve without the fix check in one row; tabs Why, Ruled out (1), Evidence (9) and Drafts"></p>
+<p align="center"><sub>This build on a test site (the DEV label is Forge's, for a development install). The demo store's outage that hour: payment failing. The shots below follow earlier demo incidents (checkout, frontend)</sub></p>
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
 [The incident loop](#the-incident-loop) · [Who it is for](#who-it-is-for-and-what-it-costs) · [How accurate is it](#how-accurate-is-it) ·
@@ -90,7 +90,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 <p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, very likely, evidence checked by code"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
-<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog: Create a demo incident with a project picker, then totals that say what they are out of (2 investigations, 2 of 2 answered, 1 of 1 right where the truth is known, 1 of 1 fixes verified) and one row per incident"></p>
+<p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog: Create a demo incident with a project picker, then totals that say what they are out of (5 investigations, 5 of 5 answered, 4 of 4 right where the truth is known, 2 of 2 fixes verified; empty totals hidden) and one row per incident"></p>
 <p align="center"><sub>Apps → Sherlog: create a demo incident, and every run on the site with totals that say what they are out of</sub></p>
 
 ## Who it is for, and what it costs
