@@ -115,8 +115,9 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
   [`eval/records/re2-sherlog.jsonl`](eval/records/re2-sherlog.jsonl)). In the app the models are Atlassian-hosted
   and billed to the app's developer. Each site is capped at 20 investigations an hour and 100 a day, so a site's
   worst month is bounded.
-- **Proposed price.** Free for up to 10 users, then $1 per user a month on the Atlassian Marketplace. At the mean
-  cost, 100 investigations a month use $3.18 of model calls.
+- **Proposed price.** Free for up to 10 users, then $3 per user a month on the Atlassian Marketplace: a 50-person
+  engineering team pays $150 a month, less than one minute of the downtime cost estimated above. At the mean cost, 100
+  investigations a month use $3.18 of model calls.
 
 ## How accurate is it
 
