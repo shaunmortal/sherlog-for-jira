@@ -73,7 +73,7 @@ by itself when the request is marked done.
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
 | 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It names the deploy: when it went out, how long before the outage, its ReplicaSet and namespace, and the pull request and deploy Teamwork Graph shows the person filing it, linked. Sherlog changes nothing in your systems | A new linked work item |
 | 6. Fix check | Runs by itself when the rollback request is moved to a done status (not declined or cancelled), or when someone clicks **Verify the fix**. It reads the monitoring again, compares the last minute with the incident's healthy baseline and says whether the outage stopped. On your own store the chart gains a second line: the same reading after the rollback | Panel, incident and Change comments, dashboard |
-| 7. Review | A post-incident review in the Confluence space you pick | A Confluence page linked from the issue |
+| 7. Review | A post-incident review in the Confluence space you pick (the one the site's last review went to, or the only one you can see, is picked already) | A Confluence page linked from the issue |
 
 <table>
 ## The engine
@@ -184,6 +184,7 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
+  For the review it keeps the ID of the Confluence space the site's last review went to, to offer it first.
   For the resolve gate it also keeps when the gate last ran, on which work item and what it decided, and, once an
   admin adds it from settings, which project, work types, workflows and transitions Sherlog changed (their IDs and
   names), so that **Remove the gate** undoes only that.

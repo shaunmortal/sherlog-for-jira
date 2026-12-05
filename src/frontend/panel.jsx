@@ -187,6 +187,7 @@ function TrySherlog({ onStart }) {
             <Button isDisabled={!service || !fault || !meta?.labOn} onClick={() => onStart({ kind: 'drill', service, fault })}>Break it for real</Button>
             <Button isDisabled={!meta?.labOn} onClick={() => onStart({ kind: 'moriarty' })}>Summon Moriarty</Button>
           </Inline>
+          <Text size="small">Moriarty: a second AI agent that breaks Sherlog's lab on purpose, to test whether Sherlog finds the cause.</Text>
         </>
       )}
     </Stack>

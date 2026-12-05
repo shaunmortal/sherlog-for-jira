@@ -24,7 +24,7 @@ code, explains why not the others, and checks your fix after the rollback.
 | **What is measured** | On 252 held-out benchmark outages (faults injected into running microservice systems), the true cause first in 92.5% with logs; as this app reads your monitoring, 88.1% from metrics alone with the call graph and 89.7% with Loki's logs, against 84.5% for a no-AI rule. From metrics alone it named a wrong service on its own 6 times in 252, the rule 39. CI recomputes every figure from the committed records. |
 | **Editions** | **Full:** reads your Prometheus-compatible store, and Grafana Loki if you add it, from Atlassian's servers, at addresses your Jira admin approves. **Forge-only, no egress:** a separate app that fetches nothing over the internet; incidents come in through its alert intake, from Alertmanager, Grafana alerting or a script inside your network, and `forge eligibility` reported its production version eligible for Runs on Atlassian ([record](docs/eligibility/2026-12-05-production.txt)). Both investigate your data inside Atlassian, on Atlassian-hosted Claude. |
 
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Likely lozenge and one button, Request a rollback; what that step does; Evidence checked by code and Explains the only abnormal service; the deploy line with its ReplicaSet; How sure, and from what; Skip to the post-incident review and Resolve without the fix check; Seen before: checkout, 1 earlier incident, INC-4, Fix did not clear it; tabs Why, Ruled out (1), Evidence (10) and Drafts"></p>
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Likely lozenge and one button, Request a rollback; the evidence in one line, how many of the read-only calls are cited for checkout and show it abnormal and how far its memory moved; what that step does; Evidence checked by code and Explains the only abnormal service; the deploy line with its ReplicaSet; How sure, and from what; Skip to the post-incident review and Resolve without the fix check; Seen before: checkout, 1 earlier incident, INC-4, Fix did not clear it; tabs Why, Ruled out (1), Evidence (10) and Drafts"></p>
 <p align="center"><sub>The published app on a Jira site: a demo incident from the demo store (checkout leaking memory), with an earlier incident on the same site that had the same root cause</sub></p>
 
 ## Try it in 5 minutes
@@ -35,7 +35,8 @@ No outage of your own is needed, and nothing of yours is touched.
 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**.
 3. After about a minute, open the incident and its **Sherlog** panel: **Root cause: checkout, deployed 4 minutes before
    the outage began** (the service changes with the hour), and one button, **Request a rollback**.
-4. Click **Request a rollback**, then **Verify the fix**; pick a Confluence space and click **Write the review**.
+4. Click **Request a rollback**, then **Verify the fix**, then **Write the review** (in the Confluence space the site
+   used last, picked already, or one you pick).
 
 Every step, what you should see at each, where each claim's evidence lives and how to check the figures yourself:
 **[docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md)**.
@@ -64,7 +65,7 @@ first suspect. Investigations of the team's own data run **inside Atlassian, on 
 
 Each step in full, and where it shows: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-incident-loop-step-by-step).
 
-<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, and the demo fix check: Sherlog replayed the outage with checkout rolled back and it stopped; on your own store the check reads the store again after your rollback"></p>
+<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step, its Confluence space picked already, and the verified fix, and in the side column the Sherlog glance: Root cause: checkout in a neutral lozenge and one short line, Likely · evidence checked · fix verified"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
 <table>
@@ -179,14 +180,14 @@ monitoring waits on its fix check, unless a person signs off with a reason. It i
 
 ## Tests and CI
 
-**1,197 tests written by hand** (1,017 unit and integration, 96 rendered UI, 84 properties), **beside 3,136 recorded
-cases** each checked against the Python engine of record. `npm test` runs all 4,333 with no login: 4,331 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
+**1,204 tests written by hand** (1,022 unit and integration, 98 rendered UI, 84 properties), **beside 3,136 recorded
+cases** each checked against the Python engine of record. `npm test` runs all 4,340 with no login: 4,338 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
 values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
-| Unit and integration | 1,017 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
-| Rendered UI | 96 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
+| Unit and integration | 1,022 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake as Forge hands a web trigger its requests, and the hourly sweep over Forge's storage, as it pages and batches |
+| Rendered UI | 98 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate and Loki fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, and the Forge-only edition's panel and settings page |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 
@@ -220,7 +221,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,333 tests, no login
+npm test                                            # 4,340 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

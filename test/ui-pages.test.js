@@ -9,47 +9,44 @@ import { DEMO_SUMMARY } from '../src/demo.js';
 
 const { CreateDemo } = component('create-demo');
 
-test('the glance shows the root cause as a lozenge, the one-line verdict, and where the rest is', async () => {
+test('the glance is the root cause as a lozenge and one short line: how sure and that code checked its evidence', async () => {
   answer({ get: DONE });
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Root cause: cache']);
   // a root cause is what broke: neutral, never the green that reads as all good
   assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['default']);
-  assert.equal(glance.text(), ['Root cause: cache',
-    'Root cause: cache, very likely. Plain code checked its evidence, and it explains all 4 abnormal services.',
-    'The evidence, what was ruled out and the drafts are in the Sherlog panel.'].join('\n'));
+  assert.equal(glance.text(), ['Root cause: cache', 'Very likely · evidence checked'].join('\n'));
 });
 
-test("the glance of a hand-over says so, with the reason and the first suspect", async () => {
+test("the glance of a hand-over says so, with the panel's one line: why, and the suspect to look at first", async () => {
   answer({ get: HANDED });
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Handed to a person']);
   assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['moved']);
-  assert.match(glance.text(), /^Handed to a person: the model was under 80% sure, so Sherlog names no cause\. Look at cache first: unsure \(the model said 70%\)\. /m);
+  assert.equal(glance.text(), ['Handed to a person', 'The model was under 80% sure, so Sherlog names no cause. Look at cache first.'].join('\n'));
 });
 
-test('the glance of a run where nothing stood out says so, and why', async () => {
+test('the glance of a run where nothing stood out says so, and why, in one line', async () => {
   answer({ get: QUIET });
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Nothing stands out']);
   assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['moved']);
-  assert.match(glance.text(), /^Nothing stands out: the strongest reading, the CPU of cart, is 6\.2 standard deviations above its healthy level, under 10\. /m);
-  assert.equal(glance.text().split('\n').at(-1), 'The first look, and the way to have Claude investigate anyway, are in the Sherlog panel.');
+  assert.equal(glance.text(), ['Nothing stands out', 'The strongest reading, the CPU of cart, is 6.2 standard deviations above its healthy '
+    + 'level, under 10. Sherlog names no root cause and did not ask Claude.'].join('\n'));
 });
 
-test("the glance says what checking the fix found", async () => {
+test("the glance's line ends with what checking the fix found, in a few words; the panel has the rest", async () => {
   answer({ get: { ...FROM_MONITORING, rollbackKey: 'OPS-42',
     fixCheck: { at: Date.now(), cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [], auto: 'OPS-42' } } });
-  const glance = await openPage('glance');
-  assert.match(glance.text(), /^Checked by itself when OPS-42 was resolved\. After the team rolled back payment, every reading is back to normal: the fix worked\.$/m);
+  assert.equal((await openPage('glance')).text(), ['Root cause: payment', 'Very likely · evidence checked · fix verified'].join('\n'));
 });
 
-test("the glance says when only the outage's symptoms stopped, and what is still abnormal elsewhere", async () => {
+test("the glance says when only the outage's symptoms stopped, and never that the fix worked", async () => {
   answer({ get: { ...FROM_MONITORING, rollbackKey: 'OPS-42',
     fixCheck: { at: Date.now(), cleared: false, partly: true, service: 'payment', method: 'monitoring', stillAbnormal: ['cache memory'] } } });
   const glance = await openPage('glance');
-  assert.match(glance.text(), /^After the team rolled back payment, the outage's symptoms stopped and payment is back to normal: no latency or error rate is abnormal\. Still abnormal elsewhere: cache memory\. Check those before resolving\.$/m);
-  assert.doesNotMatch(glance.text(), /fix worked|verified/);
+  assert.match(glance.text(), /^Very likely · evidence checked · symptoms stopped, fix not verified$/m);
+  assert.doesNotMatch(glance.text(), /fix worked|fix verified/);
 });
 
 test('the glance before any run, during one, after a failed one, and while it reads', async () => {

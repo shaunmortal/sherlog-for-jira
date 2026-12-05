@@ -28,6 +28,9 @@ async function verdictOf(run, more = {}) {
 
 const HOW_SURE = 'Show how sure, and from what';
 const HIDE_HOW_SURE = 'Hide how sure, and from what';
+// the evidence in one line under the verdict's, every figure from the run: DONE's and FROM_MONITORING's
+const DONE_EVIDENCE = '2 of the 3 read-only calls are cited for cache and show it abnormal; its latency went from about 2.03 ms when healthy to 402 ms just after the alarm.';
+const PAYMENT_EVIDENCE = '1 of the 2 read-only calls is cited for payment and shows it abnormal; its error rate went from about 0.2% when healthy to 31% just after the alarm.';
 
 test('a finished verdict opens with one line and the checks it passed; what how sure has meant on real outages is one click away', async () => {
   const { panel, line } = await verdictOf(DONE);
@@ -35,6 +38,10 @@ test('a finished verdict opens with one line and the checks it passed; what how 
   assert.deepEqual(line, ['Root cause: cache', 'Very likely']);
   assert.deepEqual(panel.primaries(), ['Write the review']);
   assert.equal(panel.headings()[0], 'Root cause: cache');
+  // the evidence leads, in one plain line under the verdict's; the chart of the reading stays in the Why tab alone
+  assert.equal(panel.text().split('\n')[line.length], DONE_EVIDENCE);
+  assert.equal(panel.all('LineChart').length, 1);
+  assert.ok(panel.within(panel.all('TabPanel')[0]).all('LineChart').length === 1);
   assert.deepEqual(panel.lozenges().slice(0, 3), ['Very likely', '✓ Evidence checked by code', '✓ Explains all 4 abnormal services']);
   const calibration = 'Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages).';
   assert.ok(!panel.text().includes(calibration));
@@ -54,7 +61,11 @@ test("the verdict's tabs: why, what was ruled out and why, the read-only calls, 
   const panel = await openPage('panel');
   const [why, ruledOut, evidence, drafts] = panel.all('TabPanel').map(panel.within);
 
-  assert.match(why.text(), /^Why cache: Its latency jumped from about 2 ms to 402 ms/m);
+  // the outage as it showed first, then why its root cause
+  assert.deepEqual(why.text().split('\n').slice(0, 2), [
+    'The outage: the latency of checkout went from about 143 ms when healthy to 553 ms just after the alarm; cart, checkout and frontend were abnormal as well as cache.',
+    `Why cache: ${DONE.verdict.causes[0].reason}`,
+  ]);
   assert.match(why.text(), /^Latency of cache \(ms\)$/m); // the chart's title
   assert.match(why.text(), /^Latency of cache was about 2\.03 ms when healthy and 402 ms just after the alarm, when Sherlog read it\. By the end of the incident's 10 minutes it was about 402 ms\.$/m);
   const [chart] = why.all('LineChart');
@@ -65,6 +76,8 @@ test("the verdict's tabs: why, what was ruled out and why, the read-only calls, 
   assert.deepEqual(ruledOut.lozenges(), ['Affected by cache', 'Affected by cache']);
   assert.match(ruledOut.text(), /^It calls cache \(through cart\), so its latency can come from cache$/m);
 
+  // one plain line above the table sums it up
+  assert.equal(evidence.text().split('\n')[0], 'Sherlog made 3 read-only calls: 2 cited for cache show it abnormal; 1 cited for cart shows it abnormal.');
   assert.deepEqual(evidence.texts('Code'), ['c1', 'c2', 'c3']);
   assert.match(evidence.text(), /^Read the latency of cache\nNormal 2\.03, now 402: abnormal since 10 s before the alarm\n✓ cache$/m);
   assert.match(evidence.text(), /^Checked what cart calls, and what calls it\ncart: its latency is abnormal\n✓ cart$/m);
@@ -90,7 +103,8 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   const ruledOut = panel.within(panel.all('TabPanel')[1]);
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
   assert.deepEqual(ruledOut.all('Row'), []);
-  assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /m);
+  assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /);
+  assert.ok(!panel.text().includes('read-only calls are cited'), 'no root cause, so no evidence line for one');
 });
 
 test("a verdict whose last minute read showed no latency or error rate abnormal says, under its lozenge, that it is outside its measured record", async () => {
@@ -166,7 +180,9 @@ test("an answer from monitoring with a deploy: the line names the cause, when it
   assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Request a rollback']);
   assert.deepEqual(panel.primaries(), ['Request a rollback']);
   const words = panel.text().split('\n');
-  assert.equal(words[line.length], 'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.');
+  assert.equal(words[line.length], PAYMENT_EVIDENCE);
+  assert.equal(words[line.length + 1], 'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.');
+  assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^The outage: checkout and frontend were abnormal as well as payment\.\nWhy payment: /);
   // the deploy stays in sight under the checks, with nothing to open
   assert.match(panel.above(HOW_SURE).at(-1), /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
 });
@@ -218,7 +234,7 @@ test('a demo, a sample, an attached file, a hand-over or nothing standing out ne
 test('above the fold: the line with how sure and its one button, what the step does, and the checks; how sure and from what open under one quiet button, and close again', async () => {
   const { panel } = await verdictOf(FROM_MONITORING);
   assert.deepEqual(panel.above(HOW_SURE), [
-    'Root cause: payment', 'Very likely', 'Request a rollback',
+    'Root cause: payment', 'Very likely', 'Request a rollback', PAYMENT_EVIDENCE,
     'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.',
     '✓ Evidence checked by code', '✓ Explains all 3 abnormal services', '✓ Re-checked by Claude Opus',
   ]);
@@ -443,6 +459,10 @@ test('the demos ask the lab what it can break only when opened, and a drill need
   assert.ok(panel.headings().includes('Try Sherlog on a demo'));
   assert.ok(panel.isDisabled('Break it for real'));
   assert.ok(!panel.isDisabled('Summon Moriarty'));
+  // what Moriarty is, said where it is offered
+  const words = panel.text().split('\n');
+  assert.equal(words[words.indexOf('Summon Moriarty') + 1],
+    "Moriarty: a second AI agent that breaks Sherlog's lab on purpose, to test whether Sherlog finds the cause.");
   await panel.choose('Service to break', 'payment');
   await panel.choose('Fault', 'latency');
   assert.ok(!panel.isDisabled('Break it for real'));

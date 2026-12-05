@@ -194,7 +194,7 @@ test('the review picker pages through Confluence for every space the person can 
 
   // an answer with no spaces in it and no next page: none, asked once
   const empty = answering(['/wiki/api/v2/spaces', () => ok({})]);
-  assert.deepEqual(await call('spaces'), { spaces: [] });
+  assert.deepEqual(await call('spaces'), { spaces: [], last: null });
   assert.equal(empty.length, 1);
 
   // a page that fails after the first: said, as for the first
@@ -221,6 +221,23 @@ test('the review is written once, as the person, from a finished run, and linked
   const again = answering(PAGE);
   assert.deepEqual(await call('pir', { spaceId: '100' }), { url: PAGE_URL }); // asked again: the same page, nothing written
   assert.equal(again.length, 0);
+});
+
+test("the space this site's last review went to comes back with the spaces, so the picker can offer it first", async () => {
+  answering(SPACES);
+  assert.equal((await call('spaces')).last, null, 'no review written yet');
+  store.set('run:INC-1', DONE);
+  answering(PAGE);
+  await call('pir', { spaceId: 200 });
+  answering(SPACES);
+  assert.deepEqual(await call('spaces'), { spaces: [{ id: '100', key: 'ENG', name: 'Engineering' }, { id: '200', key: 'personal', name: 'Your personal space' }],
+    last: '200' });
+  // a review Confluence refuses leaves the space offered as it was
+  store.set('run:INC-2', DONE);
+  answering(['/wiki/api/v2/pages', () => ok({}, 400)]);
+  await call('pir', { spaceId: '100' }, 'INC-2');
+  answering(SPACES);
+  assert.equal((await call('spaces')).last, '200');
 });
 
 test('a review Confluence refuses is not recorded; one whose link Jira refuses still is', async (t) => {

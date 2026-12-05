@@ -26,10 +26,10 @@ site.
 |---|---|
 | 1. Install from the link above on any Jira site. Add Confluence if you want the review in step 6. | **Sherlog** in Jira's **Apps** menu. |
 | 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**. Sherlog files a practice incident as you (labelled `sherlog-demo`) and investigates it from its demo shop's monitoring: no admin setup, and nothing of yours is touched. | **Created INC-n**: "Sherlog is investigating it from its demo store; the verdict is there in about a minute", with a link, **Open INC-n**. |
-| 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause too. |
+| 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, the evidence in one line: how many of the read-only calls are cited for checkout and show it abnormal, and how far its worst reading moved from healthy to just after the alarm. Then what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause in a lozenge and one short line, such as "Likely · evidence checked". |
 | 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
 | 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
-| 6. Pick a **Confluence space** and click **Write the review**. | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
+| 6. Click **Write the review**. The **Confluence space** the site's last review went to, or the only one you can see, is picked already; otherwise pick one ("Pick a space above to write the review" says why the button waits). | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
 | 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo (no outage of your own needed)**, then **Investigate a sample outage (about a minute)**. | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
 | 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
 | 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
@@ -38,7 +38,7 @@ site.
 
 <table>
 <tr>
-<td width="50%"><img src="screenshots/demo.png" alt="Try Sherlog on a demo: investigate a sample outage, or break Sherlog's real eight-service system (service payments, fault errors) with Break it for real or Summon Moriarty"></td>
+<td width="50%"><img src="screenshots/demo.png" alt="Try Sherlog on a demo: investigate a sample outage, or break Sherlog's real eight-service system (service payments, fault errors) with Break it for real or Summon Moriarty, and under them what Moriarty is: a second AI agent that breaks Sherlog's lab on purpose, to test whether Sherlog finds the cause"></td>
 <td width="50%"><img src="screenshots/rovo.png" alt="Rovo chat with the Sherlog agent on the published app: root cause checkout, memory rising from about 259 MB to 507 MB since 10 seconds before the incident, a deploy of checkout 4 minutes before the outage began, and under Verification: on the demo store, Sherlog replayed the outage with checkout rolled back, and the outage stopped"></td>
 </tr>
 <tr>
@@ -49,7 +49,7 @@ site.
 
 <table>
 <tr>
-<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the next step is Write the review, its button under the Confluence space picker; Evidence checked by code, Explains the only abnormal service, Fix verified; The fix is verified, Sherlog replayed the outage with checkout rolled back and it stopped"></td>
+<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the evidence in one line under the verdict; the next step is Write the review, its button under the Confluence space picker with the space used last on the site picked already; Evidence checked by code, Explains the only abnormal service, Fix verified; The fix is verified, Sherlog replayed the outage with checkout rolled back and it stopped"></td>
 <td width="50%"><img src="screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
 </tr>
 <tr>
@@ -58,7 +58,7 @@ site.
 </tr>
 <tr>
 <td width="50%"><img src="screenshots/verdict-why.png" alt="The Why tab: why checkout, a chart of checkout memory over the 10 minutes Sherlog read with the point just after the alarm marked, and a caption that agrees with it: about 260 MB when healthy, 507 MB just after the alarm, about 1870 MB by the end"></td>
-<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: the nine read-only calls Sherlog made, what each read and showed, and the two that plain code checked for frontend"></td>
+<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: one line that sums up the nine read-only calls Sherlog made, how many back frontend and which showed a service not abnormal, then each call, what it read and showed, and the two that plain code checked for frontend"></td>
 </tr>
 <tr>
 <td align="center"><sub>Why: the root cause's worst reading, and whether Claude agreed with the no-AI first look</sub></td>
