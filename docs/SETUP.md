@@ -234,7 +234,7 @@ Close. Left alone, as they close without resolving (cancelled, declined, rejecte
 "Incident workflow": Cancel. Nothing else in the workflow changed." A second click finds it already there and
 changes nothing. Settings then say "Resolve gate: on for
 INC, fails open" with the workflow and transitions, and an incident's **Root cause** glance has one line, "Resolve gate
-on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel."
+on in INC: held open until the fix check clears or someone signs off."
 **Remove the gate** takes off only the validators Sherlog added, from the transitions it added them to: one an admin
 added by hand stays. Sherlog keeps one project's gate at a time. Every failure is said in words, with what Sherlog
 was doing; Jira's own error is quoted.

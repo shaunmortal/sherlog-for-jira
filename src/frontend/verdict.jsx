@@ -11,8 +11,8 @@ import { title, whereLine } from '../report.js';
 import { ReadingChart } from './evidence.jsx';
 import { WideTable } from './wide-table.jsx';
 import {
-  ANYWAY_NOTE, QUIET_RECORD, checksOf, citedBy, decisionOf, duelWords, firstLookVersus, outsideRecord, readOf, reasonWords, roleOf, rollbackWords,
-  routeLine, sawOf, sentence, truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, callsLine, checksOf, citedBy, decisionOf, duelWords, evidenceLine, firstLookVersus, outsideRecord, readOf,
+  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, symptomLine, truthWords,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -28,7 +28,8 @@ const sureLook = (words) => (words === 'very likely' ? 'success' : words === 'li
 /** The verdict in one line, above everything else: the cause and when it was deployed, how sure in words, and
     `children`, the loop's one next step as its primary button when it needs no field filled first (src/frontend/
     next-step.jsx puts it here). A hand-over says why, and which suspect to look at first. A verdict outside what "how
-    sure" was measured on says so under the lozenge. */
+    sure" was measured on says so under the lozenge. A root cause's evidence follows in one line (evidenceLine); its
+    reading is drawn in the Why tab only, as UI Kit's chart always brings axes, a legend and a title of its own. */
 export function DecisionLine({ run, children = null }) {
   const d = decisionOf(run);
   return (
@@ -40,6 +41,7 @@ export function DecisionLine({ run, children = null }) {
       </Inline>
       {outsideRecord(run) && <SectionMessage appearance="warning"><Text>{OUTSIDE_RECORD}</Text></SectionMessage>}
       {d.why && <Text>{d.why}</Text>}
+      {evidenceLine(run) && <Text>{evidenceLine(run)}</Text>}
     </Stack>
   );
 }
@@ -107,7 +109,8 @@ export function HowSure({ run, automatic = null }) {
   );
 }
 
-/** Why this answer, what proved it, and what was really broken where that is known. */
+/** What the outage looked like where the run keeps it, then why this answer, what proved it, and what was really broken
+    where that is known. */
 function Why({ run }) {
   const v = run.verdict || {};
   const top = v.causes?.[0];
@@ -122,6 +125,7 @@ function Why({ run }) {
   ].filter(([, line]) => line);
   return (
     <Stack space="space.100">
+      {symptomLine(run) && <Text><Strong>The outage: </Strong>{symptomLine(run)}</Text>}
       {top?.reason
         ? <Text><Strong>{v.answer ? `Why ${v.answer}: ` : `Why ${top.service} was the first suspect: `}</Strong>{top.reason}</Text>
         : <Text>Sherlog gave no reason for this run.</Text>}
@@ -162,7 +166,8 @@ const EVIDENCE_HEAD = { cells: [
   { key: 'cited', content: 'Cited for', width: 30 },
 ] };
 
-/** The read-only calls, in plain words, with the call id that citations name and who cited it. */
+/** The read-only calls, summed up in one line, then each in plain words, with the call id that citations name and who
+    cited it. */
 function Evidence({ run }) {
   const trail = run.trail || [];
   const causes = (run.verdict?.causes || []).slice(0, 3);
@@ -183,7 +188,7 @@ function Evidence({ run }) {
   ] }));
   return (
     <Stack space="space.100">
-      <Text>Sherlog read the incident only through these read-only calls. Plain code then checked that the calls each suspect cites show that suspect abnormal.</Text>
+      {callsLine(run) && <Text>{callsLine(run)}</Text>}
       <WideTable minWidth="600px" label="The read-only calls Sherlog made, and which suspect cited each" head={EVIDENCE_HEAD} rows={rows}
         emptyView={<Text>No calls were kept for this run.</Text>} />
       {causes.length > 0 && <Text weight="bold">What plain code checked</Text>}

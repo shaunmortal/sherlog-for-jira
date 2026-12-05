@@ -41,8 +41,7 @@ export function checksOf(run) {
   const n = v.blast?.abnormal?.length || 0;
   const k = v.blast?.explained?.length || 0;
   if (n) checks.push({ label: `Explains ${explainsWords(v.blast)}`, ok: k >= n ? true : null });
-  if (run.rollback) checks.push(run.rollback.proves ? pass('Rollback stopped the outage') : fail('Rollback did not stop the outage'));
-  if (run.fixCheck) checks.push(fixCheckOf(run.fixCheck));
+  checks.push(...proofOf(run));
   const handoff = handoffOf(run);
   const strong = handoff && modelName(handoff.to);
   if (handoff) checks.push(v.unreached ? fail(`Not re-checked: ${strong} could not be reached`) : pass(`Re-checked by ${strong}`));
@@ -53,6 +52,21 @@ export function checksOf(run) {
 function fixCheckOf(fix) {
   if (fix.cleared) return pass('Fix verified');
   return fix.partly ? { label: 'Symptoms stopped, fix not verified', ok: null } : fail('Fix did not clear it');
+}
+
+/** What rolling the answer back found, as checks: in Sherlog's lab, and after the team's own rollback. */
+const proofOf = (run) => [
+  run.rollback && (run.rollback.proves ? pass('Rollback stopped the outage') : fail('Rollback did not stop the outage')),
+  run.fixCheck && fixCheckOf(run.fixCheck),
+].filter(Boolean);
+
+/** The side glance's one line, beside its lozenge: for a root cause, how sure, that plain code checked its evidence
+    and what rolling it back found; otherwise the verdict's own line. The panel has the rest. */
+export function glanceLine(run) {
+  const v = run.verdict || {};
+  if (!v.answer) return decisionOf(run).why;
+  const found = proofOf(run).map((c) => c.label[0].toLowerCase() + c.label.slice(1));
+  return [capital(sureWords(v.causes?.[0]?.confidence)), 'evidence checked', ...found].join(' · ');
 }
 
 /** Why a second model looked: "Checked twice: Claude Haiku's first answer did not stand (…), so Claude Opus …", or
@@ -169,11 +183,13 @@ function parseCall(call) {
   return m ? { name: m[1], args: m[2].split(', ').filter(Boolean) } : { name: null, args: [] };
 }
 
+// ponytail: args arrive in the model's order; a known metric first means it sent them swapped
+const serviceMetric = (args) => (METRIC_WORDS[args[0]] ? [args[1], args[0]] : args);
+
 /** One read-only call in plain words: "Read the latency of payments". Unknown shapes stay as they came. */
 export function readOf(call) {
   const { name, args } = parseCall(call);
-  // ponytail: args arrive in the model's order; a known metric first means it sent them swapped
-  const [service, metric] = METRIC_WORDS[args[0]] ? [args[1], args[0]] : args;
+  const [service, metric] = serviceMetric(args);
   if (name === 'top_anomalies') return 'Ranked every service by how far it moved from normal';
   if (name === 'get_metric') return `Read the ${metricWord(metric)} of ${service}`;
   if (name === 'get_logs') return `Read the warnings and errors ${service} logged`;
@@ -211,6 +227,58 @@ export function citedBy(causes) {
     for (const id of c.evidence || []) by.set(id, [...(by.get(id) || []), { service: c.service, verified: !!c.verified }]);
   }
   return by;
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** "a", "a and b", "a, b and c". */
+const listOf = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+const BACKED = /^(.+) show \S+ abnormal$/; // plain code's note on an accepted suspect (verifyCause in src/engine/tools.js)
+
+/** The calls of `trail` that plain code found show `cause` abnormal: those its note names, never only those it cites. */
+function backingOf(cause, trail) {
+  const kept = new Set(trail.map((c) => c.id));
+  return (BACKED.exec(cause?.verify_note || '')?.[1].split(', ') || []).filter((id) => kept.has(id));
+}
+
+/** What a call showed not abnormal, as its words name it: a service whose every reading is (its dependencies' first
+    line), or one reading of it (get_metric); else null. */
+function notAbnormal({ call, saw }) {
+  const { name, args } = parseCall(call);
+  if (name === 'get_dependencies' && /^\S+ \(normal\)$/.test(saw)) return args[0];
+  if (name !== 'get_metric' || !/; not abnormal now$/.test(saw)) return null;
+  const [service, metric] = serviceMetric(args);
+  return `${service}'s ${metricWord(metric)}`;
+}
+
+/** The verdict's evidence in one line, under its own: how many of the read-only calls plain code found back the root
+    cause, and how far its worst reading moved. Every figure is the run's own. Null without a root cause. */
+export function evidenceLine(run) {
+  const v = run.verdict || {};
+  if (!v.answer) return null;
+  const trail = run.trail || [];
+  const k = backingOf(v.causes?.[0], trail).length;
+  const r = run.reading;
+  const parts = [
+    k && `${k} of the ${trail.length} read-only calls ${k === 1 ? 'is' : 'are'} cited for ${v.answer} and show${k === 1 ? 's' : ''} it abnormal`,
+    r?.now !== undefined && `its ${metricWord(r.metric)} went from about ${level(r.metric, r.normal)} when healthy to ${level(r.metric, r.now)} just after the alarm`,
+  ].filter(Boolean);
+  return parts.length ? `${sentence(parts.join('; '))}.` : null;
+}
+
+/** The Evidence tab's calls in one line, above their table: how many, how many back each suspect (or that its
+    citations failed plain code's check), and what the others showed not abnormal. Null when none were kept. */
+export function callsLine(run) {
+  const trail = run.trail || [];
+  if (!trail.length) return null;
+  const backed = (run.verdict?.causes || []).slice(0, 3).map((c) => [c, backingOf(c, trail)]);
+  const vouched = new Set(backed.flatMap(([, ids]) => ids));
+  const quiet = trail.filter((c) => !vouched.has(c.id)).map(notAbnormal).filter(Boolean);
+  const parts = [
+    ...backed.map(([c, ids]) => (!c.verified ? `${c.service}'s citations failed the check`
+      : ids.length && `${ids.length} cited for ${c.service} show${ids.length === 1 ? 's' : ''} it abnormal`)),
+    quiet.length && `${quiet.length} showed ${listOf([...new Set(quiet)])} not abnormal`,
+  ].filter(Boolean);
+  return `Sherlog made ${plural(trail.length, 'read-only call')}${parts.length ? `: ${parts.join('; ')}` : ''}.`;
 }
 
 /** A ruled-out service's place in the outage: affected by the answer, abnormal on its own, or normal.
@@ -273,6 +341,20 @@ function level(metric, value) {
 export function firstLookLines(firstLook) {
   return (firstLook?.suspects || []).map((s, i) => (
     `${i + 1}. ${s.service}: ${metricWord(s.metric)} about ${level(s.metric, s.now)}, normally ${level(s.metric, s.normal)}`));
+}
+
+/** What the outage looked like beyond its root cause, for the Why tab to say first, lower-case: the first look's
+    reading of the last other abnormal service it ranked (by the call graph, the one nearest the front door), and
+    which other services were abnormal. Null when the run keeps nothing more: a hand-over has no blast radius, and an
+    outage of the root cause alone has no other service to name. */
+export function symptomLine(run) {
+  const v = run.verdict || {};
+  const others = (v.blast?.abnormal || []).filter((s) => s !== v.answer);
+  if (!v.answer || !others.length) return null;
+  const seen = (run.firstLook?.suspects || []).findLast((s) => others.includes(s.service));
+  const reading = seen ? `the ${metricWord(seen.metric)} of ${seen.service} went from about ${level(seen.metric, seen.normal)} when `
+    + `healthy to ${level(seen.metric, seen.now)} just after the alarm; ` : '';
+  return `${reading}${listOf(others)} ${others.length === 1 ? 'was' : 'were'} abnormal as well as ${v.answer}.`;
 }
 
 /** How the first look ranked its suspects. */

@@ -80,6 +80,10 @@ function VerifyFix({ run, onChange }) {
   );
 }
 
+/** The space picked before anyone picks: the one this site's last review went to, when this person can see it, else
+    the only one there is. */
+const firstSpace = (spaces, last) => (spaces.some((sp) => sp.id === last) ? last : spaces.length === 1 ? spaces[0].id : null);
+
 /** The post-incident review: written once into a Confluence space the person picks, then linked. */
 function Review({ run, onChange }) {
   const [spaces, setSpaces] = useState(null);
@@ -87,9 +91,14 @@ function Review({ run, onChange }) {
   const [error, setError] = useState(null);
   const { busy, note, call } = useCall(run, onChange, 'The review could not be written.');
   useEffect(() => {
-    invoke('spaces').then((/** @type {{ spaces?: { id: string, key: string, name: string }[], error?: string }} */ r) => (r?.spaces ? setSpaces(r.spaces) : setError(r?.error))).catch(() => setError('Confluence could not be reached.'));
+    invoke('spaces').then((/** @type {{ spaces?: { id: string, key: string, name: string }[], last?: string, error?: string }} */ r) => {
+      if (!r?.spaces) return setError(r?.error);
+      setSpaces(r.spaces);
+      return setSpaceId(firstSpace(r.spaces, r.last));
+    }).catch(() => setError('Confluence could not be reached.'));
   }, []);
   const write = () => call('pir', { spaceId }, (r) => (r.url ? { pirUrl: r.url } : null));
+  const options = (spaces || []).map((sp) => ({ label: `${sp.name} (${sp.key})`, value: sp.id }));
   // the button comes under the field that enables it, never above it: a form reads top to bottom
   return (
     <Stack space="space.100">
@@ -99,10 +108,11 @@ function Review({ run, onChange }) {
       {spaces && (
         <>
           <Label labelFor="sherlog-space">Confluence space</Label>
-          <Select inputId="sherlog-space" options={spaces.map((sp) => ({ label: `${sp.name} (${sp.key})`, value: sp.id }))}
-            onChange={(o) => setSpaceId(o?.value)} />
-          <Inline>
+          <Select inputId="sherlog-space" options={options} placeholder="Pick the Confluence space for the review"
+            value={options.find((o) => o.value === spaceId) ?? null} onChange={(o) => setSpaceId(o?.value)} />
+          <Inline space="space.100" alignBlock="center" shouldWrap>
             <Button appearance="primary" isDisabled={!spaceId || busy} onClick={write}>{busy ? 'Writing…' : 'Write the review'}</Button>
+            {!spaceId && <Text size="small">Pick a space above to write the review.</Text>}
           </Inline>
         </>
       )}

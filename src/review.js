@@ -9,11 +9,14 @@ import { json, readRun, runKey } from './shared.js';
 
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
 
+// the Confluence space this site's last review went to, offered first in the picker next time
+const LAST_SPACE_KEY = 'review:space';
 const SPACES_PAGE = 250; // the most spaces Confluence answers in one page
 // ponytail: a site with more spaces than this lists the first of them; a search box if a site outgrows it
 const MAX_SPACES = 500;
 
-/** The Confluence spaces the person can see (up to MAX_SPACES, a page at a time), or an error to show them. */
+/** The Confluence spaces the person can see (up to MAX_SPACES, a page at a time), with the id of the space this site's
+    last review went to (null before the first), or an error to show them. */
 export async function listSpaces() {
   try {
     const found = [];
@@ -29,7 +32,7 @@ export async function listSpaces() {
       const next = body._links?.next;
       cursor = next && new URLSearchParams(next.split('?')[1]).get('cursor');
     } while (cursor && found.length < MAX_SPACES); // whole pages of SPACES_PAGE, so at most MAX_SPACES
-    return { spaces: asSpaces(found) };
+    return { spaces: asSpaces(found), last: (await kvs.get(LAST_SPACE_KEY)) ?? null };
   } catch (err) {
     console.error('sherlog spaces failed', err);
     return { error: NOT_IN_CONFLUENCE };
@@ -65,6 +68,7 @@ export async function writeReview(issueKey, spaceId) {
     });
     if (!linked.ok) console.error('sherlog pir link failed', linked.status);
     await kvs.set(runKey(issueKey), { ...run, pirUrl: url });
+    await kvs.set(LAST_SPACE_KEY, String(spaceId));
     return { url };
   } catch (err) {
     console.error('sherlog pir failed', err);

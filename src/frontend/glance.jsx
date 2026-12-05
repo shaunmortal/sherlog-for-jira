@@ -1,16 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, { Lozenge, Spinner, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { fixLine, headline } from '../report.js';
 import { needsFixCheck } from '../gate.js';
-import { OUTSIDE_GLANCE, outsideRecord } from './verdict-words.js';
+import { OUTSIDE_GLANCE, glanceLine, outsideRecord } from './verdict-words.js';
 
-/** The resolve gate's one line, when Sherlog added it to this incident's workflow (src/gate-setup.js gate:glance). */
+/** The resolve gate's one short line, when Sherlog added it to this incident's workflow (src/gate-setup.js gate:glance). */
 const gateLine = (gate, run) => `Resolve gate on in ${gate.project}: ${needsFixCheck(run)
-  ? 'this incident stays open until the fix check clears or someone signs off in the Sherlog panel.'
-  : 'nothing holds this incident open.'}`;
+  ? 'held open until the fix check clears or someone signs off.' : 'nothing holds it open.'}`;
 
-/** The issue's right-hand column: Sherlog's verdict at a glance; the panel below has the evidence and the drafts. */
+/** The issue's right-hand column: Sherlog's verdict at a glance, a lozenge and one short line, with the measured record
+    and the resolve gate in a short line each when they apply; the panel below has the rest. */
 function Glance() {
   const [run, setRun] = useState(undefined);
   const [gate, setGate] = useState(null);
@@ -27,12 +26,9 @@ function Glance() {
     <Stack space="space.100">
       {/* a root cause is a finding, not good news: neutral, never green; a hand-over waits on a person */}
       <Lozenge appearance={v.answer ? 'default' : 'moved'}>{v.answer ? `Root cause: ${v.answer}` : v.nothing ? 'Nothing stands out' : 'Handed to a person'}</Lozenge>
-      <Text>{headline(run)}</Text>
+      <Text>{glanceLine(run)}</Text>
       {outsideRecord(run) && <Text>{OUTSIDE_GLANCE}</Text>}
-      {run.fixCheck && <Text>{fixLine(run.fixCheck)}</Text>}
       {gate?.on && <Text>{gateLine(gate, run)}</Text>}
-      <Text>{v.nothing ? 'The first look, and the way to have Claude investigate anyway, are in the Sherlog panel.'
-        : 'The evidence, what was ruled out and the drafts are in the Sherlog panel.'}</Text>
     </Stack>
   );
 }

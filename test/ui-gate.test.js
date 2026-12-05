@@ -156,16 +156,20 @@ test('the glance says in one short line that a verdict is outside its measured r
   assert.match((await openPage('glance')).text(), /^Outside Sherlog's measured record: check before acting\.$/m);
   answer({ get: FROM_MONITORING, 'gate:glance': { on: false } });
   assert.ok(!(await openPage('glance')).text().includes('measured record'));
+  // the whole glance with both: four short lines, the details left to the panel
+  answer({ get: { ...FROM_MONITORING, quietLastMinute: true }, 'gate:glance': { on: true, project: 'INC' } });
+  assert.deepEqual((await openPage('glance')).text().split('\n'), ['Root cause: payment', 'Very likely · evidence checked',
+    "Outside Sherlog's measured record: check before acting.", 'Resolve gate on in INC: held open until the fix check clears or someone signs off.']);
 });
 
-test('the glance has one line on the gate only when it is on, saying whether it holds this incident open', async () => {
+test('the glance has one short line on the gate only when it is on, saying whether it holds this incident open', async () => {
   answer({ get: FROM_MONITORING, 'gate:glance': { on: true, project: 'INC' } });
   let glance = await openPage('glance');
-  assert.match(glance.text(), /^Resolve gate on in INC: this incident stays open until the fix check clears or someone signs off in the Sherlog panel\.$/m);
+  assert.match(glance.text(), /^Resolve gate on in INC: held open until the fix check clears or someone signs off\.$/m);
   answer({ get: { ...FROM_MONITORING, rollbackKey: 'OPS-42', fixCheck: { at: Date.now(), cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [] } },
     'gate:glance': { on: true, project: 'INC' } });
   glance = await openPage('glance');
-  assert.match(glance.text(), /^Resolve gate on in INC: nothing holds this incident open\.$/m);
+  assert.match(glance.text(), /^Resolve gate on in INC: nothing holds it open\.$/m);
   for (const gate of [{ on: false }, () => { throw new Error('no answer'); }]) {
     answer({ get: FROM_MONITORING, 'gate:glance': gate });
     assert.doesNotMatch((await openPage('glance')).text(), /Resolve gate/);

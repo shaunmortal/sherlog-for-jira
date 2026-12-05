@@ -320,3 +320,89 @@ test('what the rule is and what it has meant, in the words the panel and the set
   assert.equal(LATE_RECORD, "That was with each outage's start stated exactly. Stated 60 s late, so that the healthy minutes already held "
     + 'the outage, it said so wrongly for 188 of 240.');
 });
+
+// --- the evidence in one line, the calls in one line, the outage before its cause, and the glance's line ----------
+
+import { callsLine, evidenceLine, glanceLine, symptomLine } from '../src/frontend/verdict-words.js';
+
+/** A root cause from monitoring as the demo store's checkout leak leaves it: 9 calls, 2 of them cited for checkout. */
+const LEAK = {
+  kind: 'monitoring', phase: 'done', demo: true,
+  firstLook: { by: 'graph', suspects: [{ service: 'checkout', metric: 'memory_mb', normal: 259, now: 507 },
+    { service: 'payment', metric: 'error_rate', normal: 0.002, now: 0.31 }, { service: 'frontend', metric: 'latency_ms', normal: 101, now: 128 }] },
+  verdict: {
+    answer: 'checkout',
+    causes: [{ service: 'checkout', confidence: 0.82, verified: true, evidence: ['c2', 'c3', 'c4'], verify_note: 'c2, c3 show checkout abnormal' },
+      { service: 'cache', confidence: 0.2, verified: false, evidence: ['c7'], verify_note: 'none of c7 shows cache abnormal' }],
+    blast: { abnormal: ['checkout', 'payment', 'frontend'], explained: ['checkout', 'frontend'] },
+    why_not: { payment: 'nothing about it is abnormal right now' },
+  },
+  trail: [
+    { id: 'c0', call: 'top_anomalies()', saw: 'checkout   memory_mb   z= +29.6   normal 259 -> now 507' },
+    { id: 'c1', call: 'get_dependencies(checkout)', saw: 'checkout (memory_mb z=+29.6)' },
+    { id: 'c2', call: 'get_metric(checkout, memory_mb)', saw: 'normal 259 ± 6; now 507; z over the alarm window +29.6; abnormal since t-10s' },
+    { id: 'c3', call: 'get_metric(checkout, latency_ms)', saw: 'normal 101 ± 2; now 128; z over the alarm window +5.1; not abnormal now' },
+    { id: 'c4', call: 'get_logs(checkout)', saw: '0 WARN/ERROR and 3 INFO lines in the last 7 min; newest 0:' },
+    { id: 'c5', call: 'get_dependencies(payment)', saw: 'payment (normal)' },
+    { id: 'c6', call: 'get_metric(memory_mb, cache)', saw: 'normal 500 ± 6; now 514; z over the alarm window +1.2; not abnormal now' },
+    { id: 'c7', call: 'get_metric(cache, cpu_pct)', saw: 'normal 20 ± 1.5; now 21; z over the alarm window +0.4; not abnormal now' },
+    { id: 'c8', call: 'get_logs(payment)', saw: '0 WARN/ERROR and 2 INFO lines in the last 7 min; newest 0:' },
+  ],
+  reading: { service: 'checkout', metric: 'memory_mb', normal: 259, now: 507, nowPoint: 19, before: [259, 507] },
+};
+
+test("the verdict's head says, in one line, how many calls back the root cause and how far its worst reading moved, from the run alone", () => {
+  // c4 is cited too, but plain code found only c2 and c3 show checkout abnormal: only those are counted
+  assert.equal(evidenceLine(LEAK), '2 of the 9 read-only calls are cited for checkout and show it abnormal; its memory went from '
+    + 'about 259 MB when healthy to 507 MB just after the alarm.');
+  const one = { ...LEAK, verdict: { ...LEAK.verdict, causes: [{ ...LEAK.verdict.causes[0], verify_note: 'c2 show checkout abnormal' }] } };
+  assert.match(evidenceLine(one), /^1 of the 9 read-only calls is cited for checkout and shows it abnormal; /);
+  // a drill keeps no reading, and a run saved before the alarm's level was kept says only the calls
+  assert.equal(evidenceLine({ ...LEAK, reading: undefined }), '2 of the 9 read-only calls are cited for checkout and show it abnormal.');
+  assert.equal(evidenceLine({ ...LEAK, reading: { ...LEAK.reading, now: undefined } }), '2 of the 9 read-only calls are cited for checkout and show it abnormal.');
+  // a note Sherlog cannot read, or a cited call the trail did not keep, is never counted
+  const unread = { ...LEAK, verdict: { ...LEAK.verdict, causes: [{ ...LEAK.verdict.causes[0], verify_note: null }] } };
+  assert.equal(evidenceLine(unread), 'Its memory went from about 259 MB when healthy to 507 MB just after the alarm.');
+  assert.equal(evidenceLine({ ...unread, reading: undefined }), null);
+  assert.match(evidenceLine({ ...LEAK, trail: LEAK.trail.slice(0, 3) }), /^1 of the 3 read-only calls is cited/);
+  // a hand-over or nothing standing out names no root cause, so there is no evidence for one to sum up
+  assert.equal(evidenceLine({ ...LEAK, verdict: { ...LEAK.verdict, answer: null } }), null);
+  assert.equal(evidenceLine({ phase: 'done', verdict: { causes: [], nothing: { why: 'weak', service: 'cart', metric: 'cpu_pct', z: 6.2 } } }), null);
+});
+
+test("the Evidence tab's calls in one line: how many, which back each suspect, and which showed a service not abnormal", () => {
+  assert.equal(callsLine(LEAK), "Sherlog made 9 read-only calls: 2 cited for checkout show it abnormal; cache's citations failed the check; "
+    + "3 showed payment, cache's memory and cache's CPU not abnormal.");
+  // c3 read checkout's latency not abnormal now, but plain code found it backs checkout: it is never said both ways
+  assert.doesNotMatch(callsLine(LEAK), /checkout's latency/);
+  const lone = { ...LEAK, verdict: { answer: 'checkout', causes: [{ ...LEAK.verdict.causes[0], verify_note: 'c2 show checkout abnormal' }] },
+    trail: [LEAK.trail[2], LEAK.trail[5]] };
+  assert.equal(callsLine(lone), 'Sherlog made 2 read-only calls: 1 cited for checkout shows it abnormal; 1 showed payment not abnormal.');
+  assert.equal(callsLine({ ...lone, verdict: { causes: [] }, trail: [LEAK.trail[0]] }), 'Sherlog made 1 read-only call.');
+  assert.equal(callsLine({ ...LEAK, trail: [] }), null);
+  assert.equal(callsLine({ phase: 'done' }), null);
+});
+
+test("the Why tab names the outage first: which other services were abnormal, and the first look's reading of the last of them", () => {
+  // the first look kept payment and frontend; frontend, ranked last, is the one nearer the front door
+  assert.equal(symptomLine(LEAK), 'the latency of frontend went from about 101 ms when healthy to 128 ms just after the alarm; '
+    + 'payment and frontend were abnormal as well as checkout.');
+  const unread = { ...LEAK, firstLook: { by: 'graph', suspects: LEAK.firstLook.suspects.slice(0, 1) } };
+  assert.equal(symptomLine(unread), 'payment and frontend were abnormal as well as checkout.');
+  const one = { ...unread, verdict: { ...LEAK.verdict, blast: { abnormal: ['checkout', 'frontend'], explained: ['checkout', 'frontend'] } } };
+  assert.equal(symptomLine(one), 'frontend was abnormal as well as checkout.');
+  // an outage of the root cause alone, a hand-over (no blast radius) and a run with no first look
+  assert.equal(symptomLine({ ...LEAK, verdict: { ...LEAK.verdict, blast: { abnormal: ['checkout'], explained: ['checkout'] } } }), null);
+  assert.equal(symptomLine({ ...LEAK, verdict: { ...LEAK.verdict, answer: null, blast: undefined } }), null);
+  assert.equal(symptomLine({ ...LEAK, firstLook: undefined }), 'payment and frontend were abnormal as well as checkout.');
+});
+
+test("the glance's one line: how sure, that code checked the evidence and what rolling back found; else the verdict's own line", () => {
+  assert.equal(glanceLine(LEAK), 'Likely · evidence checked');
+  assert.equal(glanceLine({ ...LEAK, fixCheck: { cleared: true } }), 'Likely · evidence checked · fix verified');
+  assert.equal(glanceLine({ ...LEAK, fixCheck: { cleared: false, partly: true } }), 'Likely · evidence checked · symptoms stopped, fix not verified');
+  assert.equal(glanceLine({ ...LEAK, rollback: { proves: false } }), 'Likely · evidence checked · rollback did not stop the outage');
+  const handed = { ...LEAK, verdict: { ...LEAK.verdict, answer: null, escalation: 'confidence 70% is below 80%' } };
+  assert.equal(glanceLine(handed), decisionOf(handed).why);
+  assert.equal(glanceLine(QUIET), decisionOf(QUIET).why);
+});

@@ -25,6 +25,8 @@ const SPACES = { spaces: asSpaces([{ id: 98305, key: 'OPS', name: 'Operations', 
   { id: 131073, key: '~5b10a2844c20165700ede21g', name: 'Ada Lovelace', type: 'personal' }]) };
 
 const LINE = ['Root cause: payment', 'Very likely']; // the verdict's one line, before its button
+const PICK = 'Pick the Confluence space for the review'; // the picker's words while it is empty
+const PICK_FIRST = 'Pick a space above to write the review.'; // why the button waits, said beside it
 
 const HOW_SURE = 'Show how sure, and from what';
 const QUIET = ['Skip to the post-incident review', 'Resolve without the fix check']; // one row, under how sure
@@ -112,8 +114,16 @@ test('the review is written in the Confluence space the person picks, then linke
   assert.deepEqual(words.slice(words.indexOf('Confluence space'), words.indexOf('Confluence space') + 2), ['Confluence space', 'Write the review']);
   assert.ok(words.indexOf('Write the review') > words.indexOf('Sherlog writes the post-incident review from this investigation into a Confluence space you pick, and links it here.'));
   assert.deepEqual(step.options('Confluence space'), ['Operations (OPS)', 'Your personal space (personal)']);
+  // two spaces and none used before on this site: the picker says what to pick, and the button why it waits
+  const [picker] = step.all('Select');
+  assert.equal(picker.props.placeholder, PICK);
+  assert.equal(picker.props.value, null);
   assert.ok(step.isDisabled('Write the review'), 'nothing is written before a space is picked');
+  assert.deepEqual(step.rowOf('Write the review'), [['Write the review', 'primary']]);
+  assert.equal(words[words.indexOf('Write the review') + 1], PICK_FIRST);
   await step.choose('Confluence space', '98305');
+  assert.equal(step.all('Select')[0].props.value.label, 'Operations (OPS)');
+  assert.ok(!step.text().includes(PICK_FIRST), 'nothing to explain once a space is picked');
   await step.click('Write the review');
   assert.deepEqual(calls.find((c) => c.key === 'pir').payload, { spaceId: '98305' });
   assert.deepEqual(step.decision(), LINE); // nothing left to do: the line keeps the verdict, with no button
@@ -121,6 +131,28 @@ test('the review is written in the Confluence space the person picks, then linke
   const [review] = step.all('Link');
   assert.equal(review.props.href, url);
   assert.match(step.text(), /^Open the post-incident review in Confluence$/m);
+});
+
+test("the space this site's last review went to is picked already, so the review is one click", async () => {
+  answer({ spaces: { ...SPACES, last: '131073' }, pir: { url: 'https://acme.atlassian.net/wiki/spaces/~ada/pages/7' } });
+  const step = await show(NextStep, DONE);
+  assert.equal(step.all('Select')[0].props.value.label, 'Your personal space (personal)');
+  assert.ok(!step.isDisabled('Write the review'));
+  assert.ok(!step.text().includes(PICK_FIRST));
+  await step.click('Write the review');
+  assert.deepEqual(calls.find((c) => c.key === 'pir').payload, { spaceId: '131073' });
+});
+
+test('the only space there is is picked already; a last space the person cannot see is not', async () => {
+  answer({ spaces: { spaces: SPACES.spaces.slice(0, 1) } });
+  const only = await show(NextStep, DONE);
+  assert.equal(only.all('Select')[0].props.value.label, 'Operations (OPS)');
+  assert.ok(!only.isDisabled('Write the review'));
+  answer({ spaces: { ...SPACES, last: '424242' } }); // a space since deleted, or one this person cannot see
+  const unseen = await show(NextStep, DONE);
+  assert.equal(unseen.all('Select')[0].props.value, null);
+  assert.ok(unseen.isDisabled('Write the review'));
+  assert.ok(unseen.text().includes(PICK_FIRST));
 });
 
 test('without Sherlog in Confluence the review step says how to get it', async () => {
