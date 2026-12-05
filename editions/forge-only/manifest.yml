@@ -305,8 +305,8 @@ app:
             type: integer
           version:
             type: integer
-  # a placeholder: `forge register` in this folder writes this edition's own app id here (README, Forge-only edition)
-  id: ari:cloud:ecosystem::app/00000000-0000-4000-8000-000000000000
+  # this edition's own app, registered with `forge register` in this folder (README, Forge-only edition)
+  id: ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48
 permissions:
   scopes:
     - read:jira-work
