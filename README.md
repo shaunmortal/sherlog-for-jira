@@ -87,7 +87,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 </tr>
 </table>
 
-<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, the fix proven"></p>
+<p align="center"><img src="docs/screenshots/incident.png" width="760" alt="The incident page: the Sherlog panel with the review step and the verified fix, and in the side column the Sherlog glance in a neutral lozenge: Root cause: checkout, likely, evidence checked by code, and the demo fix check: Sherlog replayed the outage with checkout rolled back and it stopped; on your own store the check reads the store again after your rollback"></p>
 <p align="center"><sub>The whole incident at a glance: the panel, and Sherlog's glance in the side column</sub></p>
 
 <p align="center"><img src="docs/screenshots/dashboard.png" width="760" alt="Apps then Sherlog on the published app: 5 investigations, 5 of 5 answered, 3 of 3 right where the truth is known, 1 of 1 proved by a real rollback, 1 of 2 fixes verified, 1 of 1 confirmed by the team, and one row per incident, including a drill whose outage stopped and a fix that did not clear it"></p>
