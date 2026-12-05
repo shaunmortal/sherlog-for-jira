@@ -107,3 +107,30 @@ test('the README states AI figures for those controls only once eval/controls.mj
   says(`With the cause out of sight, on the ${h.fired} outages where the alarm fired, it named a (wrong) service on its own ${h.answered} times and handed over ${h.handedOver}`);
   says(`Investigated ${STABILITY_RUNS} times each, ${s.sameAnswer} of ${s.cases} outages got the same answer (or hand-over) every time, and ${s.sameTop} the same first suspect`);
 });
+
+test('the README figures for the fix check are what its records give', () => {
+  const { re2, lab, demo } = f.fixcheck;
+  for (const s of [re2, lab, demo]) assert.equal(s.refused, 0, 'the README says the check judged every window');
+  says(`| RCAEval RE2, real recordings, nothing fixed: each outage 3 minutes on | **${re2.falseClears} of ${re2.notStopped}** | none recorded |`);
+  says(`| A real running system: real rollbacks of a wrong service, and of the culprit | **${lab.falseClears} of ${lab.notStopped}** | ${lab.falseAlarms} of ${lab.stopped} |`);
+  says(`| Sherlog's demo store, simulated: each outage rolled back at each service | ${demo.falseClears} of ${demo.notStopped} | ${demo.falseAlarms} of ${demo.stopped} |`);
+  const rows = load('fixcheck-re2.jsonl');
+  const early = rows.filter((r) => r.fault_z === null).length;
+  const own = rows.filter((r) => r.stopped === false && r.still_abnormal.some((x) => x.split(' ')[0] === r.fault.split(' ')[0])).length;
+  says(`still on in ${re2.notStopped} of the ${re2.windows}; in ${re2.unknown - early} it was not 3 standard deviations up in the minute judged, and ${early} recordings ended early`);
+  says(`It said stopped on ${re2.falseClears} of the ${re2.notStopped}, and in ${own} the cause's own readings were among those still abnormal`);
+  const fixes = load('fixcheck-lab.jsonl').filter((r) => r.stopped);
+  const missed = (list) => list.filter((r) => r.cleared === false);
+  const hard = fixes.filter((r) => r.decoy);
+  const normal = fixes.filter((r) => !r.decoy);
+  assert.ok(missed(hard).every((r) => r.still_abnormal.every((x) => x.startsWith(`${r.decoy} `))), 'on a hard outage, only the decoy held it back');
+  says(`${lab.notStopped} rollbacks of a wrong service: it said stopped ${lab.falseClears} times`);
+  says(`${lab.stopped} rollbacks of the culprit: it said stopped on ${fixes.filter((r) => r.cleared).length}`);
+  says(`not stopped after ${missed(hard).length} of the ${hard.length} in hard outages`);
+  assert.ok(missed(normal).every((r) => r.still_abnormal.every((x) => / (cpu|memory)$/.test(x))), 'on a normal outage, only CPU or memory held it back');
+  says(`after ${missed(normal).length} of the ${normal.length} in normal outages, held back only by CPU or memory`);
+  assert.equal(re2.falseClears + lab.falseClears + demo.falseClears, 0, 'the README says it never said stopped when the outage had not');
+  const real = re2.notStopped + lab.notStopped;
+  says(`0 of the ${real} real windows where it had not stopped (at most ${(100 * (1 - 0.05 ** (1 / real))).toFixed(1)}% at 95% confidence`);
+  says(`It did say not stopped after ${lab.falseAlarms} of ${lab.stopped} real fixes`);
+});

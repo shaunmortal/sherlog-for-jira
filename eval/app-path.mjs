@@ -5,14 +5,15 @@ import { readDoc } from '../src/engine/incident.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
 import { investigateAuto } from '../src/engine/agent.js';
 
-const END = 1_765_000_000;
+export const END = 1_765_000_000;
 const FROM = { latency_ms: ['latency_ms', 1], error_rate: ['error_rate', 1], cpu_pct: ['cpu', 1], memory_mb: ['mem', 1 / 1048576] };
-const QUERIES = Object.fromEntries(Object.keys(FROM).map((q) => [q, q]));
+export const QUERIES = Object.fromEntries(Object.keys(FROM).map((q) => [q, q]));
 
-/** A Prometheus query_range endpoint over one case: one series per service that reports the metric. */
-const storeOf = (doc) => async (url) => {
+/** A Prometheus query_range endpoint over one case, its last tick at END: one series per service that reports the
+    metric. `from`: for each of the app's four queries, the document's metric and its scale (RE2's by default). */
+export const storeOf = (doc, from = FROM) => async (url) => {
   const p = new URL(url).searchParams;
-  const [m, k] = FROM[p.get('query')];
+  const [m, k] = from[p.get('query')];
   const at = (i) => END - (119 - i) * 5;
   const result = Object.entries(doc.series).filter(([, ms]) => m in ms).map(([service, ms]) => {
     const v = ms[m].map((x) => x * k);
