@@ -1,6 +1,9 @@
-// The issue panel's verdict in plain words: the checks it passed, the next step of the incident loop, and each
-// read-only call as a person reads it. Plain values only, so this is tested without Forge.
+// The verdict in plain words, for the issue panel and the comment (src/report.js): its one line, the checks it
+// passed, the next step of the incident loop, and each read-only call as a person reads it. Plain values only, so
+// this is tested without Forge.
 
+import { sureWords } from '../calibration.js';
+import { deployedWhen } from '../deploys.js';
 import { canRequestRollback } from '../rollback.js';
 
 const METRIC_WORDS = { latency_ms: 'latency', error_rate: 'error rate', cpu: 'CPU', cpu_pct: 'CPU', memory: 'memory', memory_mb: 'memory' };
@@ -17,17 +20,26 @@ const handoffOf = (run) => run.handoffs?.[0] || (run.verdict?.route?.length > 1
 const pass = (label) => ({ label, ok: true });
 const fail = (label) => ({ label, ok: false });
 
+/** How much of the outage the answer explains, to follow "explains": "all 4 abnormal services", "the only abnormal
+    service", "2 of the 4 abnormal services", "no abnormal service". Null when nothing was abnormal. */
+export function explainsWords(blast) {
+  const n = blast?.abnormal?.length || 0;
+  if (!n) return null;
+  const k = blast.explained?.length || 0;
+  if (!k) return 'no abnormal service';
+  if (k < n) return `${k} of the ${n} abnormal services`;
+  return { 1: 'the only abnormal service', 2: 'both abnormal services' }[n] || `all ${n} abnormal services`;
+}
+
 /** What the verdict passed, as short labels: ok true (passed), false (failed) or null (a fact, neither). */
 export function checksOf(run) {
   const v = run.verdict || {};
   const top = v.causes?.[0];
   const checks = [];
-  if (top) checks.push(top.verified ? pass('Citations checked by code') : fail('A citation failed the check'));
+  if (top) checks.push(top.verified ? pass('Evidence checked by code') : fail('Evidence failed the code check'));
   const n = v.blast?.abnormal?.length || 0;
   const k = v.blast?.explained?.length || 0;
-  const all = { 1: 'Explains the only abnormal service', 2: 'Explains both abnormal services' }[n] || `Explains all ${n} abnormal services`;
-  if (n && k >= n) checks.push(pass(all));
-  else if (n) checks.push({ label: `Explains ${k} of ${n} abnormal services`, ok: null });
+  if (n) checks.push({ label: `Explains ${explainsWords(v.blast)}`, ok: k >= n ? true : null });
   if (run.rollback) checks.push(run.rollback.proves ? pass('Rollback stopped the outage') : fail('Rollback did not stop the outage'));
   if (run.fixCheck) checks.push(run.fixCheck.cleared ? pass('Fix verified') : fail('Fix did not clear it'));
   const handoff = handoffOf(run);
@@ -57,6 +69,43 @@ export function nextStepOf(run) {
   if (canRequestRollback(run) && run.feedback?.right !== false) return 'rollback';
   if (run.rollbackKey && run.kind === 'monitoring' && !run.fixCheck?.cleared) return 'verify';
   return run.pirUrl ? 'done' : 'review';
+}
+
+/** A line in plain words by the first pattern of `table` it matches; otherwise the line as it came.
+    @param {[RegExp, (m: RegExpExecArray) => string][]} table */
+function reword(table, line) {
+  for (const [pattern, words] of table) {
+    const m = pattern.exec(line);
+    if (m) return words(m);
+  }
+  return line;
+}
+
+/** @type {[RegExp, (m: RegExpExecArray) => string][]} */
+const HANDOVER = [ // the engine's reasons (escalation in src/engine/tools.js)
+  // the model's own number is said with the first suspect, where the comment names it
+  [/^confidence \S+ is below (\S+)$/, (m) => `the model was under ${m[1]} sure, so Sherlog names no cause`],
+  [/^top suspect failed verification \((.*)\)$/s, (m) => `the code check of the first suspect's evidence failed (${m[1]})`],
+  [/^no suspects submitted$/, () => 'Claude named no suspect'],
+];
+
+/** Why Sherlog handed the incident to a person, in plain words and lower-case, to follow "Handed to a person:". */
+export const handoverWhy = (escalation) => reword(HANDOVER, String(escalation || 'no verified answer'));
+
+/** The verdict in one line, first of all: the cause and when it was deployed, how sure in words (`words` is the
+    band, null with no suspect), and for a hand-over why, and which suspect to look at first. */
+export function decisionOf(run) {
+  const v = run.verdict || {};
+  const top = v.causes?.[0];
+  const words = top ? sureWords(top.confidence) : null;
+  const deployed = (service) => {
+    const when = deployedWhen(run, service);
+    return when ? `, deployed ${when}` : '';
+  };
+  if (v.answer) return { cause: `Root cause: ${v.answer}${deployed(v.answer)}`, sure: capital(words), words, why: null };
+  const first = top ? ` Look at ${top.service} first${deployed(top.service)}.` : '';
+  return { cause: 'Handed to a person', sure: top ? `${top.service}: ${words}` : null, words,
+    why: `${sentence(handoverWhy(v.escalation))}.${first}` };
 }
 
 /** "get_metric(payments, latency_ms)" as its name and arguments. */
@@ -98,14 +147,7 @@ const SAW = [
 ];
 
 /** What a call showed, in plain words where its shape is known; otherwise the line as it came. */
-export function sawOf(saw) {
-  const line = String(saw || '');
-  for (const [pattern, words] of SAW) {
-    const m = pattern.exec(line);
-    if (m) return words(m);
-  }
-  return line;
-}
+export const sawOf = (saw) => reword(SAW, String(saw || ''));
 
 /** Which suspects cite each call id, with whether plain code accepted that suspect. */
 export function citedBy(causes) {
@@ -120,7 +162,7 @@ export function citedBy(causes) {
     @returns {{ label: string, appearance: 'moved' | 'removed' | 'default' }} */
 export function roleOf(verdict, service) {
   if (verdict.blast?.explained?.includes(service)) return { label: `Affected by ${verdict.answer}`, appearance: 'moved' };
-  if (verdict.blast?.abnormal?.includes(service)) return { label: 'Abnormal, not explained', appearance: 'removed' };
+  if (verdict.blast?.abnormal?.includes(service)) return { label: `Abnormal, not explained by ${verdict.answer}`, appearance: 'removed' };
   return { label: 'Looked normal', appearance: 'default' };
 }
 
@@ -129,10 +171,13 @@ export const sentence = capital;
 
 const METRIC_IDS = new RegExp(`\\b(${Object.keys(METRIC_WORDS).join('|')})\\b`, 'g');
 
-/** An engine reason as a person reads it: a sentence, with metric ids such as latency_ms in words. */
-export const reasonWords = (text) => sentence(String(text || '').replace(METRIC_IDS, (id) => METRIC_WORDS[id]));
+/** Metric ids such as latency_ms in words: "payment error_rate" as "payment error rate". */
+export const metricsInWords = (text) => String(text || '').replace(METRIC_IDS, (id) => METRIC_WORDS[id]);
 
-// as report.js words them for the comment
+/** An engine reason as a person reads it: a sentence, with metric ids in words. */
+export const reasonWords = (text) => sentence(metricsInWords(text));
+
+// the lab run's proof, truth and duel; the comment (src/report.js) says the truth and the duel in these words too
 export function rollbackWords(rb) {
   if (!rb) return null;
   const still = rb.stillAlarming?.length ? ` (still alarming: ${rb.stillAlarming.join(', ')})` : '';

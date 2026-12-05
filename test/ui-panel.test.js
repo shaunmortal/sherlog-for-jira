@@ -3,7 +3,7 @@
 // progress and an error, and what their clicks send.
 import { test, mock, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { DONE, FAILED, HANDED, PANEL_OPENS, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
+import { DEPLOYED, DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, RUNNING, answer, calls, openPage, settle } from './ui-render.js';
 import { cleanFeedback } from '../src/feedback.js';
 import { slim } from '../src/dashboard.js';
 import { windowEnd } from '../src/settings.js';
@@ -15,12 +15,23 @@ const TRY_DEMO = 'Try Sherlog on a demo (no outage of your own needed)';
 beforeEach(() => mock.timers.enable({ apis: ['setInterval'] }));
 afterEach(() => mock.timers.reset());
 
-test('a finished verdict leads with the answer, how sure in words, and the checks it passed', async () => {
-  answer({ ...PANEL_OPENS, get: DONE, spaces: { spaces: [] } });
+/** The panel opened on a finished run, checked to open with the verdict's one line: the panel, and that line. */
+async function verdictOf(run) {
+  answer({ ...PANEL_OPENS, get: run, spaces: { spaces: [] }, 'signoff:get': { signoff: null } });
   const panel = await openPage('panel');
+  const line = panel.decision();
+  assert.deepEqual(panel.text().split('\n').slice(0, line.length), line, 'the one line opens the panel');
+  return { panel, line };
+}
+
+test('a finished verdict opens with one line, then what how sure has meant on real outages, and the checks it passed', async () => {
+  const { panel, line } = await verdictOf(DONE);
+  // a sample is nobody's system to roll back, so the review is its next step
+  assert.deepEqual(line, ['Root cause: cache', 'Very likely', 'Write the review']);
+  assert.deepEqual(panel.primaries(), ['Write the review']);
   assert.equal(panel.headings()[0], 'Root cause: cache');
   assert.match(panel.text(), /^Very likely: suspects this sure were right 165 times in 167 on 252 real outages\.$/m);
-  assert.deepEqual(panel.lozenges().slice(0, 2), ['✓ Citations checked by code', '✓ Explains all 4 abnormal services']);
+  assert.deepEqual(panel.lozenges().slice(0, 3), ['Very likely', '✓ Evidence checked by code', '✓ Explains all 4 abnormal services']);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
   // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
   assert.ok(panel.buttons().includes('Investigate again, try a demo'));
@@ -56,18 +67,53 @@ test("the verdict's tabs: why, what was ruled out and why, the read-only calls, 
   assert.ok(drafts.texts('Text').includes(DONE.verdict.customer_update));
 });
 
-test('a hand-over names no root cause: it says why, who the first suspect was, and rules nothing out', async () => {
-  answer({ ...PANEL_OPENS, get: HANDED, spaces: { spaces: [] } });
-  const panel = await openPage('panel');
-  assert.equal(panel.headings()[0], 'Handed to a person');
+test('a hand-over names no root cause: its line says so, then why and whom to look at first, and it rules nothing out', async () => {
+  const { panel, line } = await verdictOf(HANDED);
+  assert.deepEqual(line, ['Handed to a person', 'cache: unsure', 'Write the review']);
+  assert.equal(panel.text().split('\n')[line.length], 'The model was under 80% sure, so Sherlog names no cause. Look at cache first.');
   assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
-  assert.match(panel.text(), /^Confidence 70% is below 80%\.$/m);
-  assert.match(panel.text(), /^First suspect: cache\. Unsure: suspects this sure were right 24 times in 38 on 252 real outages\.$/m);
+  assert.match(panel.text(), /^Unsure: suspects this sure were right 24 times in 38 on 252 real outages\.$/m);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (0)', 'Evidence (3)', 'Drafts']);
   const ruledOut = panel.within(panel.all('TabPanel')[1]);
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
   assert.deepEqual(ruledOut.all('Row'), []);
   assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /m);
+});
+
+test("an answer from monitoring with a deploy: the line names the cause, when it was deployed, how sure and the rollback request, the only primary button; the explanation follows", async () => {
+  const { panel, line } = await verdictOf(DEPLOYED);
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Request a rollback']);
+  assert.deepEqual(panel.primaries(), ['Request a rollback']);
+  const words = panel.text().split('\n');
+  assert.equal(words[line.length], 'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.');
+  const calibration = words.indexOf('Very likely: suspects this sure were right 61 times in 62 when Sherlog read real outages from metrics alone.');
+  assert.ok(calibration > line.length, 'how sure has proved is said below the line');
+  assert.match(words[calibration + 1], /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
+});
+
+test('an answer with no deploy found names none in its line; the rollback request is still the next step', async () => {
+  assert.deepEqual((await verdictOf(FROM_MONITORING)).line, ['Root cause: payment', 'Very likely', 'Request a rollback']);
+  const { service, began } = DEPLOYED.deploy;
+  const { panel, line } = await verdictOf({ ...DEPLOYED, deploy: { service, began, at: null } }); // the store saw none
+  assert.deepEqual(line, ['Root cause: payment', 'Very likely', 'Request a rollback']);
+  assert.match(panel.text(), /^No new version of payment was deployed in the 30 minutes before the outage began: /m); // said below
+});
+
+const VERIFIED = { at: Date.now(), cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [] };
+
+test("once the rollback is requested, the line's one button is Verify the fix", async () => {
+  const { panel, line } = await verdictOf({ ...DEPLOYED, rollbackKey: 'OPS-42' });
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Verify the fix']);
+  assert.deepEqual(panel.primaries(), ['Verify the fix']);
+  assert.match(panel.text(), /^Rollback requested: OPS-42, linked to this incident\.$/m);
+});
+
+test("once the fix is verified, the line's one button is Write the review", async () => {
+  const { panel, line } = await verdictOf({ ...DEPLOYED, rollbackKey: 'OPS-42', fixCheck: VERIFIED });
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Write the review']);
+  assert.deepEqual(panel.primaries(), ['Write the review']);
+  assert.deepEqual(panel.messages()[0], { title: 'The fix is verified', appearance: 'success',
+    text: 'After the team rolled back payment, every reading is back to normal: the fix worked.' });
 });
 
 test('while Sherlog works: where it is, what it is doing, and the no-AI first look, with no controls to start again', async () => {

@@ -147,6 +147,13 @@ function screen(root) {
     texts: (type) => all(type).map(textOf),
     headings: () => all('Heading').map(textOf),
     buttons: () => all('Button').map(textOf),
+    /** The words of the verdict's one line (DecisionLine in src/frontend/verdict.jsx): the row that opens with its h3. */
+    decision: () => {
+      const row = all('Inline').find((n) => n.children?.[0]?.type === 'Heading' && n.children[0].props.as === 'h3');
+      return row ? lines(row) : null;
+    },
+    /** The labels of the primary buttons: the loop's one next step, when there is one. */
+    primaries: () => all('Button').filter((b) => b.props.appearance === 'primary').map(textOf),
     lozenges: () => all('Lozenge').map(textOf),
     messages: () => all('SectionMessage').map((m) => ({ title: m.props.title, appearance: m.props.appearance, text: textOf(m) })),
     within: (node) => screen(node),
@@ -255,6 +262,12 @@ export const FROM_MONITORING = {
     { id: 'c2', call: 'get_metric(payment, error_rate)', saw: 'normal 0.002 ± 0.001; now 0.31; z over the alarm window +41.0; abnormal since t-20s' },
   ],
   reading: { service: 'payment', metric: 'error_rate', normal: 0.002, before: [...Array(19).fill(0.002), 0.31, 0.31, 0.31, 0.31, 0.31] },
+};
+
+/** The same, where the store also saw payment deployed 6 minutes before the outage began (src/deploys.js, deployOf). */
+export const DEPLOYED = {
+  ...FROM_MONITORING,
+  deploy: { service: 'payment', began: FROM_MONITORING.end - 300, at: FROM_MONITORING.end - 300 - 6 * 60, replicaset: 'payment-7c9d8f6b5d', namespace: 'shop' },
 };
 
 /** What the issue panel asks for as it opens, answered as for an issue Sherlog has not investigated. */

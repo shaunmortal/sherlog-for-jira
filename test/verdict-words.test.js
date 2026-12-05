@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checksOf, citedBy, duelWords, modelName, nextStepOf, progressLine, readOf, reasonWords, roleOf, rollbackWords, routeLine, sawOf,
-  sentence, truthWords,
+  checksOf, citedBy, decisionOf, duelWords, explainsWords, handoverWhy, metricsInWords, modelName, nextStepOf, progressLine, readOf,
+  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, truthWords,
 } from '../src/frontend/verdict-words.js';
 
 const VERDICT = {
@@ -16,13 +16,13 @@ const RUN = { kind: 'monitoring', phase: 'done', verdict: VERDICT };
 
 test('the checks a verdict passed read as words, each marked passed, failed or neither', () => {
   assert.deepEqual(checksOf(RUN), [
-    { label: 'Citations checked by code', ok: true },
+    { label: 'Evidence checked by code', ok: true },
     { label: 'Explains all 3 abnormal services', ok: true },
   ]);
   const proved = checksOf({ ...RUN, rollback: { proves: true }, handoffs: [{ from: 'claude-haiku-5-5', to: 'claude-opus-5-5' }] });
   assert.deepEqual(proved.slice(2).map((c) => c.label), ['Rollback stopped the outage', 'Re-checked by Claude Opus']);
   const partial = checksOf({ ...RUN, verdict: { ...VERDICT, blast: { abnormal: ['cart', 'db'], explained: ['cart'] } } });
-  assert.deepEqual(partial[1], { label: 'Explains 1 of 2 abnormal services', ok: null });
+  assert.deepEqual(partial[1], { label: 'Explains 1 of the 2 abnormal services', ok: null });
   const one = checksOf({ ...RUN, verdict: { ...VERDICT, blast: { abnormal: ['cart'], explained: ['cart'] } } });
   assert.equal(one[1].label, 'Explains the only abnormal service');
   const two = checksOf({ ...RUN, verdict: { ...VERDICT, blast: { abnormal: ['cart', 'db'], explained: ['cart', 'db'] } } });
@@ -33,7 +33,7 @@ test('a failed citation, a failed rollback and a fix that did not clear are show
   const run = { ...RUN, verdict: { causes: [{ service: 'cart', verified: false }] }, rollback: { proves: false },
     fixCheck: { cleared: false } };
   assert.deepEqual(checksOf(run), [
-    { label: 'A citation failed the check', ok: false },
+    { label: 'Evidence failed the code check', ok: false },
     { label: 'Rollback did not stop the outage', ok: false },
     { label: 'Fix did not clear it', ok: false },
   ]);
@@ -60,6 +60,55 @@ test('while Claude investigates, the panel says how many calls so far and who is
     '1 read-only call so far · Claude Opus is re-checking');
   assert.equal(progressLine({ phase: 'investigating' }), null); // nothing saved yet
   assert.equal(progressLine({ phase: 'rolling_back', trail }), null); // a drill's finished trail is not live progress
+});
+
+test('how much of the outage the answer explains reads as a person says it, never "1 of the 1"', () => {
+  const blast = (abnormal, explained) => explainsWords({ abnormal: Array(abnormal).fill('s'), explained: Array(explained).fill('s') });
+  assert.equal(blast(1, 1), 'the only abnormal service');
+  assert.equal(blast(2, 2), 'both abnormal services');
+  assert.equal(blast(4, 4), 'all 4 abnormal services');
+  assert.equal(blast(4, 2), '2 of the 4 abnormal services');
+  assert.equal(blast(1, 0), 'no abnormal service');
+  assert.equal(blast(3, 0), 'no abnormal service');
+  assert.equal(explainsWords({ abnormal: [], explained: [] }), null);
+  assert.equal(explainsWords(undefined), null);
+});
+
+test("a hand-over's reason reads in plain words; one Sherlog does not know stays as it came", () => {
+  assert.equal(handoverWhy('confidence 70% is below 80%'), 'the model was under 80% sure, so Sherlog names no cause');
+  assert.equal(handoverWhy('top suspect failed verification (none of c3 shows cart abnormal)'),
+    "the code check of the first suspect's evidence failed (none of c3 shows cart abnormal)");
+  assert.equal(handoverWhy('no suspects submitted'), 'Claude named no suspect');
+  assert.equal(handoverWhy('investigation failed: the model timed out'), 'investigation failed: the model timed out');
+  assert.equal(handoverWhy(null), 'no verified answer');
+});
+
+// a run from monitoring whose store saw cart deployed 6 minutes before the outage began (src/deploys.js)
+const DEPLOY = { service: 'cart', began: 1_800_000_000, at: 1_800_000_000 - 6 * 60, replicaset: 'cart-5d4f8c7b9d', namespace: 'shop' };
+
+test('the decision line: the cause and when it was deployed, how sure in words, and nothing else to say', () => {
+  assert.deepEqual(decisionOf({ ...RUN, deploy: DEPLOY }),
+    { cause: 'Root cause: cart, deployed 6 minutes before the outage began', sure: 'Very likely', words: 'very likely', why: null });
+  assert.deepEqual(decisionOf(RUN), { cause: 'Root cause: cart', sure: 'Very likely', words: 'very likely', why: null });
+  const likely = { ...RUN, verdict: { ...VERDICT, causes: [{ ...VERDICT.causes[0], confidence: 0.8 }] } };
+  assert.equal(decisionOf(likely).sure, 'Likely');
+  // no deploy is named when none was found, it is another service's, or its name is in more than one namespace
+  for (const deploy of [{ ...DEPLOY, at: null }, { ...DEPLOY, service: 'checkout' }, { ...DEPLOY, namespaces: 2 }]) {
+    assert.equal(decisionOf({ ...RUN, deploy }).cause, 'Root cause: cart', JSON.stringify(deploy));
+  }
+});
+
+test('the decision line of a hand-over: why, and which suspect to look at first, with its deploy', () => {
+  const handed = { ...RUN, verdict: { ...VERDICT, answer: null, escalation: 'confidence 70% is below 80%',
+    causes: [{ ...VERDICT.causes[0], confidence: 0.7 }] } };
+  assert.deepEqual(decisionOf(handed), { cause: 'Handed to a person', sure: 'cart: unsure', words: 'unsure',
+    why: 'The model was under 80% sure, so Sherlog names no cause. Look at cart first.' });
+  assert.equal(decisionOf({ ...handed, deploy: DEPLOY }).why,
+    'The model was under 80% sure, so Sherlog names no cause. Look at cart first, deployed 6 minutes before the outage began.');
+  // no suspect at all: nothing to be sure of, and nobody to look at
+  assert.deepEqual(decisionOf({ ...RUN, verdict: { answer: null, escalation: 'no suspects submitted', causes: [] } }),
+    { cause: 'Handed to a person', sure: null, words: null, why: 'Claude named no suspect.' });
+  assert.deepEqual(decisionOf({ phase: 'done' }), { cause: 'Handed to a person', sure: null, words: null, why: 'No verified answer.' });
 });
 
 test('the next step follows the loop: rollback, then the fix check, then the review', () => {
@@ -110,7 +159,7 @@ test('each call id lists the suspects citing it, and whether code accepted them'
 test('a ruled-out service is affected by the answer, abnormal on its own, or normal', () => {
   const v = { ...VERDICT, blast: { abnormal: ['cart', 'checkout', 'db'], explained: ['cart', 'checkout'] } };
   assert.deepEqual(roleOf(v, 'checkout'), { label: 'Affected by cart', appearance: 'moved' });
-  assert.deepEqual(roleOf(v, 'db'), { label: 'Abnormal, not explained', appearance: 'removed' });
+  assert.deepEqual(roleOf(v, 'db'), { label: 'Abnormal, not explained by cart', appearance: 'removed' });
   assert.deepEqual(roleOf(v, 'email'), { label: 'Looked normal', appearance: 'default' });
   assert.deepEqual(roleOf({}, 'email'), { label: 'Looked normal', appearance: 'default' });
 });
@@ -121,6 +170,8 @@ test('the proof, the truth and the duel read as sentences', () => {
   assert.equal(reasonWords('it calls cart, so its latency_ms and error_rate can come from cart'),
     'It calls cart, so its latency and error rate can come from cart');
   assert.equal(reasonWords(undefined), '');
+  assert.equal(metricsInWords('payment error_rate, cart latency_ms'), 'payment error rate, cart latency'); // not made a sentence
+  assert.equal(metricsInWords(undefined), '');
   assert.equal(rollbackWords({ service: 'cart', proves: true }), 'Sherlog rolled back cart on the running system, and the outage stopped.');
   assert.equal(rollbackWords({ service: 'cart', proves: false, stillAlarming: ['db'] }),
     'Sherlog rolled back cart on the running system, and the outage kept going (still alarming: db).');
