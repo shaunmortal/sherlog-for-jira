@@ -180,6 +180,8 @@ service through the call graph?) and, in drills and fix checks, the rollback.
   abnormal metric, its healthy level and a 24-point outline of the 10 minutes, plus the same after a fix check on
   your own store.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
+- Every action that writes, from the panel or Rovo, is first checked against the asking person's own Jira permission:
+  to edit the issue (for a demo incident, to create work items in the project). Without it, Sherlog writes nothing.
 - Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
   reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
   lists it). The optional lab's host is the other reason.
@@ -323,7 +325,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,975 tests with no login, in under half a minute: 3,973 pass, and 2 are marked todo because they record
+`npm test` runs 3,981 tests with no login, in under half a minute: 3,979 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -331,7 +333,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 715 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 721 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 42 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -372,7 +374,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,975 tests, no login
+npm test                                            # 3,981 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

@@ -3,8 +3,10 @@
 // the dashboard showing only issues the viewer can see, the rollback request's fallback, the incident trigger.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { mypermissions, route, setIn } from './forge-fakes.js';
 
 const store = new Map();
+const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
 const secrets = new Map();
 const pushed = [];
 const defs = {};
@@ -16,7 +18,7 @@ mock.module('@forge/kvs', {
   namedExports: {
     kvs: {
       get: async (k) => store.get(k),
-      set: async (k, v) => { store.set(k, structuredClone(v)); },
+      set: setIn(store),
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
       deleteSecret: async (k) => { secrets.delete(k); },
@@ -48,12 +50,12 @@ mock.module('@forge/resolver', {
 mock.module('@forge/api', {
   defaultExport: {
     // the third argument says who asked, for the tests that care
-    asUser: () => ({ requestJira: (p, o) => jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
+    asUser: () => ({ requestJira: (p, o) => mypermissions(p, lacking) ?? jira(p, o, 'user'), requestConfluence: (p, o) => jira(p, o, 'user') }),
     asApp: () => ({ requestJira: (p, o) => jira(p, o, 'app') }),
   },
   namedExports: {
     fetch: (...a) => sherlogFetch(...a),
-    route: (strings, ...values) => strings.reduce((out, s, i) => out + s + (i < values.length ? encodeURIComponent(values[i]) : ''), ''),
+    route,
   },
 });
 
@@ -62,7 +64,7 @@ const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, cont
 const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
 beforeEach(() => {
-  store.clear(); secrets.clear(); pushed.length = 0;
+  store.clear(); secrets.clear(); lacking.clear(); pushed.length = 0;
   jira = async () => ok({});
   sherlogFetch = async () => { throw new Error('no network in tests'); };
   llm = async () => { throw new Error('no model in tests'); };
@@ -75,6 +77,12 @@ test('a start is queued once; a second start while it runs is refused', async ()
   const again = await call('start', { kind: 'sample' });
   assert.match(again.refused, /already working/);
   assert.equal(pushed.length, 1);
+});
+
+test("each run is queued with its work item's concurrency key, so one issue's jobs never run side by side", async () => {
+  await call('start', { kind: 'sample' }, 'INC-7');
+  assert.deepEqual(pushed[0].concurrency, { key: 'INC-7', limit: 1 });
+  assert.equal(pushed[0].body.issueKey, 'INC-7');
 });
 
 test('a finished run moves to the history when a new one starts, so nothing found before is lost', async () => {
@@ -744,6 +752,20 @@ test('when the rollback request is moved to a done status the fix is checked by 
   await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10199' }), SITE); // the fix is already verified
   assert.equal(seen.checks, 1);
   assert.equal(seen.comments.length, 2);
+});
+
+test('two deliveries of the same move in the same instant check the fix once: the move is claimed in one storage step', async (t) => {
+  store.set('run:INC-4', AWAITING);
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  const seen = loopFakes();
+  const { kvs } = await import('@forge/kvs');
+  const sets = t.mock.method(kvs, 'set');
+  await Promise.all([index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE), index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE)]);
+  assert.equal(seen.checks, 1);
+  assert.equal(seen.comments.length, 2); // once on the incident, once on the request
+  const claims = sets.mock.calls.filter((c) => c.arguments[0] === 'rollback:INC-5').map((c) => c.arguments[2]);
+  assert.deepEqual(claims, Array(2).fill({ keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' })); // each hands back what it replaced
+  assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
 });
 
 test('any other update, and any work item Sherlog did not file, is left alone', async (t) => {
