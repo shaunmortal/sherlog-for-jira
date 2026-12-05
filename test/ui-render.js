@@ -216,7 +216,7 @@ export const DONE = {
     { id: 'c2', call: 'get_metric(cache, latency_ms)', saw: 'normal 2.03 ± 2; now 402; z over the alarm window +200.0; abnormal since t-10s' },
     { id: 'c3', call: 'get_dependencies(cart)', saw: 'cart (latency_ms z=+200.0)' },
   ],
-  reading: { service: 'cache', metric: 'latency_ms', normal: 2.03, before: SAMPLE_READING },
+  reading: { service: 'cache', metric: 'latency_ms', normal: 2.03, now: 402, nowPoint: 19, before: SAMPLE_READING },
 };
 
 const omit = (o, ...keys) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
@@ -261,7 +261,8 @@ export const FROM_MONITORING = {
     { id: 'c1', call: 'top_anomalies()', saw: 'payment    error_rate  z=+41.0   normal 0.002 -> now 0.31' },
     { id: 'c2', call: 'get_metric(payment, error_rate)', saw: 'normal 0.002 ± 0.001; now 0.31; z over the alarm window +41.0; abnormal since t-20s' },
   ],
-  reading: { service: 'payment', metric: 'error_rate', normal: 0.002, before: [...Array(19).fill(0.002), 0.31, 0.31, 0.31, 0.31, 0.31] },
+  reading: { service: 'payment', metric: 'error_rate', normal: 0.002, now: 0.31, nowPoint: 19,
+    before: [...Array(19).fill(0.002), 0.31, 0.31, 0.31, 0.31, 0.31] },
 };
 
 /** The same, where the store also saw payment deployed 6 minutes before the outage began (src/deploys.js, deployOf). */

@@ -18,13 +18,13 @@ const look = (ok) => (ok === true ? 'success' : ok === false ? 'removed' : 'defa
 const LOZENGE_MAX = 320; // UI Kit's default of 200 px cuts "✓ Explains all 3 abnormal services"
 const tabBody = xcss({ paddingBlockStart: 'space.150' });
 
-/** "Very likely: suspects this sure were right 165 times in 167 on 252 real outages." */
+/** "Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages)." */
 const howSure = (confidence, kind) => `${sentence(sureWords(confidence))}: ${sureRecord(confidence, kind)}.`;
 const sureLook = (words) => (words === 'very likely' ? 'success' : words === 'likely' ? 'inprogress' : 'moved');
 
 /** The verdict in one line, above everything else: the cause and when it was deployed, how sure in words, and
-    `children`, the loop's one next step as its primary button (src/frontend/next-step.jsx puts it here). A hand-over
-    says why, and which suspect to look at first. */
+    `children`, the loop's one next step as its primary button when it needs no field filled first (src/frontend/
+    next-step.jsx puts it here). A hand-over says why, and which suspect to look at first. */
 export function DecisionLine({ run, children = null }) {
   const d = decisionOf(run);
   return (

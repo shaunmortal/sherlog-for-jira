@@ -26,11 +26,11 @@ async function verdictOf(run) {
 
 test('a finished verdict opens with one line, then what how sure has meant on real outages, and the checks it passed', async () => {
   const { panel, line } = await verdictOf(DONE);
-  // a sample is nobody's system to roll back, so the review is its next step
-  assert.deepEqual(line, ['Root cause: cache', 'Very likely', 'Write the review']);
+  // a sample is nobody's system to roll back, so the review is its next step: its button waits under the space picker
+  assert.deepEqual(line, ['Root cause: cache', 'Very likely']);
   assert.deepEqual(panel.primaries(), ['Write the review']);
   assert.equal(panel.headings()[0], 'Root cause: cache');
-  assert.match(panel.text(), /^Very likely: suspects this sure were right 165 times in 167 on 252 real outages\.$/m);
+  assert.match(panel.text(), /^Very likely: when Sherlog was this sure, it was right 165 times in 167 \(on 252 real outages\)\.$/m);
   assert.deepEqual(panel.lozenges().slice(0, 3), ['Very likely', '✓ Evidence checked by code', '✓ Explains all 4 abnormal services']);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (2)', 'Evidence (3)', 'Drafts']);
   // the controls to start again wait behind one quiet button, so the verdict is not followed by a wall of them
@@ -46,7 +46,9 @@ test("the verdict's tabs: why, what was ruled out and why, the read-only calls, 
 
   assert.match(why.text(), /^Why cache: Its latency jumped from about 2 ms to 402 ms/m);
   assert.match(why.text(), /^Latency of cache \(ms\)$/m); // the chart's title
-  assert.match(why.text(), /^Latency of cache rose from about 2\.03 ms to 402 ms during the incident's 10 minutes\.$/m);
+  assert.match(why.text(), /^Latency of cache was about 2\.03 ms when healthy and 402 ms just after the alarm, when Sherlog read it\. By the end of the incident's 10 minutes it was about 402 ms\.$/m);
+  const [chart] = why.all('LineChart');
+  assert.deepEqual(chart.props.data.filter((row) => row.when !== 'During the incident'), [{ minute: '7:55', value: 402, when: 'Just after the alarm' }]);
   assert.match(why.text(), /^The first look: Plain rules, with no AI, put cache first\. Claude agreed/m);
 
   assert.deepEqual(ruledOut.texts('Code'), ['cart', 'checkout']);
@@ -69,10 +71,10 @@ test("the verdict's tabs: why, what was ruled out and why, the read-only calls, 
 
 test('a hand-over names no root cause: its line says so, then why and whom to look at first, and it rules nothing out', async () => {
   const { panel, line } = await verdictOf(HANDED);
-  assert.deepEqual(line, ['Handed to a person', 'cache: unsure', 'Write the review']);
+  assert.deepEqual(line, ['Handed to a person', 'cache: unsure']);
   assert.equal(panel.text().split('\n')[line.length], 'The model was under 80% sure, so Sherlog names no cause. Look at cache first.');
   assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
-  assert.match(panel.text(), /^Unsure: suspects this sure were right 24 times in 38 on 252 real outages\.$/m);
+  assert.match(panel.text(), /^Unsure: when Sherlog was this sure, it was right 24 times in 38 \(on 252 real outages\)\.$/m);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out (0)', 'Evidence (3)', 'Drafts']);
   const ruledOut = panel.within(panel.all('TabPanel')[1]);
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
@@ -86,7 +88,7 @@ test("an answer from monitoring with a deploy: the line names the cause, when it
   assert.deepEqual(panel.primaries(), ['Request a rollback']);
   const words = panel.text().split('\n');
   assert.equal(words[line.length], 'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.');
-  const calibration = words.indexOf('Very likely: suspects this sure were right 61 times in 62 when Sherlog read real outages from metrics alone.');
+  const calibration = words.indexOf('Very likely: when Sherlog was this sure, it was right 61 times in 62 (real outages, read from metrics alone).');
   assert.ok(calibration > line.length, 'how sure has proved is said below the line');
   assert.match(words[calibration + 1], /^payment was deployed at \d\d:\d\d UTC, 6 minutes before the outage began \(ReplicaSet payment-7c9d8f6b5d, namespace shop\): roll back that deploy\.$/);
 });
@@ -108,10 +110,12 @@ test("once the rollback is requested, the line's one button is Verify the fix", 
   assert.match(panel.text(), /^Rollback requested: OPS-42, linked to this incident\.$/m);
 });
 
-test("once the fix is verified, the line's one button is Write the review", async () => {
+test("once the fix is verified, the one next step is Write the review, under the space it is written to", async () => {
   const { panel, line } = await verdictOf({ ...DEPLOYED, rollbackKey: 'OPS-42', fixCheck: VERIFIED });
-  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely', 'Write the review']);
+  assert.deepEqual(line, ['Root cause: payment, deployed 6 minutes before the outage began', 'Very likely']);
   assert.deepEqual(panel.primaries(), ['Write the review']);
+  const words = panel.text().split('\n');
+  assert.equal(words.indexOf('Write the review'), words.indexOf('Confluence space') + 1, 'the button comes right under the picker');
   assert.deepEqual(panel.messages()[0], { title: 'The fix is verified', appearance: 'success',
     text: 'After the team rolled back payment, every reading is back to normal: the fix worked.' });
 });

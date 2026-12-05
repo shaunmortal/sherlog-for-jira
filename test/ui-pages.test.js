@@ -2,7 +2,7 @@
 // (dashboard.jsx), rendered as Forge renders them, each resolver answered as src/index.js answers it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DONE, FAILED, FROM_MONITORING, HANDED, RUNNING, answer, calls, component, h, mount, openPage } from './ui-render.js';
+import { DONE, FAILED, FROM_MONITORING, HANDED, RUNNING, answer, calls, component, h, mount, openPage, textOf } from './ui-render.js';
 import { slim } from '../src/dashboard.js';
 import { DEMO_SUMMARY } from '../src/demo.js';
 
@@ -12,6 +12,8 @@ test('the glance shows the root cause as a lozenge, the one-line verdict, and wh
   answer({ get: DONE });
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Root cause: cache']);
+  // a root cause is what broke: neutral, never the green that reads as all good
+  assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['default']);
   assert.equal(glance.text(), ['Root cause: cache',
     'Root cause: cache, very likely. Plain code checked its evidence, and it explains all 4 abnormal services.',
     'The evidence, what was ruled out and the drafts are in the Sherlog panel.'].join('\n'));
@@ -21,6 +23,7 @@ test("the glance of a hand-over says so, with the reason and the first suspect",
   answer({ get: HANDED });
   const glance = await openPage('glance');
   assert.deepEqual(glance.lozenges(), ['Handed to a person']);
+  assert.deepEqual(glance.all('Lozenge').map((l) => l.props.appearance), ['moved']);
   assert.match(glance.text(), /^Handed to a person: the model was under 80% sure, so Sherlog names no cause\. Look at cache first: unsure \(the model said 70%\)\. /m);
 });
 
@@ -132,6 +135,14 @@ test('the dashboard has one row per investigation: the issue, what ran, the verd
     ['OPS-15', 'Search is slow', 'Sample outage', 'Working…', 'n/a', 'Not reviewed', 'n/a'],
   ]);
   assert.equal(rows[0].at(-1), new Date(at).toLocaleString());
+  // the verdict's colour: a root cause neutral, a hand-over amber, a run still working neutral; green is only for proof
+  const looks = page.all('Row').map((r) => page.within(r).all('Lozenge').map((l) => [l.props.appearance, textOf(l)]));
+  assert.deepEqual(looks, [
+    [['default', 'payment · very likely'], ['success', 'Fix verified']],
+    [['default', 'cache · very likely']],
+    [['moved', 'Handed to a person · first suspect catalog'], ['removed', 'Outage kept going']],
+    [['default', 'Working…']],
+  ]);
   assert.deepEqual(page.all('Link').filter((l) => l.props.href.startsWith('/browse/')).map((l) => l.props.href),
     ['/browse/OPS-12', '/browse/OPS-9', '/browse/LAB-3', '/browse/OPS-15']);
 });

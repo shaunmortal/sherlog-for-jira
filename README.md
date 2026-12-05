@@ -14,7 +14,7 @@ Sherlog reads the monitoring again by itself and says whether the outage stopped
 
 Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Likely lozenge and one button, Request a rollback; suspects this sure were right 24 times in 27 from metrics alone; the deploy line with its ReplicaSet; Evidence checked by code and Explains the only abnormal service; tabs Why, Ruled out (1), Evidence (12) and Drafts"></p>
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident: Root cause: checkout, deployed 4 minutes before the outage began; a Likely lozenge and one button, Request a rollback; when Sherlog was this sure, it was right 24 times in 27 (real outages, read from metrics alone); the deploy line with its ReplicaSet; Evidence checked by code and Explains the only abnormal service; tabs Why, Ruled out (1), Evidence (12) and Drafts"></p>
 <p align="center"><sub>This build on a test site (the DEV label is Forge's, for a development install). The demo store's outage this hour: checkout leaking memory. The shots below follow another demo incident, an hour earlier</sub></p>
 
 **Contents:** [For judges](#for-judges-5-minutes-no-outage-of-your-own-needed) ·
@@ -73,7 +73,7 @@ Investigations of the team's own data run **inside Atlassian, on Atlassian-hoste
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/fix-verified.png" alt="The panel after the rollback request INC-3: The fix is verified, Sherlog replayed the outage with frontend rolled back and it stopped; the decision line's one button is now Write the review, with a Confluence space picker"></td>
+<td width="50%"><img src="docs/screenshots/fix-verified.png" alt="The panel after the rollback request INC-3: The fix is verified, Sherlog replayed the outage with frontend rolled back and it stopped; the next step is now Write the review, its button under the Confluence space picker"></td>
 <td width="50%"><img src="docs/screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
 </tr>
 <tr>
@@ -246,8 +246,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
   Of the telemetry itself it keeps only this, rounded to 3 significant digits: for the first look's top 3 services,
   each one's most abnormal metric with its healthy level and its level at the alarm; and for the root cause's most
-  abnormal metric, its healthy level and a 24-point outline of the 10 minutes, plus the same after a fix check on
-  your own store.
+  abnormal metric, the same two levels and a 24-point outline of the 10 minutes, plus the outline after a fix check
+  on your own store.
 - Every Rovo action first opens the issue as the person asking, so it answers only about issues they can see.
 - Every action that writes, from the panel or Rovo, is first checked against the asking person's own Jira permission:
   to edit the issue (for a demo incident, to create work items in the project). Without it, Sherlog writes nothing.
@@ -305,7 +305,7 @@ by itself when the request is marked done.
 | Module | What it does |
 |---|---|
 | `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue |
-| `jira:issueContext` | **Root cause** in the issue's side column: the verdict at a glance |
+| `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered`, `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: every run on the site, with totals |
 | `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, test the connection, turn automatic runs on or off |
@@ -436,7 +436,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 4,026 tests with no login, in under half a minute: 4,024 pass, and 2 are marked todo because they record
+`npm test` runs 4,029 tests with no login, in under half a minute: 4,027 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -444,7 +444,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 762 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 765 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 | Rendered UI | 46 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run in progress, an error, the loop's next steps, the sign-off, a demo incident and the dashboard |
 
 How we know the tests would catch a mistake:
@@ -485,7 +485,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,026 tests, no login
+npm test                                            # 4,029 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

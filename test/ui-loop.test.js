@@ -60,7 +60,8 @@ test('a fix that worked is shown verified, and the next step is the review', asy
   await step.click('Verify the fix');
   assert.deepEqual(step.messages(), [{ title: 'The fix is verified', appearance: 'success',
     text: 'After the team rolled back payment, every reading is back to normal: the fix worked.' }]);
-  assert.deepEqual(step.decision(), [...LINE, 'Write the review']);
+  assert.deepEqual(step.decision(), LINE);
+  assert.deepEqual(step.primaries(), ['Write the review']);
 });
 
 test('a fix that did not clear it is a warning, and the fix can be checked again', async () => {
@@ -76,7 +77,11 @@ test('the review is written in the Confluence space the person picks, then linke
   const url = 'https://acme.atlassian.net/wiki/spaces/OPS/pages/98411';
   answer({ spaces: SPACES, pir: { url } });
   const step = await show(NextStep, { ...REQUESTED, fixCheck: fixCheck(true) });
-  assert.deepEqual(step.decision(), [...LINE, 'Write the review']);
+  // the field that enables the button comes first, then the button: never a disabled button above what enables it
+  assert.deepEqual(step.decision(), LINE);
+  const words = step.text().split('\n');
+  assert.deepEqual(words.slice(words.indexOf('Confluence space'), words.indexOf('Confluence space') + 2), ['Confluence space', 'Write the review']);
+  assert.ok(words.indexOf('Write the review') > words.indexOf('Sherlog writes the post-incident review from this investigation into a Confluence space you pick, and links it here.'));
   assert.deepEqual(step.options('Confluence space'), ['Operations (OPS)', 'Your personal space (personal)']);
   assert.ok(step.isDisabled('Write the review'), 'nothing is written before a space is picked');
   await step.choose('Confluence space', '98305');
@@ -101,7 +106,8 @@ test('a team that will not roll back skips straight to the review', async () => 
   answer({ spaces: SPACES });
   const step = await show(NextStep, FROM_MONITORING);
   await step.click('Skip to the post-incident review');
-  assert.deepEqual(step.decision(), [...LINE, 'Write the review']);
+  assert.deepEqual(step.decision(), LINE);
+  assert.deepEqual(step.primaries(), ['Write the review']);
   assert.ok(!step.buttons().includes('Skip to the post-incident review'));
 });
 

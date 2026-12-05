@@ -251,23 +251,29 @@ export function readingTitle(reading) {
   return `${capital(metricWord(reading.metric))} of ${reading.service}${unit ? ` (${unit})` : ''}`;
 }
 
+const AT_ALARM = 'Just after the alarm';
+
 /** The chart's rows, one per point: the incident's 10 minutes and, once the fix was checked on the team's own store,
-    the 10 minutes read then, on the same minute marks so the two lines lie over each other. */
+    the 10 minutes read then, on the same minute marks so the two lines lie over each other. UI Kit's chart draws no
+    marker of its own, so the level Claude read just after the alarm is a series of one point, at its minute mark. */
 export function chartRows(reading) {
   const line = (points, when) => (points || []).map((value, i) => (
     { minute: minuteMark(i * OUTLINE_SECONDS), value: shown(reading.metric, value), when }));
-  return [...line(reading?.before, 'During the incident'), ...line(reading?.after, 'After the rollback')];
+  const alarm = reading?.now === undefined ? [] // a run saved before the chart marked the alarm
+    : [{ minute: minuteMark(reading.nowPoint * OUTLINE_SECONDS), value: shown(reading.metric, reading.now), when: AT_ALARM }];
+  return [...line(reading?.before, 'During the incident'), ...line(reading?.after, 'After the rollback'), ...alarm];
 }
 
-/** The chart in words, its text alternative: "Memory of recommend rose from about 380 MB to 625 MB during the
-    incident's 10 minutes. After the rollback it read about 382 MB." Null when there is nothing to draw. */
+/** The chart in words, its text alternative, with the level Claude's explanation quotes: "Memory of recommend was
+    about 380 MB when healthy and 464 MB just after the alarm, when Sherlog read it. By the end of the incident's 10
+    minutes it was about 625 MB. After the rollback it read about 382 MB." Null when there is nothing to draw. */
 export function readingSentence(reading, fixCheck) {
   if (!reading?.before?.length) return null;
-  const { service, metric, normal, before, after } = reading;
-  const peak = Math.max(...before);
-  const during = peak > normal ? `rose from about ${level(metric, normal)} to ${level(metric, peak)}` : `stayed near ${level(metric, normal)}`;
+  const { service, metric, normal, now, before, after } = reading;
+  const alarm = now === undefined ? '' : ` and ${level(metric, now)} just after the alarm, when Sherlog read it`;
   let then = '';
   if (after?.length) then = ` After the rollback it read about ${level(metric, after.at(-1))}.`;
   else if (fixCheck?.method === 'replay') then = ' The demo store proves a fix by replaying the outage, which gives no readings to draw after it.';
-  return `${capital(metricWord(metric))} of ${service} ${during} during the incident's 10 minutes.${then}`;
+  return `${capital(metricWord(metric))} of ${service} was about ${level(metric, normal)} when healthy${alarm}. `
+    + `By the end of the incident's 10 minutes it was about ${level(metric, before.at(-1))}.${then}`;
 }

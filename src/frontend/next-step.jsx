@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Button, Label, Link, SectionMessage, Select, Stack, Text } from '@forge/react';
+import { Button, Inline, Label, Link, SectionMessage, Select, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { fixLine } from '../report.js';
 import { DecisionLine } from './verdict.jsx';
@@ -64,11 +64,10 @@ function Review({ run, onChange }) {
     invoke('spaces').then((/** @type {{ spaces?: { id: string, key: string, name: string }[], error?: string }} */ r) => (r?.spaces ? setSpaces(r.spaces) : setError(r?.error))).catch(() => setError('Confluence could not be reached.'));
   }, []);
   const write = () => call('pir', { spaceId }, (r) => (r.url ? { pirUrl: r.url } : null));
+  // the button comes under the field that enables it, never above it: a form reads top to bottom
   return (
     <Stack space="space.100">
-      <DecisionLine run={run}>
-        {spaces && <Button appearance="primary" isDisabled={!spaceId || busy} onClick={write}>{busy ? 'Writing…' : 'Write the review'}</Button>}
-      </DecisionLine>
+      <DecisionLine run={run} />
       <Text>Sherlog writes the post-incident review from this investigation into a Confluence space you pick, and links it here.</Text>
       {(error || note) && <Text>{error || note}</Text>}
       {spaces && (
@@ -76,6 +75,9 @@ function Review({ run, onChange }) {
           <Label labelFor="sherlog-space">Confluence space</Label>
           <Select inputId="sherlog-space" options={spaces.map((sp) => ({ label: `${sp.name} (${sp.key})`, value: sp.id }))}
             onChange={(o) => setSpaceId(o?.value)} />
+          <Inline>
+            <Button appearance="primary" isDisabled={!spaceId || busy} onClick={write}>{busy ? 'Writing…' : 'Write the review'}</Button>
+          </Inline>
         </>
       )}
     </Stack>
@@ -98,8 +100,9 @@ function DoneSoFar({ run }) {
   );
 }
 
-/** The verdict's one line with the incident loop's one next step as its one primary button: request a rollback, verify
-    the fix, write the review. Below it, what that step does and what the loop has done so far. */
+/** The verdict's one line with the incident loop's one next step as its one primary button: request a rollback or
+    verify the fix in the line itself; write the review under the space it is written to. Below it, what that step does
+    and what the loop has done so far. */
 export function NextStep({ run, onChange }) {
   const [skipped, setSkipped] = useState(false); // the team goes straight to the review: no rollback, or not yet
   const step = skipped ? (run.pirUrl ? 'done' : 'review') : nextStepOf(run);

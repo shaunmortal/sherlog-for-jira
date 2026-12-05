@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { DEMO_URL, SettingsError, TEMPLATE, authHeader, cleanSettings, isIncident, problemsOf, windowEnd } from '../src/settings.js';
 
@@ -27,6 +28,21 @@ test('an incident is an Incident work type or anything labelled incident', () =>
   assert.equal(isIncident({ issuetype: { name: 'Bug' }, labels: ['Incident'] }), true);
   assert.equal(isIncident({ issuetype: { name: 'Story' }, labels: ['ui'] }), false);
   assert.equal(isIncident(undefined), false);
+});
+
+// the glance's display condition is a Jira expression, which Jira evaluates; this one is also JavaScript, run here on
+// the issue as Jira expressions see it (issue.issueType.name, issue.labels)
+const GLANCE_CONDITION = /key: sherlog-glance[\s\S]*?jiraExpression: "([^"]+)"/.exec(readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8'))?.[1];
+
+test('the glance shows only on what Sherlog counts as an incident: its display condition and isIncident agree', () => {
+  const shows = new Function('issue', `return ${GLANCE_CONDITION};`);
+  const cases = [['[System] Incident', []], ['Major incident', ['p1']], ['Incidents', []], ['Bug', ['Incident']], ['Task', ['ops', 'incident']],
+    ['Story', ['ui']], ['Task', []], ['Task', ['incidents']], ['Bug', ['not-incident']], ['Change', ['outage']]];
+  for (const [type, labels] of cases) {
+    const expected = isIncident({ issuetype: { name: type }, labels });
+    assert.equal(shows({ issueType: { name: type }, labels }), expected, `${type} labelled ${labels.join(', ') || 'nothing'}`);
+  }
+  assert.deepEqual(cases.map(([type, labels]) => isIncident({ issuetype: { name: type }, labels })), [...Array(5).fill(true), ...Array(5).fill(false)]);
 });
 
 test('the window read for an incident that started a while ago keeps 5 healthy minutes before it', () => {

@@ -16,7 +16,8 @@ function Glance() {
   const v = run.verdict || {};
   return (
     <Stack space="space.100">
-      <Lozenge appearance={v.answer ? 'success' : 'moved'}>{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Lozenge>
+      {/* a root cause is a finding, not good news: neutral, never green; a hand-over waits on a person */}
+      <Lozenge appearance={v.answer ? 'default' : 'moved'}>{v.answer ? `Root cause: ${v.answer}` : 'Handed to a person'}</Lozenge>
       <Text>{headline(run)}</Text>
       {run.fixCheck && <Text>{fixLine(run.fixCheck)}</Text>}
       <Text>The evidence, what was ruled out and the drafts are in the Sherlog panel.</Text>

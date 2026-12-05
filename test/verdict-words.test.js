@@ -223,16 +223,18 @@ test("the Why tab says whether Claude agreed with the first look or overruled it
   assert.equal(firstLookVersus({ firstLook: FIRST_LOOK }), null);
 });
 
-const READING = { service: 'recommend', metric: 'memory_mb', normal: 380, before: [...Array(16).fill(380), 430, ...Array(7).fill(625)] };
+const READING = { service: 'recommend', metric: 'memory_mb', normal: 380, now: 464, nowPoint: 16,
+  before: [...Array(16).fill(380), 430, ...Array(7).fill(625)] };
+const OLDER_READING = { service: 'recommend', metric: 'memory_mb', normal: 380, before: READING.before }; // saved before `now`
 
 test('the chart draws the incident, and after a fix check the same reading then, on the same minute marks', () => {
   const rows = chartRows(READING);
-  assert.equal(rows.length, 24);
+  assert.equal(rows.length, 25);
   assert.deepEqual(rows[0], { minute: '0:00', value: 380, when: 'During the incident' });
   assert.deepEqual(rows[3], { minute: '1:15', value: 380, when: 'During the incident' });
   assert.deepEqual(rows[23], { minute: '9:35', value: 625, when: 'During the incident' });
   const both = chartRows({ ...READING, after: Array(24).fill(382) });
-  assert.equal(both.length, 48);
+  assert.equal(both.length, 49);
   assert.deepEqual(both[24], { minute: '0:00', value: 382, when: 'After the rollback' });
   assert.deepEqual(chartRows(undefined), []);
   assert.equal(readingTitle(READING), 'Memory of recommend (MB)');
@@ -242,14 +244,28 @@ test('the chart draws the incident, and after a fix check the same reading then,
   assert.equal(readingTitle({ service: 'email', metric: 'error_rate' }), 'Error rate of email (%)');
 });
 
+test("the chart marks the level Claude read just after the alarm, as one point of its own at that minute", () => {
+  assert.deepEqual(chartRows(READING).at(-1), { minute: '6:40', value: 464, when: 'Just after the alarm' }); // point 16
+  assert.deepEqual(chartRows({ ...READING, after: Array(24).fill(382) }).at(-1), chartRows(READING).at(-1));
+  assert.equal(chartRows({ service: 'email', metric: 'error_rate', now: 0.31, nowPoint: 1, before: [0.005, 0.31] }).at(-1).value, 31);
+  // a run saved before the alarm was kept: the incident alone, as it was drawn then
+  assert.deepEqual(chartRows(OLDER_READING).map((r) => r.when), Array(24).fill('During the incident'));
+});
+
 test('the sentence beside the chart says what it shows, for anyone who cannot read the chart', () => {
-  assert.equal(readingSentence(READING), "Memory of recommend rose from about 380 MB to 625 MB during the incident's 10 minutes.");
+  // the healthy level, the level Claude's explanation quotes, and where the 10 minutes ended
+  assert.equal(readingSentence(READING), 'Memory of recommend was about 380 MB when healthy and 464 MB just after the alarm, '
+    + "when Sherlog read it. By the end of the incident's 10 minutes it was about 625 MB.");
   assert.equal(readingSentence({ ...READING, after: [...Array(23).fill(400), 382] }, { cleared: true, method: 'monitoring' }),
-    "Memory of recommend rose from about 380 MB to 625 MB during the incident's 10 minutes. After the rollback it read about 382 MB.");
+    'Memory of recommend was about 380 MB when healthy and 464 MB just after the alarm, when Sherlog read it. '
+    + "By the end of the incident's 10 minutes it was about 625 MB. After the rollback it read about 382 MB.");
   assert.match(readingSentence(READING, { cleared: true, method: 'replay' }), /The demo store proves a fix by replaying the outage, which gives no readings to draw after it\.$/);
-  assert.equal(readingSentence({ ...READING, before: Array(24).fill(380) }), "Memory of recommend stayed near 380 MB during the incident's 10 minutes.");
-  assert.equal(readingSentence({ service: 'email', metric: 'error_rate', normal: 0.00125, before: [0, 0.36] }),
-    "Error rate of email rose from about 0.125% to 36% during the incident's 10 minutes.");
+  // a spike that passed: the end of the 10 minutes is said as it was, not the spike
+  assert.match(readingSentence({ ...READING, before: [380, 900, 381] }), /it was about 381 MB\.$/);
+  assert.equal(readingSentence({ service: 'email', metric: 'error_rate', normal: 0.00125, now: 0.15, nowPoint: 1, before: [0, 0.36] }),
+    "Error rate of email was about 0.125% when healthy and 15% just after the alarm, when Sherlog read it. By the end of the incident's 10 minutes it was about 36%.");
+  // a run saved before the reading kept its level at the alarm says the rest
+  assert.equal(readingSentence(OLDER_READING), "Memory of recommend was about 380 MB when healthy. By the end of the incident's 10 minutes it was about 625 MB.");
   assert.equal(readingSentence(undefined), null);
   assert.equal(readingSentence({ ...READING, before: [] }), null);
 });

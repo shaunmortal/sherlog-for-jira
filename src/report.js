@@ -91,7 +91,8 @@ export function toAdf(state) {
   /** @type {AdfNode[]} */
   const content = [{ type: 'heading', attrs: { level: 3 }, content: [text(title(state))] }];
   if (v.answer) {
-    content.push(panel('success', para(strong('Root cause: '), code(v.answer), text(answerWords(v)))));
+    // a root cause is a finding, not good news: an info panel, never the green of a fix that worked
+    content.push(panel('info', para(strong('Root cause: '), code(v.answer), text(answerWords(v)))));
     content.push(para(strong('How sure: '), text(`${howSure(top, state.kind)}.`)));
   } else {
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${handoverWhy(v.escalation)}.`)),

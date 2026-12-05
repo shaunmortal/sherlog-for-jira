@@ -160,9 +160,9 @@ holds('every confidence from 0 to 1, and a missing one, falls in one band: the h
   assert.ok(value >= band.min);
   assert.ok(BANDS.slice(0, BANDS.indexOf(band)).every((higher) => value < higher.min));
   assert.equal(sureWords(confidence), band.words);
-  assert.equal(sureRecord(confidence), `suspects this sure were right ${band.right} times in ${band.of} on ${SOURCE}`);
+  assert.equal(sureRecord(confidence), `when Sherlog was this sure, it was right ${band.right} times in ${band.of} (on ${SOURCE})`);
   const m = METRICS_ONLY[BANDS.indexOf(band)];
-  assert.equal(sureRecord(confidence, 'monitoring'), `suspects this sure were right ${m.right} times in ${m.of} when Sherlog read real outages from metrics alone`);
+  assert.equal(sureRecord(confidence, 'monitoring'), `when Sherlog was this sure, it was right ${m.right} times in ${m.of} (real outages, read from metrics alone)`);
 });
 
 holds('a surer suspect never gets less sure words, nor a worse record, from logs or from metrics alone', [probability, probability], (a, b) => {

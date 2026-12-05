@@ -22,11 +22,12 @@ export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.m
 /** "very likely", "likely" or "unsure". */
 export const sureWords = (confidence) => bandOf(confidence).words;
 
-/** What that band has meant: "suspects this sure were right 165 times in 167 on 252 real outages". Those runs read
-    the services' logs too; a run from a team's monitoring reads metrics only, so it quotes the metrics-only runs. */
+/** What that band has meant: "when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages)". Those
+    runs read the services' logs too; a run from a team's monitoring reads metrics only, so it quotes the metrics-only
+    runs. */
 export function sureRecord(confidence, kind) {
   const b = bandOf(confidence);
-  if (kind !== 'monitoring') return `suspects this sure were right ${b.right} times in ${b.of} on ${SOURCE}`;
+  if (kind !== 'monitoring') return `when Sherlog was this sure, it was right ${b.right} times in ${b.of} (on ${SOURCE})`;
   const m = METRICS_ONLY[BANDS.indexOf(b)];
-  return `suspects this sure were right ${m.right} times in ${m.of} when Sherlog read real outages from metrics alone`;
+  return `when Sherlog was this sure, it was right ${m.right} times in ${m.of} (real outages, read from metrics alone)`;
 }

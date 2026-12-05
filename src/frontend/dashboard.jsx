@@ -50,7 +50,8 @@ function rowOf(run) {
     cells: [
       cell('issue', <Stack space="space.0"><Link href={`/browse/${r.issueKey}`}>{r.issueKey}</Link><Text size="small">{run.summary}</Text></Stack>),
       cell('what', r.what),
-      cell('verdict', <Lozenge appearance={r.answered ? 'success' : run.phase === 'done' ? 'moved' : 'default'}>{r.verdict}</Lozenge>),
+      // the root cause is a finding, not good news, so neutral; a hand-over waits on a person; only the proof is green
+      cell('verdict', <Lozenge appearance={!r.answered && run.phase === 'done' ? 'moved' : 'default'}>{r.verdict}</Lozenge>),
       cell('proof', r.proof === 'n/a' ? 'n/a' : <Lozenge appearance={r.proved ? 'success' : 'removed'}>{r.proof}</Lozenge>),
       cell('team', r.team),
       cell('review', r.review ? <Link href={r.review} openNewTab>Open</Link> : 'n/a'),

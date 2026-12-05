@@ -297,10 +297,12 @@ test('the no-AI first look is saved the moment a run starts investigating, and s
   assert.equal(final.verdict.answer, 'cache');
 });
 
-test("a finished run keeps a 24-point outline of the root cause's worst reading, and nothing else of the telemetry", async () => {
+test("a finished run keeps a 24-point outline of the root cause's worst reading and its level at the alarm, and nothing else of the telemetry", async () => {
   const final = await runLocal(structuredClone(SAMPLE), answering('cache'), async () => {}, clock(), 'sample');
-  assert.deepEqual(Object.keys(final.reading), ['service', 'metric', 'normal', 'before']);
+  assert.deepEqual(Object.keys(final.reading), ['service', 'metric', 'normal', 'now', 'nowPoint', 'before']);
   assert.deepEqual([final.reading.service, final.reading.metric, final.reading.normal], ['cache', 'latency_ms', 2.03]);
+  // the level Claude read just after the alarm, as the first look keeps it, and the point of the outline it falls in
+  assert.deepEqual([final.reading.now, final.reading.nowPoint], [final.firstLook.suspects[0].now, 19]);
   assert.equal(final.reading.before.length, 24);
   assert.equal(final.reading.before.at(-1), 402);
   // 120 readings of 4 metrics of 11 services went in; what is kept holds no array but that outline

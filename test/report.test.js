@@ -21,6 +21,9 @@ function texts(node, out = []) {
 test('the comment is valid ADF with no empty text and every part of the verdict', () => {
   const doc = toAdf(DONE);
   assert.equal(doc.type, 'doc');
+  // the root cause is a finding, in an info panel; green is kept for the rollback that stopped the outage
+  assert.deepEqual(doc.content.filter((n) => n.type === 'panel').map((n) => [n.attrs.panelType, texts(n)[0]]),
+    [['info', 'Root cause: '], ['success', 'Proof by rollback. ']]);
   const all = texts(doc);
   assert.ok(all.every((t) => t.length > 0));
   const body = all.join('');
@@ -42,11 +45,11 @@ test('a hand-over says why in plain words, and which suspect to look at first, h
   const handed = { ...DONE, verdict: { ...DONE.verdict, answer: null, escalation: 'confidence 70% is below 80%',
     causes: [{ ...DONE.verdict.causes[0], confidence: 0.7 }] } };
   const said = 'Handed to a person: the model was under 80% sure, so Sherlog names no cause. Look at payments first: unsure '
-    + '(the model said 70%). Suspects this sure were right 24 times in 38 on 252 real outages.';
+    + '(the model said 70%). When Sherlog was this sure, it was right 24 times in 38 (on 252 real outages).';
   assert.equal(headline(handed), said);
   const comment = texts(toAdf(handed)).join('');
   assert.ok(comment.includes('Handed to a person: the model was under 80% sure, so Sherlog names no cause.'));
-  assert.ok(comment.includes('Look at payments first: unsure (the model said 70%). Suspects this sure were right 24 times in 38 on 252 real outages.'));
+  assert.ok(comment.includes('Look at payments first: unsure (the model said 70%). When Sherlog was this sure, it was right 24 times in 38 (on 252 real outages).'));
   const unchecked = { ...handed, verdict: { ...handed.verdict, escalation: 'top suspect failed verification (none of c3 shows payments abnormal)' } };
   assert.match(headline(unchecked), /^Handed to a person: the code check of the first suspect's evidence failed \(none of c3 shows payments abnormal\)\. Look at payments first/);
   assert.equal(headline({ ...DONE, verdict: { answer: null, escalation: 'no suspects submitted', causes: [] } }), 'Handed to a person: Claude named no suspect.');
@@ -122,7 +125,7 @@ test('how sure is said in words, with what that level has meant on real outages,
   assert.match(blast([], []), /^Root cause: payments, very likely\. Plain code checked its evidence\.$/);
   const comment = texts(toAdf(DONE)).join('');
   assert.ok(comment.includes('Root cause: payments, very likely. Plain code checked its evidence, and it explains both abnormal services.'));
-  assert.ok(comment.includes('How sure: very likely (the model said 90%). Suspects this sure were right 165 times in 167 on 252 real outages.'));
+  assert.ok(comment.includes('How sure: very likely (the model said 90%). When Sherlog was this sure, it was right 165 times in 167 (on 252 real outages).'));
 });
 
 test('a fix check that ran by itself says so first, naming the request whose resolution started it', () => {
@@ -138,7 +141,7 @@ test('a fix check that ran by itself says so first, naming the request whose res
 test('a verdict from monitoring quotes the calibration of runs that read metrics alone, as monitoring does', () => {
   const fromStore = { ...DONE, kind: 'monitoring' };
   const howSure = texts(toAdf(fromStore)).join('');
-  assert.match(howSure, /right 61 times in 62 when Sherlog read real outages from metrics alone/);
+  assert.match(howSure, /When Sherlog was this sure, it was right 61 times in 62 \(real outages, read from metrics alone\)\./);
   assert.doesNotMatch(howSure, /252 real outages/);
   assert.doesNotMatch(texts(toAdf({ ...DONE, kind: 'upload' })).join(''), /metrics alone/);
 });

@@ -16,6 +16,9 @@ modules:
       title: Sherlog
       label: Root cause
       icon: resource:icons;sherlog.svg
+      # only on incidents, as src/settings.js isIncident decides: a work type named incident, or labelled incident
+      displayConditions:
+        jiraExpression: "issue.issueType.name.toLowerCase().includes('incident') || issue.labels.some(label => label.toLowerCase() == 'incident')"
   jira:entityProperty:
     # the verdict as issue data, so JQL, filters, boards and Automation can use it; app storage stays the record
     - key: sherlog-verdict-index
