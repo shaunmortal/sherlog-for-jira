@@ -42,10 +42,17 @@ test('the layout audit fails what does not fit 320 px: a page that scrolls sidew
   harness.answer(PANEL.failed);
   await harness.open('/panel');
   await page.evaluate(() => {
-    const add = (html) => document.getElementById('root').insertAdjacentHTML('beforeend', html);
-    add('<p style="width: 400px">Wider than the window</p>');
-    add('<button class="button button-default" type="button"><span class="button-label">A button name far too long to fit on one line</span></button>');
-    add('<p style="height: 0; overflow: visible; white-space: nowrap">Over</p><p>Under</p>');
+    const add = (tag, text, style = '', className = '') => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      el.style.cssText = style;
+      el.className = className;
+      return document.getElementById('root').appendChild(el);
+    };
+    add('p', 'Wider than the window', 'width: 400px');
+    add('button', '', '', 'button button-default').append(add('span', 'A button name far too long to fit on one line', '', 'button-label'));
+    add('p', 'Over', 'height: 0; white-space: nowrap');
+    add('p', 'Under');
   });
   const failure = await harness.layout('broken on purpose').then(() => null, (e) => e.message);
   expect(failure).toContain('the page is');

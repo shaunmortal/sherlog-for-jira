@@ -7,6 +7,7 @@ export default defineConfig({
   testMatch: '*.spec.mjs',
   outputDir: '../../reports/e2e/results',
   forbidOnly: !!process.env.CI,
+  timeout: 60_000, // a page is checked by axe twice over and audited at two widths: slower on a small CI runner
   reporter: [['list'], ['html', { outputFolder: '../../reports/e2e/html', open: 'never' }]],
   use: { ...devices['Desktop Chrome'], trace: 'retain-on-failure' },
   projects: [

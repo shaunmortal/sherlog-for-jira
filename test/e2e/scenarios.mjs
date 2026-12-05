@@ -25,7 +25,8 @@ const SOURCE = { connected: true, demo: true, auto: true };
 export const PANEL = {
   'running': { ...PANEL_OPENS, get: RUNNING },
   'verdict very likely, fix verified': { ...PANEL_OPENS, ...AROUND, seenBefore: SEEN,
-    get: { ...FROM_MONITORING, rollbackKey: 'OPS-42', fixCheck: VERIFIED } },
+    get: { ...FROM_MONITORING, rollbackKey: 'OPS-42', fixCheck: VERIFIED },
+    history: [{ ...slim('run:OPS-12', { ...DONE, feedback: { right: true, cause: null } }), updatedAt: at - 60 * MINUTE }] },
   'handed to a person': { ...PANEL_OPENS, ...AROUND, get: HANDED },
   'nothing stands out': { ...PANEL_OPENS, ...AROUND, get: QUIET },
   'outside the measured record': { ...PANEL_OPENS, ...AROUND, get: { ...FROM_MONITORING, quietLastMinute: true } },

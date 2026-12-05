@@ -16,8 +16,8 @@ const ALIGN = { start: 'flex-start', end: 'flex-end', center: 'center', stretch:
 /** A React element handed over as a prop (a table's empty view), as a ForgeDoc node, so it is mapped like the rest. */
 function asNode(el) {
   if (typeof el === 'string') return { type: 'String', props: { text: el }, children: [] };
-  const kids = [el.props.children].flat().filter((c) => c != null && c !== false);
-  return { type: el.type, props: el.props, children: kids.map(asNode) };
+  const inner = [el.props.children].flat().filter((c) => c != null && c !== false);
+  return { type: el.type, props: el.props, children: inner.map(asNode) };
 }
 
 // keyed by the reconciler's own key for each node, so a component React mounts anew is drawn anew
@@ -67,7 +67,7 @@ function table(node, key) {
   const rows = part('rows')?.children ?? [];
   const cells = (row, tag) => row.children.map((cell, i) => {
     if (cell.type !== 'Cell') throw new Error(`A table row holds Cells only, not ${cell.type}`);
-    return h(tag, { key: i, scope: tag === 'th' ? 'col' : undefined, style: cell.props.width ? { width: `${cell.props.width}%` } : undefined }, kids(cell));
+    return h(tag, { key: i, style: cell.props.width ? { width: `${cell.props.width}%` } : undefined }, kids(cell));
   });
   return h(Fragment, { key },
     h('table', { className: 'table', 'aria-label': node.props.label },

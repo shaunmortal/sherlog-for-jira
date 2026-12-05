@@ -6,6 +6,7 @@ import { expect, test } from './harness.mjs';
 import { journey } from './scenarios.mjs';
 
 test('a demo incident to its review: create, verdict, request a rollback, verify the fix, write the review', async ({ harness, page }) => {
+  test.slow(); // it waits on the panel's real 3-second reads, and runs axe at each of six steps
   const { issue, answers } = journey();
   harness.answer(answers);
 

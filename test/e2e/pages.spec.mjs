@@ -26,6 +26,7 @@ async function step(harness, locator, label) {
 }
 
 test("panel: a verdict's how sure, and each of its tabs", async ({ harness, page }) => {
+  test.slow(); // five states, each checked by axe and audited at two widths
   harness.answer(PANEL['verdict very likely, fix verified']);
   await harness.open('/panel');
   await step(harness, page.getByRole('button', { name: 'Show how sure, and from what' }), 'panel, how sure open');
@@ -39,7 +40,8 @@ test("panel: a verdict's how sure, and each of its tabs", async ({ harness, page
 test('panel: investigating again, and the demos', async ({ harness, page }) => {
   harness.answer({ ...PANEL['verdict very likely, fix verified'], meta: { labOn: true, noEgress: false, services: ['cart', 'payment'], faults: ['latency', 'errors'] } });
   await harness.open('/panel');
-  await step(harness, page.getByRole('button', { name: /^Investigate again/ }), 'panel, investigate again');
+  await step(harness, page.getByRole('button', { name: 'Investigate again, earlier runs (1)' }), 'panel, investigate again');
+  await expect(page.getByRole('heading', { name: 'Earlier runs on this issue' })).toBeVisible();
   await step(harness, page.getByRole('button', { name: /^Try Sherlog on a demo/ }), 'panel, the demos');
 });
 

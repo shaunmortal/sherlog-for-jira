@@ -31,7 +31,6 @@ const forgeTypes = createRequire(createRequire(require.resolve('@forge/react')).
 const tokens = createRequire(forgeTypes.resolve('@atlaskit/tokens/package.json'));
 const THEMES = ['light', 'dark', 'typography', 'spacing', 'shape'];
 const TOKENS_CSS = THEMES.map((t) => tokens(`@atlaskit/tokens/dist/cjs/artifacts/themes/atlassian-${t}.js`).default).join('\n');
-export const TOKENS_VERSION = tokens('@atlaskit/tokens/package.json').version;
 
 const html = (page) => `<!doctype html>
 <html lang="en" data-theme="light:light dark:dark typography:typography spacing:spacing shape:shape" data-color-mode="light">
@@ -150,7 +149,8 @@ function audit() {
   const width = document.documentElement.clientWidth;
   const name = (el) => `<${el.tagName.toLowerCase()}> "${(el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 50)}"`;
   const scrolls = (el) => ['auto', 'scroll'].includes(getComputedStyle(el).overflowX);
-  const inScroller = (el) => { for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (scrolls(p)) return true; return false; };
+  const scrollers = [...root.querySelectorAll('*')].filter(scrolls);
+  const inScroller = (el) => scrollers.some((s) => s !== el && s.contains(el));
   const shown = (r) => r.width > 1 || r.height > 1; // a visually hidden label is 1 x 1 on purpose
   const problems = [];
   if (document.documentElement.scrollWidth > width) {
@@ -181,9 +181,12 @@ function audit() {
     const r = el.getBoundingClientRect();
     if (shown(r)) boxes.push({ owner: el, r });
   }
+  // top to bottom, so each box is held only against those that start above its bottom
+  boxes.sort((a, b) => a.r.top - b.r.top);
   const seen = new Set();
   for (const [i, a] of boxes.entries()) {
-    for (const b of boxes.slice(i + 1)) {
+    for (let j = i + 1; j < boxes.length && boxes[j].r.top < a.r.bottom - 1; j += 1) {
+      const b = boxes[j];
       if (a.owner.contains(b.owner) || b.owner.contains(a.owner)) continue;
       const x = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
       const y = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
