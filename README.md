@@ -223,8 +223,28 @@ Egress: Sherlog's lab, and the one monitoring address your admin approves.
 
 **Apps → Sherlog settings** (Jira admins): Prometheus, Grafana Mimir, Thanos, VictoriaMetrics or Grafana Cloud.
 - **The store's address and token**, then **Test connection**.
-- **Queries.** The page starts from a template in common Prometheus names. Each query must return one series per
-  service.
+- **What sends metrics to your store.** Pick a preset and the four queries (latency, error rate, CPU, memory) are
+  filled in, in the metric names each project documents:
+  - **Kubernetes:** CPU and memory from cAdvisor (`container_cpu_usage_seconds_total`,
+    `container_memory_working_set_bytes`), matched to Deployments through kube-state-metrics (`kube_pod_owner`,
+    `kube_replicaset_owner`) as kubernetes-mixin does. Latency and errors come from your services' OpenTelemetry
+    HTTP server metrics (`http_server_request_duration_seconds`). Each Deployment is a service.
+  - **Kubernetes with Istio:** latency and errors from Istio's `istio_request_duration_milliseconds` and
+    `istio_requests_total`, by the workload that answered; CPU and memory as above.
+  - **OpenTelemetry over OTLP** (Prometheus, Grafana Mimir, Grafana Cloud, VictoriaMetrics): the HTTP server metrics,
+    and the process metrics `process_cpu_time_seconds_total` and `process_memory_usage_bytes`, by `job` (where
+    Prometheus, Mimir and Grafana Cloud put `service.name`). For VictoriaMetrics with `-opentelemetry.usePrometheusNaming`,
+    pick `service_name` instead.
+  - **Custom:** write the queries yourself as JSON. Settings saved before presets existed open here, unchanged.
+
+  Each query returns one series per service. The queries stay editable as JSON (**Show the queries as JSON**), for
+  anything a preset does not fit. For example, a cluster with more than 80 Deployments adds a `namespace="…"`
+  matcher there.
+- **The service label.** After **Test connection**, the label field lists the label names on the series your
+  queries read (from the store's `/api/v1/labels`, with the same token). You can still type one that is not listed.
+  It shows even when the queries fail, so you can pick the label they should group by.
+- **Checked field by field.** A missing URL, JSON that does not parse, a missing query or a bad `deploy_label` is
+  shown beside the field it is about, in words that say what to fix, before anything is sent.
 - **Optionally, `calls`: which service calls which.** **Find who calls whom** fills it from your store's own
   service-graph metrics (`traces_service_graph_request_total` from an OpenTelemetry or Tempo service graph, or Istio's
   `istio_requests_total`) for you to read before saving. With none saved, Sherlog looks for them at every run and says
@@ -272,7 +292,7 @@ change. It needs no new permission: Sherlog never edits your workflows, so an ad
 
 ## Tests and CI
 
-`npm test` runs 3,905 tests with no login, in about 9 seconds: 3,903 pass, and 2 are marked todo because they record
+`npm test` runs 3,927 tests with no login, in about 9 seconds: 3,925 pass, and 2 are marked todo because they record
 two known gaps in how the port prints Python values (`1e-05`, and escapes beyond ASCII), which no recorded case
 reaches. Here is what they are, so the number means something:
 
@@ -280,7 +300,7 @@ reaches. Here is what they are, so the number means something:
 |---|---:|---|
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 82 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
-| Unit and integration | 687 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
+| Unit and integration | 709 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads and the Forge glue (with Forge mocked) |
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
@@ -317,7 +337,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 3,905 tests, no login
+npm test                                            # 3,927 tests, no login
 forge login
 forge register                                      # gives this copy its own app id
 forge variables set --encrypt SHERLOG_PARTNER_KEY   # the key Sherlog's lab trusts, so each site gets its own limits

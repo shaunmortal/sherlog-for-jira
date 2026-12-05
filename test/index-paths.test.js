@@ -6,6 +6,8 @@ import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import SAMPLE from '../src/samples/checkout-outage.js';
+import { presetOf } from '../src/presets.js';
+import { problemsOf } from '../src/settings.js';
 
 const store = new Map();
 const secrets = new Map();
@@ -288,6 +290,22 @@ test("the dashboard sends Jira's search only real issue keys, and says so plainl
   assert.match(decodeURIComponent(asked[0].path), /jql=key in \(INC-1\)&/);
   answering(['search/jql', () => ok({}, 500)]);
   assert.deepEqual(await call('dashboard'), { error: 'Sherlog could not read its investigations right now. Try again in a minute.' });
+});
+
+test('settings saved before presets existed load unchanged, read as Custom, and save again exactly as they were', async () => {
+  answering(ADMIN);
+  const before = { url: 'https://prom.example.com', auto: false, demo: false, config: {
+    queries: { latency_ms: 'avg by (app) (latency_ms)', error_rate: 'avg by (app) (errors)', cpu_pct: 'c', memory_mb: 'd' },
+    service_label: 'app', calls: { cart: ['db'], db: [] }, rename: { 'cart-v2': 'cart' }, deploy_label: 'label_app' } };
+  store.set('source', before);
+  const shown = await call('settings:get');
+  assert.deepEqual(shown.config, before.config);
+  assert.deepEqual(presetOf(shown.config), { id: 'custom', label: 'app' });
+  // the page shows them as JSON, checks them field by field, and saves that JSON back
+  const typed = { url: shown.url, config: JSON.stringify(shown.config, null, 2), auto: shown.auto };
+  assert.deepEqual(problemsOf(typed), {});
+  assert.deepEqual(await call('settings:save', typed), { saved: true, demo: false });
+  assert.deepEqual(store.get('source'), before);
 });
 
 test('settings are shown to and tested by a Jira admin only; a bad URL is refused, and the token goes when asked or with the demo store', async () => {

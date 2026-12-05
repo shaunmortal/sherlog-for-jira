@@ -326,14 +326,17 @@ test("each site's share of investigations on Atlassian-hosted Claude is enforced
   assert.ok((await call('start', { kind: 'drill', service: 'payments', fault: 'latency' })).phase === 'queued'); // drills run in the lab
 });
 
-test("testing a team's store reads it straight from Atlassian, with its token, and says what it found", async () => {
+test("testing a team's store reads it straight from Atlassian, with its token, says what it found, and lists the labels on its series", async () => {
   jira = async (path) => (String(path).includes('mypermissions') ? ok({ permissions: { ADMINISTER: { havePermission: true } } }) : ok({}));
   const fixtures = JSON.parse((await import('node:fs')).readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
   const demo = fixtures.stores['demo-store'];
   const asked = [];
   sherlogFetch = async (url, init) => {
     asked.push({ url, auth: init?.headers?.Authorization });
-    const answer = demo.answers[new URL(url).searchParams.get('query')];
+    const { pathname, searchParams } = new URL(url);
+    // GET /api/v1/labels as Prometheus answers it: every label name on the matched series, __name__ among them
+    const answer = pathname.endsWith('/labels') ? { status: 'success', data: ['__name__', 'instance', 'job', 'service'] }
+      : demo.answers[searchParams.get('query')];
     return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
   };
   const realNow = Date.now;
@@ -342,11 +345,38 @@ test("testing a team's store reads it straight from Atlassian, with its token, a
     const found = await call('settings:test', { url: 'https://prom.example.com', token: 't0k', config: { queries: demo.queries } });
     assert.equal(found.services.length, 11);
     assert.equal(found.alarm, true);
+    assert.deepEqual(found.labels, ['instance', 'job', 'service']);
   } finally {
     Date.now = realNow;
   }
-  assert.equal(asked.length, 4);
-  assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?') && a.auth === 'Bearer t0k'));
+  assert.equal(asked.length, 5); // the labels, then the four metric queries
+  assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/') && a.auth === 'Bearer t0k'));
+  const labels = new URL(asked[0].url);
+  assert.equal(labels.pathname, '/api/v1/labels');
+  assert.deepEqual(labels.searchParams.getAll('match[]'), Object.values(demo.queries).sort());
+  assert.deepEqual([labels.searchParams.get('start'), labels.searchParams.get('end')], [String(demo.end - 3600), String(demo.end)]);
+  assert.ok(asked.slice(1).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?')));
+});
+
+test('a store whose queries fail still lists its labels, so the admin can pick the one the queries should group by', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  jira = async (path) => (String(path).includes('mypermissions') ? ok({ permissions: { ADMINISTER: { havePermission: true } } }) : ok({}));
+  sherlogFetch = async (url) => {
+    const labels = new URL(url).pathname.endsWith('/labels');
+    // the queries group by "service", but this store's series name their service in "job"
+    const answer = labels ? { status: 'success', data: ['__name__', 'job'] }
+      : { status: 'success', data: { resultType: 'matrix', result: [{ metric: { job: 'cart' }, values: [[1, '1']] }] } };
+    return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
+  };
+  const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };
+  const found = await call('settings:test', { url: 'https://prom.example.com', config });
+  assert.match(found.error, /a series has no "service" label: aggregate by it/);
+  assert.deepEqual(found.labels, ['job']);
+  // Sherlog's demo store has fixed queries, so no labels are asked for
+  sherlogFetch = async (url) => { throw new Error(`asked ${url}`); };
+  const demo = await call('settings:test', { url: 'https://sherlog-jade.vercel.app/demo/prometheus' });
+  assert.match(demo.error, /could not reach your monitoring store/);
+  assert.equal('labels' in demo, false);
 });
 
 // --- demos stay off real incidents; "Create a demo incident" runs the whole loop on a practice one ----------------
