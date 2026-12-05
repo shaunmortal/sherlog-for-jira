@@ -17,6 +17,7 @@ import { FORMAT, MAX_ATTACHMENT_BYTES, cloudIdOf, maybeTelemetry } from './auto.
 import { issueFor } from './access.js';
 import { asSpaces, pickSpace } from './confluence.js';
 import { cleanFeedback } from './feedback.js';
+import { storeLabels } from './labels.js';
 import { propertyOf, slim } from './dashboard.js';
 import { canRequestRollback, incidentInSummary, isDoneStatus, moveId, movedToDone, pickWorkType, rollbackRecordKey } from './rollback.js';
 import { withAfter } from './evidence.js';
@@ -405,7 +406,11 @@ resolver.define('settings:test', async ({ payload }) => {
   try {
     const settings = cleanSettings(payload);
     const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
-    return await checkStore(settings, Date.now() / 1000, storeGet(token));
+    const [get, now] = [storeGet(token), Date.now() / 1000];
+    if (settings.demo) return await checkStore(settings, now, get);
+    // the labels on the series the queries read, for the page's service-label picker, also when the queries fail
+    const labels = await storeLabels(settings.url, settings.config.queries, now, get);
+    return { ...(await checkStore(settings, now, get).catch((err) => ({ error: err.message }))), labels };
   } catch (err) {
     return { error: err.message };
   }

@@ -1,12 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Button, Inline, Label, SectionMessage, Spinner, Stack, Text, TextArea, Textfield, Toggle,
+  Button, ErrorMessage, Inline, Label, SectionMessage, Select, Spinner, Stack, Text, TextArea, Textfield, Toggle,
 } from '@forge/react';
 import { invoke, permissions } from '@forge/bridge';
-import { DEMO_URL, TEMPLATE } from '../settings.js';
+import { DEMO_URL, TEMPLATE, problemsOf } from '../settings.js';
+import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 
 const PRETTY = (config) => JSON.stringify(config, null, 2);
 const EGRESS_KEY = 'monitoring-store';
+const PRESET_OPTIONS = [...PRESETS.map((p) => ({ label: p.name, value: p.id })),
+  { label: 'Custom: write the queries yourself, as JSON', value: CUSTOM }];
+const CUSTOM_ABOUT = 'Write the four queries yourself in the JSON below. Settings saved before presets existed are here.';
+const option = (name) => ({ label: name, value: name });
+
+/** The JSON as an object, or null when it does not parse to one. */
+function objectOf(text) {
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Let Sherlog's backend reach the store: Atlassian asks the admin in its own dialog, once per store. */
 async function allowStore(url) {
@@ -24,19 +39,30 @@ function App() {
   const [loaded, setLoaded] = useState(null);
   const [url, setUrl] = useState('');
   const [config, setConfig] = useState(PRETTY(TEMPLATE));
+  const [preset, setPreset] = useState(presetOf(TEMPLATE).id);
   const [token, setToken] = useState('');
   const [auto, setAuto] = useState(true);
   const [note, setNote] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [checked, setChecked] = useState(false); // problems are shown beside their fields after the first Test or Save
+  const [labels, setLabels] = useState([]); // found on the store's series by Test connection
+  const [typed, setTyped] = useState('');
+  const [labelProblem, setLabelProblem] = useState(null);
+  const [advanced, setAdvanced] = useState(false);
   // the fields are uncontrolled (typing stays in the browser, however fast); a new key shows a value set by code
   const [formKey, setFormKey] = useState(0);
+  const [jsonKey, setJsonKey] = useState(0);
+  const [labelKey, setLabelKey] = useState(0);
 
   useEffect(() => {
     invoke('settings:get').then((r) => {
       if (r?.error) setNote({ appearance: 'error', title: 'Not allowed', text: r.error });
       else {
         setUrl(r.url || '');
-        if (r.config) setConfig(PRETTY(r.config));
+        if (r.config) {
+          setConfig(PRETTY(r.config));
+          setPreset(presetOf(r.config).id);
+        }
         setAuto(r.auto !== false);
       }
       setLoaded(r || {});
@@ -44,7 +70,45 @@ function App() {
   }, []);
 
   const demo = url.trim().replace(/\/+$/, '') === DEMO_URL;
+  const parsed = objectOf(config);
+  const chosen = PRESETS.find((p) => p.id === preset);
+  const problems = problemsOf({ url, config });
+  const urlProblem = checked ? problems.url : null;
+  const jsonProblem = checked || !parsed ? problems.config ?? problems.queries ?? problems.deploy_label : null;
+  const showJson = advanced || !chosen || !!jsonProblem;
+  const label = parsed?.service_label ?? '';
+
+  const setJson = (next) => {
+    setConfig(PRETTY(next));
+    setJsonKey((k) => k + 1);
+  };
+  const choosePreset = (id) => {
+    setPreset(id);
+    setLabelProblem(null);
+    setLabelKey((k) => k + 1);
+    if (id !== CUSTOM) setJson(withPreset(parsed, id));
+  };
+  const chooseLabel = (name) => {
+    try {
+      setJson(withPreset(parsed, preset, name.trim()));
+      setLabelProblem(null);
+    } catch (err) {
+      setLabelProblem(err.message);
+    }
+  };
+  const editJson = (text) => {
+    setConfig(text);
+    setLabelKey((k) => k + 1);
+    const next = objectOf(text);
+    if (next) setPreset(presetOf(next).id);
+  };
+
   const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto });
+  /** The same checks as the server's, shown beside each field; false when one fails. */
+  const valid = () => {
+    setChecked(true);
+    return !Object.keys(problems).length && (demo || !labelProblem);
+  };
   /** For the team's own store, Atlassian's approval first; false (with a note) when it is not given. */
   const allowed = async () => {
     if (demo) return true;
@@ -57,10 +121,12 @@ function App() {
     }
   };
   const test = async () => {
+    if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
     const r = await invoke('settings:test', payload());
     setBusy(false);
+    if (r?.labels?.length) setLabels(r.labels);
     if (r?.error || !r?.services) {
       setNote({ appearance: 'error', title: 'The store could not be read', text: r?.error || 'No answer from the store.' });
       return;
@@ -73,6 +139,7 @@ function App() {
   };
   /** Fill "calls" from the store's own service-graph metrics, for the admin to read before saving. */
   const findCalls = async () => {
+    if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
     const r = await invoke('settings:graph', payload());
@@ -81,8 +148,8 @@ function App() {
       setNote({ appearance: r?.why ? 'warning' : 'error', title: 'No call graph found', text: r?.why || r?.error || 'No answer from the store.' });
       return;
     }
-    setConfig(PRETTY(r.config));
-    setFormKey((k) => k + 1);
+    setJson(r.config);
+    setAdvanced(true);
     setNote({
       appearance: 'success',
       title: `Found ${r.edges} ${r.edges === 1 ? 'call' : 'calls'} between ${r.services} services`,
@@ -90,6 +157,7 @@ function App() {
     });
   };
   const save = async () => {
+    if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
     const r = await invoke('settings:save', payload());
@@ -101,6 +169,7 @@ function App() {
       : { appearance: 'error', title: 'Not saved', text: r?.error || 'Try again.' });
   };
 
+  const labelOptions = [...labels, ...(typed && !labels.includes(typed.trim()) ? [typed.trim()] : [])].map(option);
   if (!loaded) return <Spinner label="Loading Sherlog settings" />;
   return (
     <Stack space="space.300">
@@ -118,7 +187,9 @@ function App() {
       </SectionMessage>
       <Stack space="space.050">
         <Label labelFor="sherlog-url">Store URL</Label>
-        <Textfield key={`url-${formKey}`} id="sherlog-url" defaultValue={url} placeholder="https://prometheus.example.com" onChange={(e) => setUrl(e.target.value)} />
+        <Textfield key={`url-${formKey}`} id="sherlog-url" defaultValue={url} placeholder="https://prometheus.example.com"
+          isInvalid={!!urlProblem} onChange={(e) => setUrl(e.target.value)} />
+        {urlProblem && <ErrorMessage>{urlProblem}</ErrorMessage>}
       </Stack>
       {!demo && (
         <>
@@ -130,13 +201,50 @@ function App() {
               policy token with metrics:read.</Text>
           </Stack>
           <Stack space="space.050">
-            <Label labelFor="sherlog-queries">Queries</Label>
-            <TextArea key={`queries-${formKey}`} id="sherlog-queries" defaultValue={config} onChange={(e) => setConfig(e.target.value)} />
-            <Text size="small">
-              PromQL for latency_ms, error_rate, cpu_pct and memory_mb, each returning one series per service labelled
-              by service_label. "calls" is optional: without it Sherlog still finds the service that went wrong, but
-              cannot tell a cause from a service it slowed down. Add it (each service and the services it calls) for that.
-            </Text>
+            <Label labelFor="sherlog-preset">What sends metrics to your store</Label>
+            <Select inputId="sherlog-preset" options={PRESET_OPTIONS} value={PRESET_OPTIONS.find((o) => o.value === preset)}
+              isDisabled={!parsed} onChange={(o) => o && choosePreset(o.value)} />
+            <Text size="small">{chosen ? chosen.about : CUSTOM_ABOUT}</Text>
+          </Stack>
+          {(!chosen || chosen.choose) && (
+            <Stack space="space.050">
+              <Label labelFor="sherlog-label">Service label</Label>
+              {labels.length ? (
+                <Select inputId="sherlog-label" options={labelOptions} value={label ? option(label) : null} isSearchable
+                  isDisabled={!parsed} isInvalid={!!labelProblem} onInputChange={(text) => setTyped(text || '')}
+                  onChange={(o) => o && chooseLabel(o.value)} />
+              ) : (
+                <Textfield key={`label-${preset}-${labelKey}`} id="sherlog-label" defaultValue={label} isDisabled={!parsed}
+                  isInvalid={!!labelProblem} onChange={(e) => chooseLabel(e.target.value)} />
+              )}
+              {labelProblem ? <ErrorMessage>{labelProblem}</ErrorMessage> : (
+                <Text size="small">
+                  {labels.length ? `The ${labels.length} labels on the series your queries read; type to use another.`
+                    : "The label that holds each service's name. Test connection lists the labels on the series your queries read."}
+                </Text>
+              )}
+            </Stack>
+          )}
+          {chosen && (
+            <Inline space="space.100" alignBlock="center">
+              <Toggle id="sherlog-advanced" isChecked={showJson} isDisabled={!!jsonProblem} onChange={() => setAdvanced(!advanced)} />
+              <Label labelFor="sherlog-advanced">Show the queries as JSON (advanced)</Label>
+            </Inline>
+          )}
+          {showJson && (
+            <Stack space="space.050">
+              <Label labelFor="sherlog-queries">Queries</Label>
+              <TextArea key={`queries-${jsonKey}`} id="sherlog-queries" defaultValue={config} isMonospaced isInvalid={!!jsonProblem}
+                onChange={(e) => editJson(e.target.value)} />
+              {jsonProblem && <ErrorMessage>{jsonProblem}</ErrorMessage>}
+              <Text size="small">
+                PromQL for latency_ms, error_rate, cpu_pct and memory_mb, each returning one series per service labelled
+                by service_label. "calls" is optional: without it Sherlog still finds the service that went wrong, but
+                cannot tell a cause from a service it slowed down. Add it (each service and the services it calls) for that.
+              </Text>
+            </Stack>
+          )}
+          <Stack space="space.050">
             <Inline>
               <Button isDisabled={busy} onClick={findCalls}>Find who calls whom</Button>
             </Inline>

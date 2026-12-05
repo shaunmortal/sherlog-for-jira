@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEMO_URL, TEMPLATE, authHeader, cleanSettings, isIncident, windowEnd } from '../src/settings.js';
+import { DEMO_URL, SettingsError, TEMPLATE, authHeader, cleanSettings, isIncident, problemsOf, windowEnd } from '../src/settings.js';
 
 test("Sherlog's demo store needs no queries, and is said to be the demo", () => {
   assert.deepEqual(cleanSettings({ url: `${DEMO_URL}/`, auto: true }), { url: DEMO_URL, config: null, auto: true, demo: true });
@@ -44,4 +44,39 @@ test('a store token is sent as a bearer token, and user:password (Grafana Cloud)
   assert.deepEqual(authHeader(undefined), {});
   assert.deepEqual(authHeader('abc.def'), { Authorization: 'Bearer abc.def' });
   assert.deepEqual(authHeader('123456:glc_secret'), { Authorization: `Basic ${Buffer.from('123456:glc_secret').toString('base64')}` });
+});
+
+test('each refusal names the field it is about, so the settings page shows it beside that field', () => {
+  const refusal = (input) => {
+    try {
+      cleanSettings(input);
+    } catch (err) {
+      assert.ok(err instanceof SettingsError);
+      return [err.field, err.message];
+    }
+    return null;
+  };
+  const url = 'https://prom.example.com';
+  assert.deepEqual(refusal({ url: ' ' }), ['url', 'Give the URL of your Prometheus-compatible store, or use the demo store.']);
+  assert.deepEqual(refusal({ url: 'https://user:pw@prom.example.com' }), ['url', 'The store URL must start with https:// and hold no user name or password.']);
+  assert.deepEqual(refusal({ url, config: '{"queries": ' }), ['config', 'The queries are not valid JSON.']);
+  assert.deepEqual(refusal({ url, config: { queries: { latency_ms: 'a', error_rate: ' ' } } }), ['queries', 'Give a PromQL query for error_rate, cpu_pct, memory_mb.']);
+  assert.deepEqual(refusal({ url, config: { ...TEMPLATE, deploy_label: 'app.kubernetes.io/name' } }),
+    ['deploy_label', '"deploy_label" must be a label name of kube_replicaset_labels, such as label_app_kubernetes_io_name.']);
+  assert.equal(refusal({ url, config: TEMPLATE }), null);
+});
+
+test('every problem with settings as typed is given at once, by field, with the same words as the server', () => {
+  assert.deepEqual(problemsOf({ url: 'http://prom.example.com', config: '{' }), {
+    url: 'The store URL must start with https:// and hold no user name or password.',
+    config: 'The queries are not valid JSON.',
+  });
+  assert.deepEqual(problemsOf({ url: '', config: { queries: {} } }), {
+    url: 'Give the URL of your Prometheus-compatible store, or use the demo store.',
+    queries: 'Give a PromQL query for latency_ms, error_rate, cpu_pct, memory_mb.',
+  });
+  assert.deepEqual(problemsOf({ url: 'https://prom.example.com', config: JSON.stringify(TEMPLATE) }), {});
+  assert.deepEqual(problemsOf({ url: `${DEMO_URL}/`, config: '{' }), {}); // the demo store needs no queries
+  assert.deepEqual(problemsOf(undefined), { url: 'Give the URL of your Prometheus-compatible store, or use the demo store.',
+    queries: 'Give a PromQL query for latency_ms, error_rate, cpu_pct, memory_mb.' });
 });

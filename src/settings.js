@@ -2,7 +2,7 @@
 // template the page starts from. The store's token is kept apart, as a Forge secret, and never sent back to a page.
 
 export const DEMO_URL = 'https://sherlog-jade.vercel.app/demo/prometheus';
-const METRICS = ['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'];
+export const METRICS = ['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'];
 const MAX_URL_CHARS = 500;
 const LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/; // a Prometheus label name
 
@@ -30,30 +30,66 @@ export function windowEnd(minutesAgo, nowSeconds = Date.now() / 1000) {
   return minutesAgo > HEALTHY_MINUTES_BEFORE ? nowSeconds - (minutesAgo - HEALTHY_MINUTES_BEFORE) * 60 : undefined;
 }
 
-/** Settings as they will be kept: {url, config, auto, demo}. Throws with a reason a person can act on. */
-export function cleanSettings(input) {
-  const url = String(input?.url ?? '').trim().replace(/\/+$/, '');
-  if (!url) throw new Error('Give the URL of your Prometheus-compatible store, or use the demo store.');
-  if (!/^https:\/\/[^\s/@]+(\/\S*)?$/.test(url) || url.length > MAX_URL_CHARS) {
-    throw new Error('The store URL must start with https:// and hold no user name or password.');
+/** A setting refused, with the field it is about (url, config for JSON that does not parse, queries, service_label or
+    deploy_label), so the settings page shows the reason beside that field. */
+export class SettingsError extends Error {
+  constructor(field, message) {
+    super(message);
+    this.field = field;
   }
-  const auto = input?.auto !== false;
-  if (url === DEMO_URL) return { url, config: null, auto, demo: true };
-  let config = input?.config;
+}
+
+/** The store URL as kept. Throws a SettingsError with a reason a person can act on. */
+export function cleanUrl(raw) {
+  const url = String(raw ?? '').trim().replace(/\/+$/, '');
+  if (!url) throw new SettingsError('url', 'Give the URL of your Prometheus-compatible store, or use the demo store.');
+  if (!/^https:\/\/[^\s/@]+(\/\S*)?$/.test(url) || url.length > MAX_URL_CHARS) {
+    throw new SettingsError('url', 'The store URL must start with https:// and hold no user name or password.');
+  }
+  return url;
+}
+
+/** The queries and options as kept, from JSON text or an object. Throws a SettingsError. */
+export function cleanConfig(raw) {
+  let config = raw;
   if (typeof config === 'string') {
     try {
       config = JSON.parse(config);
     } catch {
-      throw new Error('The queries are not valid JSON.');
+      throw new SettingsError('config', 'The queries are not valid JSON.');
     }
   }
   const queries = config?.queries || {};
   const missing = METRICS.filter((m) => typeof queries[m] !== 'string' || !queries[m].trim());
-  if (missing.length) throw new Error(`Give a PromQL query for ${missing.join(', ')}.`);
+  if (missing.length) throw new SettingsError('queries', `Give a PromQL query for ${missing.join(', ')}.`);
   if (config.deploy_label != null && !isLabelName(config.deploy_label)) {
-    throw new Error('"deploy_label" must be a label name of kube_replicaset_labels, such as label_app_kubernetes_io_name.');
+    throw new SettingsError('deploy_label', '"deploy_label" must be a label name of kube_replicaset_labels, such as label_app_kubernetes_io_name.');
   }
-  return { url, config, auto, demo: false };
+  return config;
+}
+
+/** Settings as they will be kept: {url, config, auto, demo}. Throws a SettingsError with a reason a person can act on. */
+export function cleanSettings(input) {
+  const url = cleanUrl(input?.url);
+  const auto = input?.auto !== false;
+  if (url === DEMO_URL) return { url, config: null, auto, demo: true };
+  return { url, config: cleanConfig(input?.config), auto, demo: false };
+}
+
+/** Every reason settings as typed cannot be kept, by field ({url: '…', queries: '…'}), for the settings page to show
+    each beside its field; empty when they can be saved. The same checks as cleanSettings. */
+export function problemsOf(input) {
+  const problems = {};
+  const check = (clean, value) => {
+    try {
+      return clean(value);
+    } catch (err) {
+      problems[err.field] = err.message;
+      return null;
+    }
+  };
+  if (check(cleanUrl, input?.url) !== DEMO_URL) check(cleanConfig, input?.config);
+  return problems;
 }
 
 /** Whether a new work item is an incident: an Incident work type, or anything labelled incident. */
