@@ -369,7 +369,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 - Sherlog is not eligible for Atlassian's Runs on Atlassian badge, and cannot be while it reads your monitoring:
   reading a store your Jira admin names is configurable egress, which the program excludes (`forge eligibility`
   lists it). The optional lab's host is the other reason. The [Forge-only edition](#forge-only-edition-runs-on-atlassian),
-  a separate app that reads no store and has no lab, can be.
+  a separate app that reads no store and has no lab, is: `forge eligibility` reports its deployed version
+  eligible.
 - Investigations on Atlassian-hosted Claude are billed to the app's developer. Each site gets 20 an hour and 100 a
   day.
 
@@ -648,6 +649,11 @@ Jira calls anything.
 
   It needs no Forge variables. `forge lint` in the folder works once the app is registered: its server-side check
   needs the app id.
+- **Checked on the platform.** The edition is registered as its own app
+  (`ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48`). On 5 Dec 2026 `forge eligibility -e development`
+  answered: "The version of your app [2.0.0] that's deployed to [development] is eligible for the Runs on Atlassian
+  program." ([`docs/eligibility/2026-12-05-development.txt`](docs/eligibility/2026-12-05-development.txt)). The
+  production check follows its production deploy.
 - **What is checked without registering.** [`test/edition.test.js`](test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
