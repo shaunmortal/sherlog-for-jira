@@ -25,8 +25,10 @@ if (values.login) {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(values.login);
-  console.log('Sign in in the window that opened (the script never sees your password). Press Enter here when Jira has loaded.');
-  await new Promise((resolve) => process.stdin.once('data', resolve));
+  console.log('Sign in in the window that opened (the script never sees your password). It saves the session once Jira has loaded.');
+  // signed in once the site's own Jira pages load (up to 10 minutes to sign in), then a moment for its cookies to settle
+  await page.waitForURL((u) => u.hostname === new URL(values.login).hostname && /\/jira\//.test(u.pathname), { timeout: 600_000 });
+  await page.waitForTimeout(5000);
   await context.storageState({ path: STATE });
   await browser.close();
   console.log(`Session saved to ${STATE} (git-ignored).`);
