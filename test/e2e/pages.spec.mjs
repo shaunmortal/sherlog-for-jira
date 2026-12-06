@@ -2,9 +2,10 @@
 // answered from fixtures: axe-core (WCAG 2.0, 2.1 and 2.2, A and AA) with no violation, in light and in dark (the two
 // projects of playwright.config.mjs), and at 320 px nothing scrolls sideways, is cut off or overlaps.
 import { expect, test } from './harness.mjs';
-import { DASHBOARD, GLANCE, PANEL, SETTINGS_PAGE } from './scenarios.mjs';
+import { DASHBOARD, GADGET, GADGET_EDIT, GLANCE, PANEL, SETTINGS_PAGE } from './scenarios.mjs';
 
-const PAGES = [['panel', PANEL], ['glance', GLANCE], ['dashboard', DASHBOARD], ['settings', SETTINGS_PAGE]];
+const PAGES = [['panel', PANEL], ['glance', GLANCE], ['dashboard', DASHBOARD], ['settings', SETTINGS_PAGE], ['gadget', GADGET],
+  ['gadget-edit', GADGET_EDIT]];
 
 for (const [page, states] of PAGES) {
   for (const [state, answers] of Object.entries(states)) {
@@ -67,4 +68,13 @@ test('settings: a preset picked, the queries as JSON, a new intake secret, and t
   await expect(page.getByRole('heading', { name: "Copy the deploy guard's secret now: Sherlog shows it once" })).toBeVisible();
   await step(harness, page.getByLabel('Deploy guard: fail closed'), 'settings, deploy guard fails closed');
   await expect(page.getByLabel('Deploy guard: fail closed')).toBeChecked();
+});
+
+test("gadget: its edit view picks a project and saves it with the gadget", async ({ harness, page }) => {
+  harness.answer(GADGET_EDIT['gadget, edit']);
+  await harness.open('/gadget-edit');
+  await expect(page.getByLabel('Project')).toHaveValue('1'); // Operations, the project saved, after "Every project you can see"
+  await page.getByLabel('Project').selectOption({ label: 'Web (WEB)' });
+  await step(harness, page.getByRole('button', { name: 'Save' }), 'gadget, edit saved');
+  expect(harness.calls.filter((c) => c.key === 'view:submit').map((c) => c.payload)).toEqual([{ project: 'WEB' }]);
 });

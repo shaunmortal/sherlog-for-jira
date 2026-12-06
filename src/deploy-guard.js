@@ -24,7 +24,7 @@
 // the defaults: it cannot know it was asked to fail closed. Each decision is logged, with the incidents that held it.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { storedRuns } from './dashboard-page.js';
+import { isOpen, storedRuns } from './dashboard-page.js';
 import { SERVICE_NAME } from './engine/incident.js';
 import { needsFixCheck, signedOff, signoffKey } from './gate.js';
 import { addressOf, counted, rotateSecret, sentSecret } from './intake.js';
@@ -96,7 +96,7 @@ async function openOf(keys) {
       body: JSON.stringify({ issueIdsOrKeys: keys.slice(i, i + BULK), fields: ['status'] }) });
     if (!res.ok) throw new Error(`Jira answered ${res.status} for the incidents' statuses`);
     for (const issue of (await res.json()).issues) {
-      if (issue.fields?.status?.statusCategory?.key !== 'done') open.add(issue.key);
+      if (isOpen(issue)) open.add(issue.key);
     }
   }
   return open;

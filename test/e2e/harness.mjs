@@ -21,7 +21,8 @@ const NARROW = 320;
 const QUIET_MS = 150; // nothing asked or drawn for this long: the page has settled
 
 /** The page each path opens: an issue's panel at /browse/<key>, else the page named. */
-const PAGES = { panel: 'panel', glance: 'glance', dashboard: 'dashboard', settings: 'settings', browse: 'panel' };
+const PAGES = { panel: 'panel', glance: 'glance', dashboard: 'dashboard', settings: 'settings', gadget: 'gadget', 'gadget-edit': 'gadget-edit',
+  browse: 'panel' };
 const pageOf = (path) => PAGES[path.split('/')[1]];
 
 // The design tokens UI Kit's components are built on: @atlaskit/tokens as @forge/react's own component types depend on
@@ -87,7 +88,7 @@ class Harness {
     this.table = table;
   }
 
-  /** Open a page (/panel, /browse/<key>, /glance, /dashboard, /settings) and let it settle. */
+  /** Open a page (/panel, /browse/<key>, /glance, /dashboard, /settings, /gadget, /gadget-edit) and let it settle. */
   async open(path) {
     await this.page.goto(`${ORIGIN}${path}`);
     await this.settle();

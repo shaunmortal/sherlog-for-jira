@@ -28,11 +28,21 @@ export const bridged = [];
 export const egressSet = [];
 /** The egress keys whose approval Atlassian's dialog is to refuse, as when the admin cancels it. */
 export const egressRefused = new Set();
+/** What each `view.submit` sent, as a dashboard gadget's edit view saves its configuration. */
+export const submitted = [];
+// the view API's calls a page waits on, answered from the test's table as resolvers are: view.getContext under
+// 'view:getContext' (the context Forge gives the page), and view.submit under 'view:submit' (true when it took it)
+const VIEW = { getContext: 'view:getContext', submit: 'view:submit' };
 const roots = new Set();
 const bridge = {
   async callBridge(cmd, data) {
     if (cmd === 'reconcile') roots.add(data.forgeDoc);
     else if (cmd !== 'invoke') bridged.push(cmd);
+    if (cmd === 'submit') submitted.push(data);
+    if (cmd in VIEW && VIEW[cmd] in answers) {
+      const answer = answers[VIEW[cmd]];
+      return typeof answer === 'function' ? answer(data) : structuredClone(answer);
+    }
     if (cmd === '__permission__egressSet') {
       egressSet.push(data);
       if (data.egresses.some((e) => egressRefused.has(e.key))) throw new Error('The admin cancelled the dialog');
@@ -58,6 +68,7 @@ export function answer(table) {
   answers = table;
   calls.length = 0;
   bridged.length = 0;
+  submitted.length = 0;
   egressSet.length = 0;
   egressRefused.clear();
 }

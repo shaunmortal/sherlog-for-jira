@@ -299,7 +299,7 @@ test("the dashboard sends Jira's search only real issue keys, and says so plainl
   for (const key of ['X-1) OR project = SEC', 'x OR INC-2', 'INC-3 OR key = SEC-1']) store.set(`run:${key}`, DONE);
   const asked = answering(['search/jql', () => ok({ issues: [{ key: 'INC-1' }] })]); // Jira gave no fields
   assert.deepEqual((await call('dashboard')).runs.map((r) => [r.issueKey, r.summary, r.created]), [['INC-1', '', null]]);
-  assert.match(decodeURIComponent(asked[0].path), /jql=key in \(INC-1\)&fields=summary,created&/);
+  assert.match(decodeURIComponent(asked[0].path), /jql=key in \(INC-1\)&fields=summary,created,status&/);
   assert.equal(asked[0].headers.Accept, 'application/json');
   answering(['search/jql', () => ok({}, 500)]);
   assert.deepEqual(await call('dashboard'), { error: 'Sherlog could not read its investigations right now. Try again in a minute.' });
