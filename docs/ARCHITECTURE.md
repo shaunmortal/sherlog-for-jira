@@ -18,7 +18,7 @@ resolve gate and the deploy guard. Setting it up on your own site is in [SETUP.m
 ```mermaid
 flowchart LR
     subgraph Jira["Jira and Confluence"]
-        P[Issue panel<br/>and side-column glance]
+        P[Issue panel, side-column glance,<br/>dashboard and dashboard gadget]
         R[Rovo agent<br/>6 actions, MCP]
         T[Triggers<br/>new incident, attached file,<br/>rollback request done]
         W[Workflow validator<br/>optional resolve gate]
@@ -49,7 +49,7 @@ flowchart LR
     H --> S
     Q --> E
     E <--> L
-    E -- reads 10 minutes --> M
+    E -- reads 10 minutes, and what<br/>changed the culprit before --> M
     E -. warnings and errors .-> K
     E --> S
     S --> P
@@ -75,10 +75,10 @@ by itself when the request is marked done.
 |---|---|---|
 | 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`, from your store's earliest firing alert (or the creation time when none fires, and it says which). Or click **Investigate from monitoring** and say when it started | Issue panel |
 | 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. A first look by plain rules, with no AI, shows at once: the top 3 suspects and each one's worst reading. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
-| 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which deploy to roll back, when your store has kube-state-metrics: the named service's new ReplicaSet from the 30 minutes before the outage began, or that there was none. Where Bitbucket, GitHub or GitLab is connected to Jira and sends deployments to it, also the production deploy of the root cause from those 30 minutes and its pull request, from Atlassian's Teamwork Graph, each linked: "Deployed with PR #128 "Raise the pool size" (acme/payment, Ana Lee, deployed 7 minutes before the outage began), in Deploy to production #212 for DEV-41" ([how it is matched](#teamwork-graph-the-deploy-and-pull-request)). Drafts of a ticket note and a customer update | Panel (the Teamwork Graph line as the person looking sees it), an internal comment (never shown to JSM customers), Rovo |
+| 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which change to roll back, from the same store, each kind only where the store has its metrics: the named service's new ReplicaSet (kube-state-metrics), Argo CD sync (`argocd_app_sync_total`), Flux revision (`gotk_resource_info`) or Helm release revision (`kube_secret_created` of its release Secret), the one closest before the outage began in the 30 minutes before it, or that there was none ([what each reads and what to enable](SETUP.md#connect-your-monitoring)): "checkout was deployed by Helm as revision 7 at 05:39 UTC, 4 minutes before the outage began (release checkout, namespace shop): roll back that revision". Where Bitbucket, GitHub or GitLab is connected to Jira and sends deployments to it, also the production deploy of the root cause from those 30 minutes and its pull request, from Atlassian's Teamwork Graph, each linked: "Deployed with PR #128 "Raise the pool size" (acme/payment, Ana Lee, deployed 7 minutes before the outage began), in Deploy to production #212 for DEV-41" ([how it is matched](#teamwork-graph-the-deploy-and-pull-request)). Drafts of a ticket note and a customer update | Panel (the Teamwork Graph line as the person looking sees it), an internal comment (never shown to JSM customers), Rovo |
 | Seen before | Earlier incidents on this site whose root cause was the same service, those with the same abnormal reading first, each with when, whether its fix was verified and its review. Only incidents you can see in Jira, and in the review by key only. Demo incidents are compared only with each other | Panel, under the verdict; the review; Rovo |
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
-| 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It names the deploy: when it went out, how long before the outage, its ReplicaSet and namespace, and the pull request and deploy Teamwork Graph shows the person filing it, linked. Sherlog changes nothing in your systems | A new linked work item |
+| 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It proposes undoing the change by its kind and revision (a Helm or Flux revision, an Argo CD sync, whose revision the Application's history in Argo CD holds, or a ReplicaSet), when it went out and how long before the outage, and the pull request and deploy Teamwork Graph shows the person filing it, linked. Sherlog changes nothing in your systems | A new linked work item |
 | 6. Fix check | Runs by itself when the rollback request is moved to a done status (not declined or cancelled), or when someone clicks **Verify the fix**. It reads the monitoring again, compares the last minute with the incident's healthy baseline and says whether the outage stopped. On your own store the chart gains a second line: the same reading after the rollback | Panel, incident and Change comments, dashboard |
 | 7. Review | A post-incident review in the Confluence space you pick (the one the site's last review went to, or the only one you can see, is picked already) | A Confluence page linked from the issue |
 
@@ -127,7 +127,8 @@ prints Python values (`1e-05`, and escapes beyond ASCII) are kept as todo tests;
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste |
+| `jira:dashboardGadget` | **Sherlog: how incidents are going**, on any Jira dashboard ([`gadget.jsx`](../src/frontend/gadget.jsx)): the dashboard's four tiles in a few words each (accuracy here, "too few to say yet" under 10 judged; the median from incident to verdict; hand-overs; fixes verified), computed by the same code from the same runs, as the person looking sees them; and **Waiting on a fix check: INC-12, INC-15**, the open incidents whose answer from monitoring has no verified fix: the resolve gate's `needsFixCheck`, open by Jira's status category as the deploy guard checks it. Its edit view ([`gadget-edit.jsx`](../src/frontend/gadget-edit.jsx)) picks one project, or every project |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection (and which kinds of change it holds for the deploy to roll back), turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `webtrigger` × 2 | The alert intake ([how to set it up](SETUP.md#store-not-reachable-from-the-internet)): Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST straight into Forge with a secret a Jira admin makes in settings, and no Jira API token. A firing alert group files one incident, investigated as any new one is; a `sherlog-incident/1` document is attached and investigated as an attached file is; a resolved group, or the 10 minutes after the rollback, checks the fix. And the deploy guard ([its design](#the-deploy-guards-design)): a deploy pipeline asks, with a secret of its own, before it deploys a service, and is held while an open incident names that service as its root cause and its fix is not verified. Each response is static: it answers only with one of its fixed outputs in the manifest |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
@@ -145,7 +146,9 @@ for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `r
 endpoints ask for it to read a workflow, see which projects use it and which validators it offers, and update it. It
 is used only there, as the app, after Sherlog checks that the person clicking is a Jira admin, and only on the
 workflows of the incident project they pick.
-**Egress.** Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's. The alert
+**Egress.** Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's. The
+dashboard gadget adds no scope and no egress: its resolver is the app's own, and its thumbnail, an absolute URL as
+Forge asks of a gadget, is drawn by Jira in its list of gadgets and never fetched by the app. The alert
 intake and the deploy guard add no scope and no egress: a web trigger is inbound, and its static response sends back
 only the manifest's fixed words. The deploy guard asks Jira, Atlassian's own API, with `read:jira-work`. The hourly
 sweep reads and writes the app's own storage only.
@@ -163,7 +166,7 @@ Atlassian requires an organization admin to install an app with Teamwork Graph s
 **What it needs.** A Jira site with Bitbucket, GitHub or GitLab connected to Jira, whose CI/CD sends deployments to
 Jira with the work item's key (for example a GitHub Actions job with `environment: production`, or a Bitbucket
 Pipelines deployment step), and the new scopes approved. A site without that data, or whose admin has not approved
-the scopes, sees what it saw before: the kube-state-metrics line, or no deploy line. Teamwork Graph's API is in
+the scopes, sees what it saw before: the store's deploy line, or none. Teamwork Graph's API is in
 Preview, and a missing scope or missing data comes back empty, with no error.
 
 **How it is found.** As the person, Jira's search finds the 10 work items most recently updated, from a day before
@@ -174,7 +177,7 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
 
 **How it is matched, conservatively: no match, nothing shown.**
 - A deploy counts when it succeeded, went to an environment of type production, and went out in the 30 minutes before
-  the outage began (or the 60 s after it), the window kube-state-metrics' line uses.
+  the outage began (or the 60 s after it), the window the store's deploy line uses.
 - It is the root cause's when the service's name is a whole word, ignoring case, of the deployment's name, its
   pipeline's name, or the repository its link points into. A hyphen or an underscore joins a word: `payment` matches
   "Deploy payment" and `acme/payment`, not `payment-api`, `deploy-payment` or `payments`. The work item's components
@@ -249,8 +252,8 @@ Jira calls anything.
   answers from monitoring, which in this edition are the demo store's: an incident sent in as a file is not held.
   Attaching the file through Jira's REST API (`--issue`, `--project`, `--serve` with an API token) still works too.
   The demo store, built into the app, still works. Everything else is the same: Atlassian-hosted Claude, the verdict
-  and its checks, the Rovo agent and MCP, the glance, the dashboard, the rollback request, the review, the resolve
-  gate and the hourly sweep.
+  and its checks, the Rovo agent and MCP, the glance, the dashboard and its gadget, the rollback request, the review,
+  the resolve gate and the hourly sweep.
 - **Register and deploy it.** With the Forge CLI, after `npm install` at the repository's root:
 
   ```bash
@@ -277,10 +280,13 @@ Jira calls anything.
 - **What is checked without registering.** [`test/edition.test.js`](../test/edition.test.js) reads the manifest against
   the six rules `forge eligibility` reports (`HAS_DEFINED_EGRESS`, `HAS_REMOTES`, `HAS_CONNECT_MODULES`,
   `HAS_EXPOSED_CREDENTIALS`, `HAS_EGRESS_WEBTRIGGER_MODULE`, `HAS_NON_DARE_COMPLIANT_SQL_MODULE`): no `external`, no
-  address of any host, no remotes, Connect modules or providers, no SQL, and two web triggers (the alert intake and
+  address of any host but the gadget's thumbnail (below), no remotes, Connect modules or providers, no SQL, and two web triggers (the alert intake and
   the deploy guard), each with a `static` response, each of its outputs a key, a status code and fixed words, and
   exactly the outputs the code answers with
-  (Forge's reference: "only `static` web triggers are eligible for the Runs on Atlassian program"). It also checks
+  (Forge's reference: "only `static` web triggers are eligible for the Runs on Atlassian program"). The one address in
+  it is the dashboard gadget's thumbnail, which Forge's reference requires as "The absolute URL of the icon" and Jira
+  draws: Atlassian's own example icon, never fetched by the app. Whether `forge eligibility` agrees is checked only
+  after a deploy with the gadget. It also checks
   that the manifest has every module of the full edition's but the drill, the same scopes, and that only
   `src/shared.js` imports Forge's fetch, where both guards stand. The platform decides the rules, so only `forge eligibility` after a
   deploy proves the badge, and the program's data residency requirement rests on Forge's own storage.

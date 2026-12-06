@@ -35,7 +35,8 @@ site.
 | 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
 | 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
 | 10. Go back to **Apps → Sherlog**. | How Sherlog has done on the site, in four tiles: **Accuracy here** (right of the verdicts judged by the team's word, a fix check or a lab rollback; under 10 judged it says too few to say yet, from 10 on it gives a Wilson 95% interval), **Incident to verdict** (the median from the incident's creation in Jira, and the slowest), **Handed to a person** and **Fixes verified** (with the rollbacks requested). Then the services named as root cause more than once, and every run on the site, one row each, each cell in words: what ran, the verdict, the proof or why there is none yet (**No rollback yet**, **Handed to a person**), the team's word (**Not judged yet**), the review. |
-| 11. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
+| 11. On a Jira dashboard: open **Dashboards** in Jira's top bar, open a dashboard you can edit (or click **Create dashboard**), click **Edit**, then **Add gadget**, search for **Sherlog**, and click **Add** beside **Sherlog: how incidents are going**. To count one project only, open the gadget's menu, click **Edit**, pick it under **Project** and click **Save**. | The same four tiles in a few words each, such as **3 of 3 right · Accuracy here · Too few to say yet: under 10 judged**, then **Waiting on a fix check: INC-12, INC-15**, each a link: the open incidents whose answer from monitoring has no verified fix yet (the demo incident from step 2 is listed until step 5's **Verify the fix**). |
+| 12. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
 
 <table>
 <tr>
@@ -189,14 +190,16 @@ and Jira draws each with Atlassian's own code. Three checks, each with its limit
   person; nothing stands out; a verdict outside its measured record; a run that failed; not investigated yet, with
   monitoring connected; and a real incident), with its how sure, each tab, **Investigate again** with the earlier runs,
   the demos and the sign-off form opened; the side glance in 3 states; the dashboard with investigations and with none;
-  and the settings page for a store to connect, the demo store and the Forge-only edition, each with the resolve gate,
-  the alert intake and the deploy guard, a preset picked, the queries as JSON, a new intake secret shown, and the
-  deploy guard's secret shown and set to fail closed: 29 states, and the journey's 6 below.
+  the dashboard gadget with its figures and incidents waiting on a fix check, and with none finished, and its edit
+  view, a project picked and saved; and the settings page for a store to connect, the demo store and the Forge-only
+  edition, each with the resolve gate, the alert intake and the deploy guard, a preset picked, the queries as JSON, a
+  new intake secret shown, and the deploy guard's secret shown and set to fail closed: 33 states, and the journey's 6
+  below.
 - *What is checked.* axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on each of
-  the 35 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
+  the 39 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
   code on the settings page, whose background axe reports partly covered (Atlassian's text on its neutral background:
   12.7:1 in light and 9.0:1 in dark by the token values), and the toggles, each with two labels as Atlassian's Toggle
-  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 29 of the states, a layout
+  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 33 of the states, a layout
   audit of every element and line of text: nothing makes the page scroll sideways or runs past its edge, nothing is cut
   off, and no words or controls lie over each other. A table may scroll sideways in a box of its own, as WCAG 1.4.10
   allows for data tables. And a journey clicks the real buttons, found by their accessible names, from **Create a
