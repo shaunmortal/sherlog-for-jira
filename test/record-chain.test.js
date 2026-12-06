@@ -238,8 +238,19 @@ test('each kind of entry reads as one line in words', () => {
   assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: { replicaset: 'checkout-7d9f', namespace: null } }).split(' · ')[2],
     'Rollback of checkout requested: OPS-44, for ReplicaSet checkout-7d9f');
   assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: null }).split(' · ')[2], 'Rollback of checkout requested: OPS-44');
-  assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: { replicaset: null, namespace: null, version: '1.5.0' } })
-    .split(' · ')[2], 'Rollback of checkout requested: OPS-44, for version 1.5.0');
+  // the change named can be an Argo CD sync, a Flux revision or a Helm release revision, not only a ReplicaSet
+  const of = (deploy) => line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy }).split(' · ')[2];
+  assert.equal(of({ kind: 'replicaset', replicaset: 'checkout-7d9f', namespace: 'shop' }),
+    'Rollback of checkout requested: OPS-44, for ReplicaSet checkout-7d9f in namespace shop');
+  assert.equal(of({ kind: 'argocd', app: 'shop-checkout', namespace: 'argocd' }),
+    'Rollback of checkout requested: OPS-44, for the Argo CD sync of Application shop-checkout in namespace argocd');
+  assert.equal(of({ kind: 'flux', object: 'HelmRelease', name: 'checkout', revision: '1.4.2', namespace: 'shop' }),
+    'Rollback of checkout requested: OPS-44, for Flux HelmRelease checkout at revision 1.4.2 in namespace shop');
+  assert.equal(of({ kind: 'helm', release: 'checkout', revision: 7, namespace: null }),
+    'Rollback of checkout requested: OPS-44, for revision 7 of Helm release checkout');
+  assert.equal(of({ kind: 'argocd', app: null, namespace: null }), 'Rollback of checkout requested: OPS-44, for an Argo CD sync');
+  assert.equal(of({ kind: 'datadog', version: '1.5.0' }), 'Rollback of checkout requested: OPS-44, for version 1.5.0');
+  assert.equal(of({ kind: 'datadog' }), 'Rollback of checkout requested: OPS-44, for a new version');
   assert.equal(line('fix-check', { result: 'cleared', stillAbnormal: [] }).split(' · ')[2], 'Fix check: the outage stopped');
   assert.equal(line('fix-check', { result: 'partly', stillAbnormal: ['cart cpu_pct'] }).split(' · ')[2],
     "Fix check: the outage's symptoms stopped, other readings still abnormal (cart cpu_pct)");

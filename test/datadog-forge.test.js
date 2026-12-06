@@ -226,7 +226,7 @@ test('a run from Datadog reads its four queries with its keys, names the root ca
   // the rollback request names that version, and the incident's signed record keeps it
   assert.equal((await call('rollback')).key, 'OPS-3');
   const requested = entriesOf('INC-1').find((e) => e.type === 'rollback-requested');
-  assert.deepEqual(requested.data.deploy, { replicaset: null, namespace: null, at: run.deploy.at, version: '1.5.0' });
+  assert.deepEqual(requested.data.deploy, { replicaset: null, namespace: null, at: run.deploy.at, kind: 'datadog', version: '1.5.0' });
 });
 
 test("a run Datadog refuses fails with Datadog's words, which the panel shows; a key not kept is sent as none", async (t) => {
