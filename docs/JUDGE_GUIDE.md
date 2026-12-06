@@ -189,14 +189,14 @@ and Jira draws each with Atlassian's own code. Three checks, each with its limit
   person; nothing stands out; a verdict outside its measured record; a run that failed; not investigated yet, with
   monitoring connected; and a real incident), with its how sure, each tab, **Investigate again** with the earlier runs,
   the demos and the sign-off form opened; the side glance in 3 states; the dashboard with investigations and with none;
-  and the settings page for a store to connect, the demo store and the Forge-only edition, each with the resolve gate,
+  and the settings page for a store to connect, the demo store, the Forge-only edition and Datadog, each with the resolve gate,
   the alert intake and the deploy guard, a preset picked, the queries as JSON, a new intake secret shown, and the
-  deploy guard's secret shown and set to fail closed: 29 states, and the journey's 6 below.
+  deploy guard's secret shown and set to fail closed: 30 states, and the journey's 6 below.
 - *What is checked.* axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on each of
-  the 35 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
+  the 36 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
   code on the settings page, whose background axe reports partly covered (Atlassian's text on its neutral background:
   12.7:1 in light and 9.0:1 in dark by the token values), and the toggles, each with two labels as Atlassian's Toggle
-  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 29 of the states, a layout
+  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 30 of the states, a layout
   audit of every element and line of text: nothing makes the page scroll sideways or runs past its edge, nothing is cut
   off, and no words or controls lie over each other. A table may scroll sideways in a box of its own, as WCAG 1.4.10
   allows for data tables. And a journey clicks the real buttons, found by their accessible names, from **Create a

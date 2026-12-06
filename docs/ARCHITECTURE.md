@@ -34,7 +34,7 @@ flowchart LR
         G[Deploy guard<br/>web trigger, static answers]
         H[Hourly sweep<br/>stopped runs marked failed]
     end
-    M[(Your Prometheus-compatible store<br/>an address your admin approved)]
+    M[(Your Prometheus-compatible store or Datadog<br/>an address your admin approved)]
     K[(Your Grafana Loki, optional<br/>an address your admin approved)]
     X[Sherlog's lab<br/>demos only: drills, Moriarty]
 
@@ -74,7 +74,7 @@ by itself when the request is marked done.
 | Step | What Sherlog does | Where you see it |
 |---|---|---|
 | 1. An incident is opened | Starts by itself when the work type is Incident or the label is `incident`, from your store's earliest firing alert (or the creation time when none fires, and it says which). Or click **Investigate from monitoring** and say when it started | Issue panel |
-| 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store: 5 healthy minutes and 5 after the start. A first look by plain rules, with no AI, shows at once: the top 3 suspects and each one's worst reading. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
+| 2. Investigation | Reads 10 minutes of the team's Prometheus-compatible store, or Datadog: 5 healthy minutes and 5 after the start. A first look by plain rules, with no AI, shows at once: the top 3 suspects and each one's worst reading. Claude Haiku 5.5 answers first. Claude Opus 5.5 takes over when Haiku's answer does not pass the checks | Panel progress |
 | 3. Verdict | The root cause and how sure. The cited tool calls, each checked in plain code. Why not each other suspect, and whether Claude agreed with the first look or overruled it. A chart of the root cause's worst reading. Which deploy to roll back, when your store has kube-state-metrics: the named service's new ReplicaSet from the 30 minutes before the outage began, or that there was none. Where Bitbucket, GitHub or GitLab is connected to Jira and sends deployments to it, also the production deploy of the root cause from those 30 minutes and its pull request, from Atlassian's Teamwork Graph, each linked: "Deployed with PR #128 "Raise the pool size" (acme/payment, Ana Lee, deployed 7 minutes before the outage began), in Deploy to production #212 for DEV-41" ([how it is matched](#teamwork-graph-the-deploy-and-pull-request)). Drafts of a ticket note and a customer update | Panel (the Teamwork Graph line as the person looking sees it), an internal comment (never shown to JSM customers), Rovo |
 | Seen before | Earlier incidents on this site whose root cause was the same service, those with the same abnormal reading first, each with when, whether its fix was verified and its review. Only incidents you can see in Jira, and in the review by key only. Demo incidents are compared only with each other | Panel, under the verdict; the review; Rovo |
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
@@ -91,7 +91,7 @@ engine every benchmark figure was measured with. Each file names the part of the
 | File | What it does |
 |---|---|
 | [`incident.js`](../src/engine/incident.js) | An outage as Sherlog reads it: 10 minutes in 120 ticks of 5 s, each reading's healthy baseline from the first 5 minutes, the alarm and the call graph. It refuses what the engine of record refuses |
-| [`prometheus.js`](../src/engine/prometheus.js) | Four `query_range` queries against your store for the 10 minutes, each series resampled onto those ticks. One missing reading is filled with a straight line; a longer gap is refused rather than invented |
+| [`prometheus.js`](../src/engine/prometheus.js) | Four `query_range` queries against your store for the 10 minutes, each series resampled onto those ticks. One missing reading is filled with a straight line; a longer gap is refused rather than invented. Its `documentOf` also makes the document from Datadog's points ([`src/datadog.js`](../src/datadog.js)), filled up to 30 s apart since Datadog's points are 10 to 15 s apart ([what that changes](ACCURACY.md#read-from-datadog)) |
 | [`tools.js`](../src/engine/tools.js) | The agent's read-only tools, its prompt, and the verifier that accepts a suspect only when a call the agent cites really showed that service abnormal |
 | [`agent.js`](../src/engine/agent.js) | The investigating loop on Atlassian-hosted Claude through Forge LLMs: Claude Haiku 5.5 first, Claude Opus 5.5 when Haiku's answer does not pass the checks |
 | [`checks.js`](../src/engine/checks.js) | The plain-code checks around an answer: does it explain the whole outage (blast radius), why not each other suspect, what a customer update says that it should not, whether the cheap model's answer stands, and after a rollback whether the outage stopped |
@@ -127,7 +127,7 @@ prints Python values (`1e-05`, and escapes beyond ASCII) are kept as todo tests;
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store, Datadog or the demo store, and optionally Grafana Loki for logs beside a store, test the connection, turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `webtrigger` × 2 | The alert intake ([how to set it up](SETUP.md#store-not-reachable-from-the-internet)): Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST straight into Forge with a secret a Jira admin makes in settings, and no Jira API token. A firing alert group files one incident, investigated as any new one is; a `sherlog-incident/1` document is attached and investigated as an attached file is; a resolved group, or the 10 minutes after the rollback, checks the fix. And the deploy guard ([its design](#the-deploy-guards-design)): a deploy pipeline asks, with a secret of its own, before it deploys a service, and is held while an open incident names that service as its root cause and its fix is not verified. Each response is static: it answers only with one of its fixed outputs in the manifest |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
@@ -145,7 +145,10 @@ for Teamwork Graph `read:graph:issue:jira`, `read:graph:deployment:external`, `r
 endpoints ask for it to read a workflow, see which projects use it and which validators it offers, and update it. It
 is used only there, as the app, after Sherlog checks that the person clicking is a Jira admin, and only on the
 workflows of the incident project they pick.
-**Egress.** Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's. The alert
+**Egress.** Sherlog's lab, and the monitoring addresses your admin approves: the store's and, optionally, Loki's, or
+Datadog's API (`https://api.<site>`). Each is approved in Atlassian's dialog under a key of its own (`monitoring-store`,
+`logs-store`, `datadog`), so approving one never replaces another; the manifest declares configurable egress once
+(`permissions.external.configurable`) and names no address. The alert
 intake and the deploy guard add no scope and no egress: a web trigger is inbound, and its static response sends back
 only the manifest's fixed words. The deploy guard asks Jira, Atlassian's own API, with `read:jira-work`. The hourly
 sweep reads and writes the app's own storage only.
@@ -187,7 +190,7 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
 
 | Run | Where it runs | What leaves Atlassian |
 |---|---|---|
-| Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store, and Loki if you add it, are read from Atlassian's servers after your Jira admin approves each address in Atlassian's own dialog. Their tokens are Forge secrets and are never sent back to a page |
+| Your monitoring, an attached file, the sample, the demo store (bundled in the app, with its fix check) | Inside Atlassian: Forge functions and Atlassian-hosted Claude | Nothing. Your store or Datadog, and Loki if you add it, are read from Atlassian's servers after your Jira admin approves each address in Atlassian's own dialog. Their tokens and Datadog's keys are Forge secrets and are never sent back to a page |
 | Alerts and incidents sent to the alert intake (its web trigger) | Inside Atlassian, as an attached file is | Nothing: the data comes in. The web trigger answers only with fixed words from the manifest (a static response), never with anything of the site's |
 | A deploy pipeline asking the deploy guard (its web trigger) | Inside Atlassian: the app's storage and Jira, as the app | Nothing: the answer is one of the manifest's fixed outputs (held, clear, not checked, refused), never an incident's key or anything else of the site's |
 | Drills, Moriarty | Sherlog's lab (`sherlog-jade.vercel.app`), which breaks its own systems | Only the request. None of your data is in it |
@@ -209,6 +212,13 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
   for each logs call in the evidence trail the tool's count line ("2 WARN/ERROR and 0 INFO lines in the last 5 min"),
   never a line itself. Only the verdict's own words, the reason, ticket note and customer update Claude writes, can
   quote one.
+- **Datadog, when it is the source.** A run sends Datadog four metric queries for the 10 minutes, then, with a versions
+  query in settings, one for the versions of the service named; a fix check eight, Test connection four. Each is a GET of
+  `https://api.<site>/api/v1/query` with the query, its time range, and the API key and application key in Datadog's
+  `DD-API-KEY` and `DD-APPLICATION-KEY` headers, never in the URL. Sherlog writes nothing to Datadog. The keys are
+  Forge secrets: the settings page sends a key only when one is typed, and is told only whether each is kept. An
+  answer over 5 million characters is refused, as a store's is. What the run keeps is the same summary as from a
+  store, plus, for a deploy, the service, its version and when it first served a request.
 - Teamwork Graph is asked only as the person looking, from Atlassian: when they open the panel on a root cause from
   your monitoring, and when they file the rollback request. Each answer holds only what that person can see, so it is
   never stored, and the investigation's own comment never carries it. The rollback request's description keeps the
@@ -237,7 +247,7 @@ Jira calls anything.
   panel's demos are the sample outage alone (no drills, no Moriarty), and the Rovo agent and MCP have 5 tools, without
   the drill. Settings keep no store but Sherlog's demo store: any other URL is refused, on the server too, with "This
   edition reads no store over the internet: send incidents to its alert intake (Sherlog settings) from Alertmanager
-  or scripts/push-incident.mjs." A Loki URL is refused the same way. With no store of your own there is no deploy
+  or scripts/push-incident.mjs." A Loki URL, or Datadog, is refused the same way. With no store of your own there is no deploy
   check.
 - **How incidents get in: the alert intake.** This edition's settings page opens with it, as its way in
   ([how](SETUP.md#store-not-reachable-from-the-internet)): Alertmanager or Grafana alerting POST their alert groups to its

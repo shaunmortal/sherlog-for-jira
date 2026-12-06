@@ -6,7 +6,7 @@ intake or the push script; the resolve gate, if you want it, keeps incidents ope
 deploy guard, if you want it, holds a deploy of the culprit until then. How each part works inside is in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Contents:** [Connect your monitoring](#connect-your-monitoring) · [Limits today](#limits-today) ·
+**Contents:** [Connect your monitoring](#connect-your-monitoring) · [Or connect Datadog](#or-connect-datadog) · [Limits today](#limits-today) ·
 [Store not reachable from the internet?](#store-not-reachable-from-the-internet) ·
 [Keep incidents open until the fix is verified](#optional-keep-incidents-open-until-the-fix-is-verified) ·
 [Hold the culprit's deploy until then](#optional-hold-the-culprits-deploy-until-the-fix-is-verified)
@@ -66,14 +66,76 @@ deploy guard, if you want it, holds a deploy of the culprit until then. How each
   ([how it was measured, and why it is off](ACCURACY.md#nothing-stands-out)). Turn it on only where your incidents' start times
   are exact.
 
+## Or connect Datadog
+
+In **Where your metrics are**, pick **Datadog** instead of a store. Sherlog reads the same four signals of each
+service from Datadog's metrics API (`GET /api/v1/query`) into the same 10 minutes of 5-second readings a store gives,
+so the investigation, the checks and the fix check are the same ([`src/datadog.js`](../src/datadog.js)).
+- **Datadog site:** the one in your Datadog address: `datadoghq.com` for app.datadoghq.com, `us3.datadoghq.com`,
+  `us5.datadoghq.com`, `datadoghq.eu`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com`, `ddog-gov.com` or
+  `us2.ddog-gov.com`. Sherlog reads `https://api.<site>`, approved in Atlassian's dialog under its own name, so it does
+  not replace a store's or Loki's approval.
+- **API key and application key.** The API key from Organization Settings, API Keys; an application key from
+  Organization Settings, Application Keys. The application key needs one scope, `timeseries_query` (the permission
+  Datadog's API names for querying metrics): make a scoped key with only that. Both are kept as Forge secrets, sent
+  only to Datadog, in its `DD-API-KEY` and `DD-APPLICATION-KEY` headers, and never sent back to the page, which says
+  only that each is saved. Picking a store again, or the demo store, deletes them.
+- **Service tag:** `service`, where Unified Service Tagging puts each service's name on its traces and its containers'
+  metrics.
+- **The four queries,** each a Datadog metric query returning one series per service: `$service` is replaced by the
+  service tag, so `by {$service}` groups by it. The defaults read what an APM and Agent setup sends:
+
+  | Reading | Default query |
+  |---|---|
+  | Latency, ms | `avg:trace.http.request{*} by {$service} * 1000` (APM's latency distribution, in seconds) |
+  | Error rate | `default_zero(sum:trace.http.request.errors{*} by {$service}.as_count()) / sum:trace.http.request.hits{*} by {$service}.as_count()` |
+  | CPU, % of a core | `sum:container.cpu.usage{*} by {$service} / 10000000` (the Agent's container check, in nanocores) |
+  | Memory, MB | `sum:container.memory.usage{*} by {$service} / 1048576` (bytes) |
+
+  `http.request` is a span name: put yours (`servlet.request`, `express.request`, `flask.request`, `rack.request`…),
+  and narrow `{*}` to your system, such as `{env:prod}`, since Sherlog reads at most 80 services. `p95:` in place of
+  `avg:` reads the 95th percentile; the benchmarks measured mean latency. A service with no error at all in the 10
+  minutes has no error series in Datadog, so it is read without an error rate, as a store without that metric is.
+  A series with no service tag (a container without Unified Service Tagging) is no service's and is left out.
+- **Versions query (optional):** `sum:trace.http.request.hits{*} by {$service,version}.as_count()`, the requests each
+  version of each service served. After a verdict Sherlog reads it for the hour before the outage and names a version
+  of that service first seen in the last 30 minutes of it: "email version 1.5.0 served its first request at 14:03
+  UTC, 5 minutes before the outage began (Datadog APM's version tag): roll back that deploy." This is how Datadog's
+  own Deployment Tracking tells versions apart: the `version` tag of Unified Service Tagging, "expected to change with
+  each new application deployment", and the time a version's traces were first seen. With no `version` tag, or no
+  request from the service in the half hour before, it says nothing. Leave the query empty to look for none.
+- **Which service calls which (optional):** JSON, each service and the services it calls, as your APM service map
+  shows them. Sherlog does not read a call graph from Datadog. Without one it still finds the service that went
+  wrong, but cannot tell a cause from a service it slowed down (85.3% against 88.1% with the graph, on the same 252
+  outages read from a store: [ACCURACY.md](ACCURACY.md#from-your-monitoring-on-metrics-alone)).
+- **Test connection** reads the 10 minutes that ended a minute ago and lists the services by their tag, how many
+  services each query found, and names a query that found none. A refusal is said in words: 401 or 403, check both
+  keys, that they are from this site, and the application key's `timeseries_query` scope; 400, Datadog's own words
+  about the query; 429, when Datadog's rate limit resets; 5xx, try again in a minute.
+- **When a run reads it.** Datadog's newest points arrive after a delay, so a run waits until a minute after its 10
+  minutes end before reading them (at most a minute), and the fix check and Test connection read the 10 minutes that
+  ended a minute ago. Datadog's monitors are not read: a new incident's 10 minutes end when it was created, and the
+  panel says so. A run gives up on Datadog when its four queries take over 2 minutes.
+- **Cost and rate limits.** Sherlog only reads: it sends Datadog no metric, event or host. A run makes 5 queries
+  (the four, then the versions query if there is one), a fix check 8, Test connection 4. Datadog rate-limits its query API per
+  organization and states the limit in each answer's `X-RateLimit-*` headers rather than publishing one; Sherlog
+  does not retry a 429, it says when the limit resets.
+
 ## Limits today
 
-- Prometheus-compatible stores only.
+- A Prometheus-compatible store or Datadog. From Datadog: its metrics API only (no monitors, service map or logs), and
+  service names as Sherlog's engine reads them, lower-case letters, digits and hyphens: a service tagged otherwise is
+  refused, by name.
 - To be read by Sherlog itself, the store must be reachable from the internet. Otherwise, push its 10 minutes
   ([below](#store-not-reachable-from-the-internet)).
 - 2 to 80 services.
-- A gap longer than one reading is refused rather than invented.
-- The deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
+- A gap longer than one reading is refused rather than invented. Datadog's points come every 10 to 15 s (APM's trace
+  metrics every 10 s, the Agent's checks every 15 s): the 5-second readings between two points are filled with a
+  straight line, up to 30 s apart, so a sharp change reads as a ramp over 2 or 3 readings
+  ([what that changes](ACCURACY.md#read-from-datadog)).
+- From Datadog, the deploy named is a version first seen in the 30 minutes before the outage: a return to a version
+  that served in the half hour before it is not seen, nor a deploy that kept its version.
+- From a store, the deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
   config-only change and anything outside Kubernetes are not seen.
 - The Teamwork Graph line needs deployments sent to Jira ([how it is matched](ARCHITECTURE.md#teamwork-graph-the-deploy-and-pull-request)). It
   reads 10 work items and the first 25 deployments and pull requests of each, so a deploy whose work item was last

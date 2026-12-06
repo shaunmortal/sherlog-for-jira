@@ -67,6 +67,24 @@ the no-AI rankings, the first look and "nothing stands out" read metrics only. C
 ([`test/eval-app-logs.test.js`](../test/eval-app-logs.test.js)): the app reads the engine's own log lines up to the
 moment Claude's tools read to, so its logs tool answers as on the engine's documents.
 
+## Read from Datadog
+
+Every figure here was measured on the Prometheus path: the benchmark outages served from a Prometheus-shaped store,
+or the engine of record's own documents. Settings can read Datadog instead ([how](SETUP.md#or-connect-datadog)), into
+the same document: the same four signals of each service on the same 120 readings of 5 seconds, so the same engine,
+checks and calibration apply. [`test/datadog.test.js`](../test/datadog.test.js) checks that the recorded team store's
+numbers, sent in the answer shape Datadog's API documents, make exactly the engine of record's document. **No
+Datadog-native benchmark was run:** no outage was read from a real Datadog account, and what "how sure" means was not
+measured there. What differs, unmeasured:
+- Datadog's points come every 10 to 15 s, and the 5-second readings between two of them are a straight line. A step
+  between two points reads as a ramp over 2 or 3 readings, so the alarm can fire up to one point (10 to 15 s) away
+  from where 5-second readings put it. Filled-in readings also vary less than measured ones, so a healthy baseline's
+  spread is narrower and a change scores a higher z than the same change read every 5 s. A store's presets smooth
+  more than this already (`rate()` over 4 minutes).
+- The default queries read APM's trace metrics and the Agent's container check, not the HTTP server and process
+  metrics of the benchmark systems. Latency is the mean by default, as it was measured.
+- Sherlog reads no call graph from Datadog: without one typed in settings, the measured figure is 85.3%, not 88.1%.
+
 ## A failed run is not an answer
 
 13 runs from metrics alone and 45 with logs failed with no answer: the call to
