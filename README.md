@@ -250,7 +250,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,455 tests, no login
+npm test                                            # 4,456 tests, no login
 npx playwright install chromium && npm run test:e2e # the browser checks: axe-core, light and dark, 320 px
 forge login
 forge register                                      # gives this copy its own app id
