@@ -2,7 +2,7 @@
 // whose code tool (Bitbucket, GitHub or GitLab, connected to Jira) sends deployments to Jira. Asked only as the person
 // looking, when they open the panel and when they file the rollback request; never stored, never asked by the
 // investigation itself (the queue consumer has no user to ask as). A site without that data gets nothing back, and
-// the verdict shows what it showed before: the kube-state-metrics line of src/deploys.js, or none.
+// the verdict shows what it showed before: the store's deploy line (src/deploys.js), or none.
 //
 // What this relies on, quoted from Atlassian's documentation:
 // - "The Teamwork Graph API is available through Forge's Preview release phase."

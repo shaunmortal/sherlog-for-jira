@@ -7,6 +7,7 @@ import { DATADOG_KEY_WORDS, DEMO_URL, LOG_TEMPLATE, METRICS, TEMPLATE, datadogAp
 import { NO_STORE } from '../edition.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 import { MAX_LINES, PER_SERVICE_LINES } from '../loki.js';
+import { sourcesLine } from '../deploys.js';
 import { MAX_LOG_CHARS } from '../engine/incident.js';
 import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 import { GateSetup } from './gate-setup.jsx';
@@ -24,8 +25,9 @@ import { RecordKey } from './record.jsx';
       gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null, noEgress?: boolean,
       gate?: import('./gate-setup.jsx').Gate | null }} SettingsAnswer
     @typedef {{ error?: string, lines?: number, services?: string[] }} LogsAnswer
+    @typedef {{ kind: string, words: string, found: boolean | null }} ChangeSource
     @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[], logs?: LogsAnswer,
-      found?: Record<string, string[]> }} TestAnswer
+      changes?: ChangeSource[], found?: Record<string, string[]> }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
 
 const PRETTY = (config) => JSON.stringify(config, null, 2);
@@ -166,7 +168,7 @@ function App() {
   const urlProblem = checked ? problems.url : null;
   const lokiUrlProblem = checked ? problems.lokiUrl : null;
   const lokiQueryProblem = checked ? problems.lokiQuery : null;
-  const jsonProblem = checked || !parsed ? problems.config ?? problems.queries ?? problems.deploy_label : null;
+  const jsonProblem = checked || !parsed ? problems.config ?? problems.queries ?? problems.deploy_label ?? problems.app_names : null;
   const showJson = advanced || !chosen || !!jsonProblem;
   const label = parsed?.service_label ?? '';
 
@@ -237,7 +239,8 @@ function App() {
       appearance: r.logs?.error || (r.found && METRICS.some((m) => !r.found[m].length)) ? 'warning' : 'success',
       title: `Connected: ${r.services.length} services`,
       text: (r.alarm ? `An alarm is firing now. Most abnormal: ${r.abnormal.join(', ')}.` : 'No alarm in the last 10 minutes: all quiet.')
-        + foundWords(r.found) + logsWords(r.logs),
+        + foundWords(r.found) + logsWords(r.logs)
+        + (r.changes ? ` To name the deploy to roll back, Sherlog looks for each of these. ${sourcesLine(r.changes)}` : ''),
     });
   };
   /** Fill "calls" from the store's own service-graph metrics, for the admin to read before saving. */
@@ -384,9 +387,12 @@ function App() {
             <Text size="small">
               Fills "calls" from your store's own service-graph metrics (an OpenTelemetry or Tempo service graph, or
               Istio), for you to read before saving. With no "calls" saved, Sherlog looks for them at every run.
-              After a verdict it also asks your store whether that service was deployed just before the outage
-              (kube-state-metrics, a Deployment of the same name). If yours are named otherwise, set "deploy_label"
-              to the kube_replicaset_labels label that holds the service name.
+              After a verdict it also asks your store what changed that service just before the outage: a new
+              ReplicaSet (kube-state-metrics, a Deployment of the same name), an Argo CD sync, a Flux revision or a
+              Helm release revision, each only if your store has its metrics. If your Deployments are named otherwise,
+              set "deploy_label" to the kube_replicaset_labels label that holds the service name; if an Application,
+              Flux object or release is, map each service to it in "app_names", such as{' '}
+              {'"app_names": {"checkout": "shop-checkout"}'}.
             </Text>
           </Stack>
           <Stack space="space.050">

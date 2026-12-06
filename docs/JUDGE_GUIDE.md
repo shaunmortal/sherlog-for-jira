@@ -35,7 +35,8 @@ site.
 | 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
 | 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
 | 10. Go back to **Apps → Sherlog**. | How Sherlog has done on the site, in four tiles: **Accuracy here** (right of the verdicts judged by the team's word, a fix check or a lab rollback; under 10 judged it says too few to say yet, from 10 on it gives a Wilson 95% interval), **Incident to verdict** (the median from the incident's creation in Jira, and the slowest), **Handed to a person** and **Fixes verified** (with the rollbacks requested). Then the services named as root cause more than once, and every run on the site, one row each, each cell in words: what ran, the verdict, the proof or why there is none yet (**No rollback yet**, **Handed to a person**), the team's word (**Not judged yet**), the review. |
-| 11. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
+| 11. On a Jira dashboard: open **Dashboards** in Jira's top bar, open a dashboard you can edit (or click **Create dashboard**), click **Edit**, then **Add gadget**, search for **Sherlog**, and click **Add** beside **Sherlog: how incidents are going**. To count one project only, open the gadget's menu, click **Edit**, pick it under **Project** and click **Save**. | The same four tiles in a few words each, such as **3 of 3 right · Accuracy here · Too few to say yet: under 10 judged**, then **Waiting on a fix check: INC-12, INC-15**, each a link: the open incidents whose answer from monitoring has no verified fix yet (the demo incident from step 2 is listed until step 5's **Verify the fix**). |
+| 12. The same loop on any new incident (needs a Jira admin): open **Apps → Sherlog settings**, click **Use the demo store**, then **Save**, and create a work item of type Incident, or label one `incident`. | Sherlog investigates it by itself. **Request a rollback** files a linked Change; then **Verify the fix**, or move the Change to Done and Sherlog checks by itself within a few minutes. |
 
 <table>
 <tr>
@@ -167,8 +168,13 @@ How we know the tests would catch a mistake:
   (`src/deploy-guard.js`) and the secret, count and address helpers it shares with the intake: 258 of 258 caught
   (100%), two of them by a timeout. Run on its own against `test/record-chain.test.js`, `test/record.test.js` and
   `test/deploy-guard.test.js`, the incident record (`src/record-chain.js`, `src/record-words.js`, `src/record.js`):
-  394 of 394 caught (100%), one of them by a timeout.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.7% of functions. The pages are
+  394 of 394 caught (100%), one of them by a timeout. Run on its own against `test/deploys.test.js`,
+  `test/deploy-kinds.test.js`, `test/demo-store.test.js`, `test/teamwork-graph.test.js` and `test/verdict-words.test.js`,
+  the deploy named from the store, a new ReplicaSet, an Argo CD sync, a Flux or a Helm revision (`src/deploys.js`): 474
+  of 476 caught (99.6%), 278 of them by a timeout (the tests build each series with the module's own step and
+  look-back, so a changed constant makes them run on for minutes). Of the 2 left, one swaps an empty list for one that
+  the next line filters away, which reads the same, and a test added since catches the other.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.4% of branches, 99.7% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -214,15 +220,16 @@ and Jira draws each with Atlassian's own code. Three checks, each with its limit
   person; nothing stands out; a verdict outside its measured record; a run that failed; not investigated yet, with
   monitoring connected; a real incident; and a record not intact), with its how sure, each tab, **Investigate
   again** with the earlier runs, the demos and the sign-off form opened; the side glance in 3 states; the dashboard
-  with investigations and with none; and the settings page for a store to connect, the demo store, the Forge-only
-  edition and Datadog, each with the resolve gate, the alert intake, the deploy guard and the site's public key, a
-  preset picked, the queries as JSON, a new intake secret shown, and the deploy guard's secret shown and set to fail
-  closed: 31 states, and the journey's 6 below.
+  with investigations and with none; the dashboard gadget with its figures and incidents waiting on a fix check, and
+  with none finished, and its edit view, a project picked and saved; and the settings page for a store to connect, the
+  demo store, the Forge-only edition and Datadog, each with the resolve gate, the alert intake, the deploy guard and the site's public key, a preset picked,
+  the queries as JSON, a new intake secret shown, and the deploy guard's secret shown and set to fail closed: 35
+  states, and the journey's 6 below.
 - *What is checked.* axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on each of
-  the 37 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
+  the 41 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
   code on the settings page, whose background axe reports partly covered (Atlassian's text on its neutral background:
   12.7:1 in light and 9.0:1 in dark by the token values), and the toggles, each with two labels as Atlassian's Toggle
-  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 31 of the states, a layout
+  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 35 of the states, a layout
   audit of every element and line of text: nothing makes the page scroll sideways or runs past its edge, nothing is cut
   off, and no words or controls lie over each other. A table may scroll sideways in a box of its own, as WCAG 1.4.10
   allows for data tables. And a journey clicks the real buttons, found by their accessible names, from **Create a

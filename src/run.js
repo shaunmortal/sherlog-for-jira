@@ -216,13 +216,13 @@ export async function withLogs(store, doc, guard, end, get, clock) {
   }
 }
 
-/** After the verdict: whether the service it names (the answer, else the first suspect) was deployed shortly before
-    the outage began, from the same store (src/deploys.js) or Datadog's version tag (src/datadog.js). Null when it cannot
-    say; never fails the run. */
+/** After the verdict: what changed the service it names (the answer, else the first suspect) shortly before the outage
+    began, from the same store (src/deploys.js): a new ReplicaSet, an Argo CD sync, a Flux revision or a Helm release
+    revision; or from Datadog, a version first seen (src/datadog.js). Null when it cannot say; never fails the run. */
 function deployFor(store, verdict, began, end, get) {
   const service = verdict?.answer ?? verdict?.causes?.[0]?.service;
   if (!service) return null;
-  return store.datadog ? deployOfDatadog(store.datadog, service, began, end, get) : deployOf(store.url, service, began, end, get, store.config?.deploy_label);
+  return store.datadog ? deployOfDatadog(store.datadog, service, began, end, get) : deployOf(store.url, service, began, end, get, store.config ?? {});
 }
 
 /** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. Before each of Claude's rounds the

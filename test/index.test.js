@@ -259,6 +259,86 @@ test("the runs' own times order them, should a row in the index lag behind its r
   assert.deepEqual((await call('dashboard')).runs.map((r) => r.issueKey), ['INC-1', 'INC-2']);
 });
 
+// --- the dashboard gadget: the same runs' figures, for one project or every project ---------------------------------
+
+/** Jira's search as the viewer sees it: every issue asked about, each in an open status but those in `resolved`. */
+const withStatus = (resolved = []) => (path) => {
+  const keys = decodeURIComponent(String(path)).match(/key in \(([^)]*)\)/)?.[1].split(',') ?? [];
+  return ok({ issues: keys.map((key) => ({ key, fields: { summary: key, created: '2026-11-30T23:00:00.000+0000',
+    status: { name: resolved.includes(key) ? 'Resolved' : 'In Progress', statusCategory: { key: resolved.includes(key) ? 'done' : 'indeterminate' } } } })) });
+};
+/** A finished answer from the team's monitoring on `key`, kept at `at`, with its row in the index. */
+function answeredAt(key, at, extra = {}) {
+  store.set(`run:${key}`, { phase: 'done', kind: 'monitoring', updatedAt: at, verdict: { answer: 'payment', causes: [{ service: 'payment', confidence: 0.9 }] }, ...extra });
+  store.set(`run-times/${key}`, { updatedAt: at });
+}
+
+test("the gadget gives the dashboard's figures for the project picked, and its open incidents waiting on a fix check", async () => {
+  store.set(FILLED, { runs: 0 });
+  answeredAt('INC-1', 6); // waiting on its fix check, open
+  answeredAt('INC-2', 5); // waiting, but resolved in Jira
+  answeredAt('INC-3', 4, { fixCheck: { cleared: true } }); // its fix verified
+  answeredAt('INC-5', 3, { fixCheck: { cleared: false, partly: true } }); // only the symptoms stopped: still waiting
+  answeredAt('OPS-1', 2); // another project's
+  keptAt('INC-4', 1); // a sample: no monitoring to read again
+  const asked = [];
+  jira = async (path, opts, as) => { asked.push({ path: decodeURIComponent(String(path)), as }); return withStatus(['INC-2'])(path); };
+
+  const got = await call('gadget', { project: 'INC' });
+
+  assert.deepEqual([got.project, got.waiting, got.more, got.finished], ['INC', ['INC-1', 'INC-5'], 0, 5]);
+  assert.deepEqual(got.tiles, [
+    { label: 'Accuracy here', value: '1 of 1 right', brief: 'Too few to say yet: under 10 judged' },
+    { label: 'Incident to verdict (median)', value: 'No incidents timed yet', brief: 'From creation in Jira to the verdict' },
+    { label: 'Handed to a person', value: '0 of 5', brief: 'Named the cause on its own in 5' },
+    { label: 'Fixes verified', value: '1 of 2', brief: "After the team's rollback" },
+  ]);
+  // asked as the person looking, with each issue's status: the open check the deploy guard makes
+  assert.deepEqual(asked.map((a) => a.as), ['user']);
+  assert.match(asked[0].path, /&fields=summary,created,status&/);
+  // every project when none is picked
+  assert.deepEqual((await call('gadget', {})).waiting, ['INC-1', 'INC-5', 'OPS-1']);
+  assert.deepEqual((await call('gadget', { project: null })).finished, 6);
+});
+
+test('the gadget lists at most 10 incidents waiting on a fix check, newest first, and counts the rest', async () => {
+  store.set(FILLED, { runs: 0 });
+  for (let i = 1; i <= 12; i += 1) answeredAt(`INC-${i}`, i);
+  jira = async (path) => withStatus()(path);
+  const got = await call('gadget', { project: 'INC' });
+  assert.deepEqual([got.waiting, got.more], [['INC-12', 'INC-11', 'INC-10', 'INC-9', 'INC-8', 'INC-7', 'INC-6', 'INC-5', 'INC-4', 'INC-3'], 2]);
+});
+
+test('the gadget refuses a project Jira could not have, and says when its investigations cannot be read', async (t) => {
+  const logged = t.mock.method(console, 'error', () => {});
+  let asked = 0;
+  jira = async () => { asked += 1; return ok({}); };
+  for (const project of ['inc', 'INC-1', 'I', 7, '']) {
+    assert.deepEqual(await call('gadget', { project }), { error: 'This gadget names no project Jira has. Edit it to pick one.' }, String(project));
+  }
+  assert.equal(asked, 0);
+  store.set(FILLED, { runs: 0 });
+  answeredAt('INC-1', 1);
+  jira = async () => ok({}, 503);
+  assert.deepEqual(await call('gadget', { project: 'INC' }), { error: 'Sherlog could not read its investigations right now. Try again in a minute.' });
+  assert.match(String(logged.mock.calls[0].arguments[1]), /Jira search answered 503/);
+});
+
+test("the gadget's edit view lists the projects the person can view, as them", async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let asked;
+  jira = async (path, opts, as) => {
+    asked = { path: String(path), as };
+    return ok({ values: [{ id: '1', key: 'INC', name: 'Incidents' }, { id: '2', key: 'OPS', name: 'Operations' }] });
+  };
+  assert.deepEqual((await call('gadget:projects')).projects, [{ label: 'Incidents (INC)', value: 'INC' }, { label: 'Operations (OPS)', value: 'OPS' }]);
+  assert.deepEqual(asked, { path: '/rest/api/3/project/search?action=view&orderBy=name&maxResults=50', as: 'user' });
+  jira = async () => ok({}, 403);
+  assert.deepEqual(await call('gadget:projects'), { error: 'Jira answered 403 for your projects.' });
+  jira = async () => { throw new Error('socket hang up'); };
+  assert.deepEqual(await call('gadget:projects'), { error: 'Your projects could not be read. Try again in a minute.' });
+});
+
 test('a run is kept with its time in the index, in one write, from its start to its verdict', async (t) => {
   const at = Date.parse('2026-12-05T09:00:00Z');
   t.mock.timers.enable({ apis: ['Date'], now: at });
@@ -553,8 +633,11 @@ test("testing a team's store reads it straight from Atlassian, with its token, s
     asked.push({ url, auth: init?.headers?.Authorization });
     const { pathname, searchParams } = new URL(url);
     // GET /api/v1/labels as Prometheus answers it: every label name on the matched series, __name__ among them
+    const query = searchParams.get('query');
+    // the kinds of change a run can name as the deploy: this store has kube-state-metrics' ReplicaSets only
+    const counted = (n) => ({ status: 'success', data: { resultType: 'vector', result: n ? [{ metric: {}, value: [demo.end, String(n)] }] : [] } });
     const answer = pathname.endsWith('/labels') ? { status: 'success', data: ['__name__', 'instance', 'job', 'service'] }
-      : demo.answers[searchParams.get('query')];
+      : query?.startsWith('count(') ? counted(query === 'count(kube_replicaset_created)' ? 42 : 0) : demo.answers[query];
     return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
   };
   const realNow = Date.now;
@@ -564,16 +647,18 @@ test("testing a team's store reads it straight from Atlassian, with its token, s
     assert.equal(found.services.length, 11);
     assert.equal(found.alarm, true);
     assert.deepEqual(found.labels, ['instance', 'job', 'service']);
+    assert.deepEqual(found.changes.map((c) => [c.kind, c.found]), [['replicaset', true], ['argocd', false], ['flux', false], ['helm', false]]);
   } finally {
     Date.now = realNow;
   }
-  assert.equal(asked.length, 5); // the labels, then the four metric queries
+  assert.equal(asked.length, 9); // the labels, the four metric queries, then whether each kind of change is there
   assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/') && a.auth === 'Bearer t0k'));
   const labels = new URL(asked[0].url);
   assert.equal(labels.pathname, '/api/v1/labels');
   assert.deepEqual(labels.searchParams.getAll('match[]'), Object.values(demo.queries).sort());
   assert.deepEqual([labels.searchParams.get('start'), labels.searchParams.get('end')], [String(demo.end - 3600), String(demo.end)]);
-  assert.ok(asked.slice(1).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?')));
+  assert.ok(asked.slice(1, 5).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?')));
+  assert.ok(asked.slice(5).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query?') && a.url.includes('count')));
 });
 
 test('a store whose queries fail still lists its labels, so the admin can pick the one the queries should group by', async (t) => {

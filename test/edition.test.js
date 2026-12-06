@@ -32,7 +32,12 @@ const DRILL = ['start-sherlog-drill', 'act-drill']; // the Rovo drill action and
 test('HAS_DEFINED_EGRESS: the edition declares no external permission at all, so no fetch, no configurable egress', () => {
   assert.deepEqual(keysUnder(EDITION, 'permissions'), ['scopes']);
   assert.doesNotMatch(EDITION, /^\s*(external|fetch|backend|client|configurable):/m);
-  assert.doesNotMatch(EDITION, /https?:\/\//, 'no address of any host');
+  // no address of any host, but the dashboard gadget's thumbnail: "The absolute URL of the icon that's displayed next to
+  // the gadget's name and description in the list of gadgets that can be added to a dashboard" (Forge's
+  // jira:dashboardGadget reference), which Jira draws and the app never fetches: the reference's own example icon
+  const THUMBNAIL = '      thumbnail: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg';
+  assert.deepEqual([...EDITION.matchAll(/^.*https?:\/\/.*$/gm)].map((m) => m[0]), [THUMBNAIL], 'no other address of any host');
+  assert.ok(moduleBlock(EDITION, 'jira:dashboardGadget').split('\n').includes(THUMBNAIL), "it is the gadget's thumbnail");
   assert.match(MAIN, /^ {2}external:$/m, 'the full edition still declares its egress, so this test reads the right file');
 });
 

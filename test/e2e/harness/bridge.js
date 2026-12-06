@@ -1,7 +1,7 @@
 // The browser side of the harness, loaded before a page of src/frontend: Forge's bridge, as @forge/bridge and
 // @forge/react look for it (globalThis.__bridge). Each ForgeDoc the reconciler sends is drawn with React DOM through
-// forge-html.js; each resolver call goes to the test, in Node, through the function it exposes (__sherlogInvoke), with
-// the path the page was opened at, as Forge knows the issue a panel is on. window.__harness tells the test when the
+// forge-html.js; each resolver call, and each call of the view API a page waits on, goes to the test, in Node, through
+// the function it exposes (__sherlogInvoke), with the path the page was opened at, as Forge knows the issue a panel is on. window.__harness tells the test when the
 // page has settled, and what went wrong.
 /* global window, document */
 import { createElement as h, useLayoutEffect } from 'react';
@@ -40,6 +40,10 @@ harness.draw = (doc) => {
   root.render(h(Drawn, { doc, version: harness.reconciled }));
 };
 
+// the view API's calls a page waits on, answered from the test's table as resolvers are: the context Forge gives the
+// page (a dashboard gadget's configuration) under 'view:getContext', and a gadget's edit view saving under 'view:submit'
+const VIEW = { getContext: 'view:getContext', submit: 'view:submit' };
+
 globalThis.__bridge = {
   async callBridge(cmd, data) {
     if (cmd === 'reconcile') {
@@ -50,14 +54,15 @@ globalThis.__bridge = {
       }
       return undefined;
     }
-    if (cmd !== 'invoke') {
+    if (cmd !== 'invoke' && !(cmd in VIEW)) {
       harness.bridged.push(cmd);
       return undefined;
     }
     harness.pending += 1;
     busy();
     try {
-      return await window.__sherlogInvoke(data.functionKey, data.payload ?? null, window.location.pathname);
+      const [key, payload] = cmd === 'invoke' ? [data.functionKey, data.payload] : [VIEW[cmd], data];
+      return await window.__sherlogInvoke(key, payload ?? null, window.location.pathname);
     } finally {
       harness.pending -= 1;
       busy();

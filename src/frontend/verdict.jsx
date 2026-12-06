@@ -60,7 +60,7 @@ function useGraphDeploy(run) {
 }
 
 /** Under the next step: the checks the verdict passed, then the deploy Teamwork Graph shows with its pull request, and
-    the deploy kube-state-metrics shows, or that there was none. */
+    the change the store shows (src/deploys.js), or that there was none. */
 export function VerdictChecks({ run }) {
   const graph = useGraphDeploy(run);
   return (

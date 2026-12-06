@@ -54,15 +54,19 @@ export function defineDemo(resolver) {
       return { error: err instanceof SherlogError ? err.message : 'The demo incident could not be created. Try again in a minute.' };
     }
   });
-  resolver.define('demo:projects', async () => {
-    try {
-      // ponytail: the first 50 projects by name; a search box if sites with more need it
-      const res = await api.asUser().requestJira(route`/rest/api/3/project/search?action=create&orderBy=name&maxResults=50`, { headers: json });
-      if (!res.ok) return { error: `Jira answered ${res.status} for your projects.` };
-      return { projects: ((await res.json()).values || []).map((p) => ({ label: `${p.name} (${p.key})`, value: p.key })) };
-    } catch (err) {
-      console.error('sherlog projects failed', err);
-      return { error: 'Your projects could not be read. Try again in a minute.' };
-    }
-  });
+  resolver.define('demo:projects', projectsResolver('create'));
 }
+
+/** A resolver listing projects to pick from, as {label, value} options, by name: those the person can `action` in
+    Jira's words ("create" work items in, or "view"), asked as them. */
+export const projectsResolver = (action) => async () => {
+  try {
+    // ponytail: the first 50 projects by name; a search box if sites with more need it
+    const res = await api.asUser().requestJira(route`/rest/api/3/project/search?action=${action}&orderBy=name&maxResults=50`, { headers: json });
+    if (!res.ok) return { error: `Jira answered ${res.status} for your projects.` };
+    return { projects: ((await res.json()).values || []).map((p) => ({ label: `${p.name} (${p.key})`, value: p.key })) };
+  } catch (err) {
+    console.error('sherlog projects failed', err);
+    return { error: 'Your projects could not be read. Try again in a minute.' };
+  }
+};

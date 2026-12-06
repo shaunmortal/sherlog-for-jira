@@ -368,3 +368,24 @@ test("Test connection says what Loki gave, or that it could not be read; a refus
     text: 'Atlassian did not allow the connection (The admin cancelled the dialog). Only a Jira admin can approve it.' });
   assert.deepEqual(calls.map((c) => c.key), ['settings:get', 'gate:projects', 'intake:get', 'guard:get', 'record:key']);
 });
+
+test('Test connection says which kinds of change Sherlog can name as the deploy: each found, not found, or not read', async () => {
+  const changes = [{ kind: 'replicaset', words: 'Kubernetes ReplicaSets', found: true }, { kind: 'argocd', words: 'Argo CD sync metrics', found: true },
+    { kind: 'flux', words: 'Flux revisions', found: false }, { kind: 'helm', words: 'Helm release revisions', found: null }];
+  answer({ 'settings:get': TEAM_SETTINGS, 'settings:test': { services: ['api', 'db'], alarm: false, labels: [], changes } });
+  const page = await openPage('settings');
+  await page.click('Test connection');
+  assert.deepEqual(page.messages().at(-1), { title: 'Connected: 2 services', appearance: 'success',
+    text: 'No alarm in the last 10 minutes: all quiet. To name the deploy to roll back, Sherlog looks for each of these. Kubernetes '
+      + 'ReplicaSets: found. Argo CD sync metrics: found. Flux revisions: not found. Helm release revisions: could not be read.' });
+  assert.match(page.text(), /an Argo CD sync, a Flux revision or a Helm release revision, each only if your store has its metrics\./);
+});
+
+test('a mapping of services to the names they are deployed under that cannot work is shown beside the queries, and nothing is sent', async () => {
+  answer({ 'settings:get': { ...TEAM_SETTINGS, config: { ...TEMPLATE, app_names: { api: 'Shop API' } } } });
+  const page = await openPage('settings');
+  await page.click('Save');
+  assert.deepEqual(page.texts('ErrorMessage'), ['"app_names" must map each service to the name of its Argo CD Application, Flux Kustomization '
+    + 'or HelmRelease, or Helm release, in lower case, such as {"checkout": "shop-checkout"}.']);
+  assert.ok(!calls.some((c) => c.key === 'settings:save'));
+});

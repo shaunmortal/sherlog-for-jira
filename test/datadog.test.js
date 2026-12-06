@@ -9,7 +9,7 @@ import { DATADOG_GAPS, LAG_SECONDS, READ_BUDGET_MS, datadogUrl, deployOfDatadog,
   versionStarted } from '../src/datadog.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
 import { readDoc } from '../src/engine/incident.js';
-import { LOOK_BACK_MINUTES, beganAt, deployLine, deployedWhen } from '../src/deploys.js';
+import { LOOK_BACK_MINUTES, beganAt, changeToUndo, deployLine, deployedWhen } from '../src/deploys.js';
 import { onsetLine } from '../src/onset.js';
 import { checkDatadog, readStore, runStore, verifyStoreFix } from '../src/run.js';
 import { DATADOG_QUERIES, DATADOG_VERSIONS } from '../src/settings.js';
@@ -253,7 +253,7 @@ test("the deploy is read from the versions query over the hour before the outage
     return versionsAnswer([['email', 'v41', BEGAN - 3600], ['email', 'v42', BEGAN - 420], ['cart', 'v9', BEGAN - 60], ['email', 'v42', BEGAN - 300]]);
   };
   const dd = { ...ONE, versions: DATADOG_VERSIONS };
-  assert.deepEqual(await deployOfDatadog(dd, 'email', BEGAN, END, get), { source: 'datadog', service: 'email', began: BEGAN, at: BEGAN - 420, version: 'v42' });
+  assert.deepEqual(await deployOfDatadog(dd, 'email', BEGAN, END, get), { kind: 'datadog', service: 'email', began: BEGAN, at: BEGAN - 420, version: 'v42' });
   assert.deepEqual(asked, [{ from: String(BEGAN - 3600), to: String(END), query: 'sum:trace.http.request.hits{*} by {service,version}.as_count()' }]);
   assert.deepEqual(await deployOfDatadog(dd, 'cart', BEGAN, END, get), null, 'cart served nothing before its version: Datadog cannot say');
   assert.deepEqual(await deployOfDatadog(dd, 'payment', BEGAN, END, get), null);
@@ -284,17 +284,19 @@ test('a version is first seen at its first request in any of its series; a serie
     served(['service:email'], pointsEvery(20, () => 9, { from: BEGAN - 120, to: END })), // no version tag
   ]);
   assert.deepEqual(await deployOfDatadog({ ...ONE, versions: DATADOG_VERSIONS }, 'email', BEGAN, END, async () => answer),
-    { source: 'datadog', service: 'email', began: BEGAN, at: BEGAN - 600, version: 'v2' });
+    { kind: 'datadog', service: 'email', began: BEGAN, at: BEGAN - 600, version: 'v2' });
 });
 
 test("the deploy line says the version, when it first served and that it is Datadog's version tag; or that none was new", () => {
-  const deploy = { source: 'datadog', service: 'email', began: BEGAN, at: BEGAN - 420, version: 'v42' };
+  const deploy = { kind: 'datadog', service: 'email', began: BEGAN, at: BEGAN - 420, version: 'v42' };
   assert.equal(deployLine({ deploy, verdict: { answer: 'email' } }),
-    "email version v42 served its first request at 22:04 UTC, 7 minutes before the outage began (Datadog APM's version tag): roll back that deploy.");
+    "email started serving version v42 at 22:04 UTC, 7 minutes before the outage began (Datadog APM's version tag): roll back that deploy.");
   assert.equal(deployLine({ deploy: { ...deploy, version: null }, verdict: { answer: 'cart' } }),
-    "email's newest version served its first request at 22:04 UTC, 7 minutes before the outage began (Datadog APM's version tag).");
+    "email started serving a new version at 22:04 UTC, 7 minutes before the outage began (Datadog APM's version tag).");
   assert.equal(deployedWhen({ deploy }, 'email'), '7 minutes before the outage began');
-  assert.equal(deployLine({ deploy: { source: 'datadog', service: 'email', began: BEGAN, at: null } }),
+  assert.equal(changeToUndo({ deploy, verdict: { answer: 'email' } }), 'version v42 of email, first serving requests at 22:04 UTC');
+  assert.equal(changeToUndo({ deploy: { ...deploy, version: null }, verdict: { answer: 'email' } }), 'the new version of email, first serving requests at 22:04 UTC');
+  assert.equal(deployLine({ deploy: { kind: 'datadog', service: 'email', began: BEGAN, at: null } }),
     'No new version of email started in the 30 minutes before the outage began: every version tag Datadog APM saw on its requests then '
     + 'had served requests before (a return to a version that served in the half hour before would not show).');
 });
@@ -318,7 +320,7 @@ test("a new incident's run from Datadog waits for its points, starts at the crea
   assert.match(onsetLine(final.onset), /^Datadog's monitors are not read, so Sherlog read the 10 minutes before the incident was created/);
   assert.equal(final.verdict.answer, 'email');
   assert.equal(final.graph, undefined, 'no call graph looked for: the one in settings is read');
-  assert.deepEqual(final.deploy, { source: 'datadog', service: 'email', began, at: began - 240, version: 'v8' });
+  assert.deepEqual(final.deploy, { kind: 'datadog', service: 'email', began, at: began - 240, version: 'v8' });
   assert.ok(asked.every((url) => url.startsWith('https://api.datadoghq.com/api/v1/query?')), 'no alerts API, no service graph');
   assert.equal(asked.length, 5);
 });

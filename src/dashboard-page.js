@@ -1,7 +1,11 @@
-// The dashboard's resolver: the newest stored runs on the site that the viewer can see in Jira, newest first.
+// The dashboard's resolver: the newest stored runs on the site that the viewer can see in Jira, newest first. And the
+// dashboard gadget's (jira:dashboardGadget, src/frontend/gadget.jsx): the same runs' figures, for one project or all,
+// and the projects to pick from in its edit view.
 import api, { route } from '@forge/api';
 import { kvs, Sort, WhereConditions } from '@forge/kvs';
-import { slim } from './dashboard.js';
+import { gadgetOf, slim } from './dashboard.js';
+import { isProjectKey } from './demo.js';
+import { projectsResolver } from './demo-incident.js';
 import { RUN_TIMES, json, runKey, timeRow } from './shared.js';
 
 const MAX_DASHBOARD_RUNS = 300;
@@ -63,32 +67,56 @@ export async function storedRuns() {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/** The issues among `keys` the person can see, with their summaries and when each was created (ms, or null): Jira's
-    own search, run as them. */
+/** Whether Jira has a work item in a status that is not Done-category: one whose status Jira does not give may be
+    open. The deploy guard's check (src/deploy-guard.js), and the gadget's. */
+export const isOpen = (issue) => issue.fields?.status?.statusCategory?.key !== 'done';
+
+/** The issues among `keys` the person can see, with their summaries, when each was created (ms, or null) and whether
+    it is open (isOpen): Jira's own search, run as them. */
 export async function visibleIssues(keys) {
   const seen = new Map();
   const safe = keys.filter((k) => ISSUE_KEY.test(k));
   for (let i = 0; i < safe.length; i += JQL_BATCH) {
     const jql = `key in (${safe.slice(i, i + JQL_BATCH).join(',')})`;
-    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,created&maxResults=${JQL_BATCH}`, { headers: json });
+    const res = await api.asUser().requestJira(route`/rest/api/3/search/jql?jql=${jql}&fields=summary,created,status&maxResults=${JQL_BATCH}`, { headers: json });
     if (!res.ok) throw new Error(`Jira search answered ${res.status}`);
     for (const issue of (await res.json()).issues || []) {
       const created = Date.parse(issue.fields?.created);
-      seen.set(issue.key, { summary: (issue.fields?.summary || '').trim(), created: Number.isNaN(created) ? null : created });
+      seen.set(issue.key, { summary: (issue.fields?.summary || '').trim(), created: Number.isNaN(created) ? null : created, open: isOpen(issue) });
     }
   }
   return seen;
 }
 
+/** The newest stored runs (storedRuns) on issues the person can see, each with what Jira said of its issue. */
+async function visibleRuns() {
+  const runs = await storedRuns();
+  const visible = await visibleIssues(runs.map((r) => r.issueKey));
+  return runs.filter((r) => visible.has(r.issueKey)).map((r) => ({ ...r, ...visible.get(r.issueKey) }));
+}
+
+const UNREAD = 'Sherlog could not read its investigations right now. Try again in a minute.';
+
 export function defineDashboard(resolver) {
   resolver.define('dashboard', async () => {
     try {
-      const runs = await storedRuns();
-      const visible = await visibleIssues(runs.map((r) => r.issueKey));
-      return { runs: runs.filter((r) => visible.has(r.issueKey)).map((r) => ({ ...r, ...visible.get(r.issueKey) })) };
+      return { runs: await visibleRuns() };
     } catch (err) {
       console.error('sherlog dashboard failed', err);
-      return { error: 'Sherlog could not read its investigations right now. Try again in a minute.' };
+      return { error: UNREAD };
     }
   });
+  // the gadget: its project (from its configuration, null for every project) checked, then the dashboard's runs in it
+  resolver.define('gadget', async ({ payload }) => {
+    const project = payload?.project ?? null;
+    if (project !== null && !isProjectKey(project)) return { error: 'This gadget names no project Jira has. Edit it to pick one.' };
+    try {
+      const runs = (await visibleRuns()).filter((r) => !project || r.issueKey.startsWith(`${project}-`));
+      return { project, ...gadgetOf(runs) };
+    } catch (err) {
+      console.error('sherlog gadget failed', err);
+      return { error: UNREAD };
+    }
+  });
+  resolver.define('gadget:projects', projectsResolver('view'));
 }

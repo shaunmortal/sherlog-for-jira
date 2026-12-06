@@ -7,10 +7,15 @@ export const DEMO_URL = 'https://sherlog-jade.vercel.app/demo/prometheus';
 export const METRICS = ['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'];
 const MAX_URL_CHARS = 500;
 const LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/; // a Prometheus label name
+const KUBERNETES_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/; // what Kubernetes calls an object: safe in a PromQL string
 
 /** Whether `label` can be the optional "deploy_label": the kube_replicaset_labels label that holds a service's
     name, for teams whose Deployments are not named as their services are (src/deploys.js). */
 export const isLabelName = (label) => typeof label === 'string' && LABEL_NAME.test(label);
+
+/** Whether `name` is one Kubernetes could give an object: a ReplicaSet, a namespace, an Argo CD Application, a Flux
+    object or a Helm release (src/deploys.js). */
+export const isKubernetesName = (name) => typeof name === 'string' && KUBERNETES_NAME.test(name);
 
 /** A starting point in common Prometheus names; each query must return one series per service. */
 export const TEMPLATE = {
@@ -39,8 +44,8 @@ export function windowEnd(minutesAgo, nowSeconds = Date.now() / 1000) {
 }
 
 /** A setting refused, with the field it is about (url, config for JSON that does not parse, queries, service_label,
-    deploy_label, lokiUrl, lokiQuery, or Datadog's datadogSite, datadogTag, datadog_<metric>, datadogVersions and
-    datadogCalls), so the settings page shows the reason beside that field. */
+    deploy_label, app_names, lokiUrl, lokiQuery, or Datadog's datadogSite, datadogTag, datadog_<metric>, datadogVersions
+    and datadogCalls), so the settings page shows the reason beside that field. */
 export class SettingsError extends Error {
   constructor(field, message) {
     super(message);
@@ -89,6 +94,13 @@ export function cleanConfig(raw) {
   if (missing.length) throw new SettingsError('queries', `Give a PromQL query for ${missing.join(', ')}.`);
   if (config.deploy_label != null && !isLabelName(config.deploy_label)) {
     throw new SettingsError('deploy_label', '"deploy_label" must be a label name of kube_replicaset_labels, such as label_app_kubernetes_io_name.');
+  }
+  // the name each service is deployed under by Argo CD, Flux or Helm, when it is not its own (src/deploys.js)
+  const names = config.app_names;
+  if (names !== undefined && !(names && typeof names === 'object' && !Array.isArray(names)
+    && Object.entries(names).every(([service, name]) => isKubernetesName(service) && isKubernetesName(name)))) {
+    throw new SettingsError('app_names', '"app_names" must map each service to the name of its Argo CD Application, Flux Kustomization '
+      + 'or HelmRelease, or Helm release, in lower case, such as {"checkout": "shop-checkout"}.');
   }
   return config;
 }

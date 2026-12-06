@@ -37,16 +37,45 @@ deploy guard, if you want it, holds a deploy of the culprit until then. How each
 - **The service label.** After **Test connection**, the label field lists the label names on the series your
   queries read (from the store's `/api/v1/labels`, with the same token). You can still type one that is not listed.
   It shows even when the queries fail, so you can pick the label they should group by.
-- **Checked field by field.** A missing URL, JSON that does not parse, a missing query or a bad `deploy_label` is
-  shown beside the field it is about, in words that say what to fix, before anything is sent.
+- **Checked field by field.** A missing URL, JSON that does not parse, a missing query, a bad `deploy_label` or
+  `app_names` is shown beside the field it is about, in words that say what to fix, before anything is sent.
 - **Optionally, `calls`: which service calls which.** **Find who calls whom** fills it from your store's own
   service-graph metrics (`traces_service_graph_request_total` from an OpenTelemetry or Tempo service graph, or Istio's
   `istio_requests_total`) for you to read before saving. With none saved, Sherlog looks for them at every run and says
   the graph was found, not given. Without a graph it still finds the service that went wrong, but cannot tell a cause
   from a service it slowed down.
-- **Optionally, `deploy_label`.** Sherlog matches a service to a Kubernetes Deployment of the same name. If yours are
-  named otherwise, give the `kube_replicaset_labels` label that holds the service name, for example
-  `label_app_kubernetes_io_name`.
+- **The deploy to roll back: what to enable.** After a verdict Sherlog asks the store what changed the named service
+  in the 30 minutes before the outage began (or the minute after), and names the change closest to the start. It
+  looks for four kinds, each only where your store has its metric, one query each, all at once
+  ([`src/deploys.js`](../src/deploys.js)). **Test connection** says which it found, such as "Argo CD sync metrics:
+  found. Flux revisions: not found."
+  - **A new ReplicaSet** (kube-state-metrics, in kube-prometheus-stack by default): `kube_replicaset_created` of the
+    ReplicaSets the service's Deployment owns (`kube_replicaset_owner`). If your Deployments are named otherwise,
+    set `deploy_label` to the `kube_replicaset_labels` label that holds the service name, such as
+    `label_app_kubernetes_io_name` (kube-state-metrics needs it in `--metric-labels-allowlist`).
+  - **An Argo CD sync:** scrape the application controller (`argocd-metrics:8082/metrics`; in the Argo CD Helm chart,
+    `controller.metrics.enabled` and `controller.metrics.serviceMonitor.enabled`, both off by default). Sherlog reads
+    `argocd_app_sync_total`, "Counter for application sync history", every 30 s over those 30 minutes: Argo CD counts
+    a sync once it completes, so a sync is where the count rose. Argo CD's metrics carry no revision
+    (`argocd_app_info`'s labels are namespace, name, project, autosync_enabled, repo, dest_server, dest_namespace,
+    sync_status, health_status, hydrator_status, operation and phase), so the line names the sync and when, and the
+    rollback request points to the Application's history in Argo CD for the revision.
+  - **A Flux revision:** Flux's controllers export no revision. Its resource metrics come from kube-state-metrics'
+    custom resource state, as in [fluxcd/flux2-monitoring-example](https://github.com/fluxcd/flux2-monitoring-example)
+    (`kube-state-metrics-config.yaml`): `gotk_resource_info`, whose `revision` is a Kustomization's last applied
+    revision or a HelmRelease's chart version. A revision first seen in those 30 minutes is a new one.
+    `gotk_reconcile_condition` is not read: Flux v2.1.0 deprecated it "in favor of the `gotk_resource_info`", and it
+    names no revision.
+  - **A Helm release revision** (kube-state-metrics' `secrets` collector, on by default): Helm keeps revision N of
+    release R in the Secret `sh.helm.release.v1.R.vN`, and `kube_secret_created` says when it was made. No label
+    allowlist is needed. A Flux HelmRelease makes these too.
+  - **Named otherwise?** An Application, Flux object or release is matched by the service's name. Map yours in the
+    queries' JSON, `"app_names": {"checkout": "shop-checkout"}`: the name in `app.kubernetes.io/instance` on the
+    service's Deployment, for Argo CD's label tracking and Helm charts alike.
+  - **Not seen:** a ConfigMap edited in place. kube-state-metrics' `kube_configmap_created` says when one was made,
+    and `kube_configmap_metadata_resource_version` (experimental) moves on any edit, but none says which service reads
+    it, so Sherlog does not guess. Nor a rollback to an earlier ReplicaSet, a StatefulSet or DaemonSet, or anything
+    outside Kubernetes.
 - **Optionally, Loki, for logs.** Give Grafana Loki's base URL (on Grafana Cloud, `https://logs-prod-…grafana.net`), a
   token if it needs one (a bearer token, or `user:token` for Basic auth: on Grafana Cloud, your Loki user ID and an
   access policy token with `logs:read`), and the LogQL each service's lines are read with, `$service` standing for its
@@ -99,8 +128,8 @@ so the investigation, the checks and the fix check are the same ([`src/datadog.j
   A series with no service tag (a container without Unified Service Tagging) is no service's and is left out.
 - **Versions query (optional):** `sum:trace.http.request.hits{*} by {$service,version}.as_count()`, the requests each
   version of each service served. After a verdict Sherlog reads it for the hour before the outage and names a version
-  of that service first seen in the last 30 minutes of it: "email version 1.5.0 served its first request at 14:03
-  UTC, 5 minutes before the outage began (Datadog APM's version tag): roll back that deploy." This is how Datadog's
+  of that service first seen in the last 30 minutes of it: "email started serving version 1.5.0 at 14:03 UTC, 5
+  minutes before the outage began (Datadog APM's version tag): roll back that deploy." This is how Datadog's
   own Deployment Tracking tells versions apart: the `version` tag of Unified Service Tagging, "expected to change with
   each new application deployment", and the time a version's traces were first seen. With no `version` tag, or no
   request from the service in the half hour before, it says nothing. Leave the query empty to look for none.
@@ -133,10 +162,12 @@ so the investigation, the checks and the fix check are the same ([`src/datadog.j
   metrics every 10 s, the Agent's checks every 15 s): the 5-second readings between two points are filled with a
   straight line, up to 30 s apart, so a sharp change reads as a ramp over 2 or 3 readings
   ([what that changes](ACCURACY.md#read-from-datadog)).
+- The deploy named is a new ReplicaSet, an Argo CD sync, a Flux revision or a Helm release revision, from your
+  store's metrics ([what to enable](#connect-your-monitoring)): a rollback to an earlier ReplicaSet, a StatefulSet
+  or DaemonSet, a ConfigMap edited in place and anything outside Kubernetes are not seen. Argo CD's sync is named
+  without its revision, which its metrics do not carry. Each kind reads at most 50 series of its answer.
 - From Datadog, the deploy named is a version first seen in the 30 minutes before the outage: a return to a version
   that served in the half hour before it is not seen, nor a deploy that kept its version.
-- From a store, the deploy named is a new ReplicaSet only: a rollback to an earlier revision, a StatefulSet or DaemonSet, a
-  config-only change and anything outside Kubernetes are not seen.
 - The Teamwork Graph line needs deployments sent to Jira ([how it is matched](ARCHITECTURE.md#teamwork-graph-the-deploy-and-pull-request)). It
   reads 10 work items and the first 25 deployments and pull requests of each, so a deploy whose work item was last
   touched more than a day before it went out, or one opened long after the outage, may be missed. It shows only in the

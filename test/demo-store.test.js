@@ -70,7 +70,7 @@ test("beside the metrics, the store holds the shop's call graph and the root's d
     assert.match(deployLine({ deploy, verdict: { answer: root } }),
       new RegExp(`^${root} was deployed at \\d\\d:\\d\\d UTC, 4 minutes before the outage began \\(ReplicaSet ${root}-[a-z0-9]{10}, namespace shop\\): roll back that deploy\\.$`));
     const other = SERVICES.find((s) => s !== root);
-    assert.deepEqual(await deployOf(DEMO_URL, other, began, at, demoGet(at)), { service: other, began, at: null }); // days old only
+    assert.deepEqual(await deployOf(DEMO_URL, other, began, at, demoGet(at)), { service: other, began, at: null, seen: ['replicaset'] }); // days old only
   }
 });
 

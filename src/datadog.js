@@ -166,7 +166,7 @@ export function versionStarted(firsts, began) {
   return newest ?? { at: null };
 }
 
-/** Whether a new version of `service` started serving in the look-back before `began`, read at `end`: {source:
+/** Whether a new version of `service` started serving in the look-back before `began`, read at `end`: {kind:
     'datadog', service, began, at, version}, with at null when none did, or null when Datadog cannot say (no versions
     query in settings, no version tag, or the read failed). Never throws. */
 export async function deployOfDatadog(dd, service, began, end, get) {
@@ -174,7 +174,7 @@ export async function deployOfDatadog(dd, service, began, end, get) {
   try {
     const answer = await get(datadogUrl(dd.site, queryOf(dd.versions, dd.tag), began - 2 * LOOK_BACK_MINUTES * 60, end));
     const started = versionStarted(firstSeen(answer, dd.tag, service), began);
-    return started && { source: 'datadog', service, began, ...started };
+    return started && { kind: 'datadog', service, began, ...started };
   } catch (err) {
     console.log('sherlog Datadog versions not read, so no deploy is named', err?.message ?? err);
     return null;

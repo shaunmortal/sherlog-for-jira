@@ -222,7 +222,7 @@ test('a run from Datadog reads its four queries with its keys, names the root ca
   assert.equal(run.deploy.version, '1.5.0');
   assert.equal(fetched.length, 5);
   assert.ok(fetched.every(({ url, headers }) => url.startsWith('https://api.datadoghq.eu/api/v1/query?') && headers['DD-API-KEY'] === 'kept-api'));
-  assert.match(JSON.stringify(comments[0]), /email version 1\.5\.0 served its first request at \d\d:\d\d UTC, 5 minutes before the outage began \(Datadog APM's version tag\): roll back that deploy\./);
+  assert.match(JSON.stringify(comments[0]), /email started serving version 1\.5\.0 at \d\d:\d\d UTC, 5 minutes before the outage began \(Datadog APM's version tag\): roll back that deploy\./);
   // the rollback request names that version, and the incident's signed record keeps it
   assert.equal((await call('rollback')).key, 'OPS-3');
   const requested = entriesOf('INC-1').find((e) => e.type === 'rollback-requested');

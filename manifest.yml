@@ -59,6 +59,25 @@ modules:
       render: native
       title: Sherlog
       icon: resource:icons;sherlog.svg
+  # "Sherlog: how incidents are going" on a Jira dashboard: the leader's four figures from Apps, Sherlog (accuracy here,
+  # incident to verdict, hand-overs, fixes verified) and the open incidents waiting on a fix check, for the project
+  # picked in its edit view or every project (src/frontend/gadget.jsx, gadget-edit.jsx). Its resolver is the app's own:
+  # no new scope, and no egress. The reference asks for `thumbnail` as "The absolute URL of the icon that's displayed
+  # next to the gadget's name and description in the list of gadgets that can be added to a dashboard": Jira draws
+  # it in that list, and the app never fetches it. This one is the reference's own example, on Atlassian's host.
+  jira:dashboardGadget:
+    - key: sherlog-gadget
+      title: "Sherlog: how incidents are going"
+      description: How often Sherlog was right on your incidents, how fast it reached a verdict, what it handed to a
+        person, whether the fixes held, and the open incidents waiting on a fix check.
+      thumbnail: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      resource: gadget
+      render: native
+      resolver:
+        function: resolver
+      edit:
+        resource: gadget-edit
+        render: native
   trigger:
     - key: sherlog-auto
       function: on-attachment
@@ -395,6 +414,10 @@ resources:
     path: src/frontend/glance.jsx
   - key: settings
     path: src/frontend/settings.jsx
+  - key: gadget
+    path: src/frontend/gadget.jsx
+  - key: gadget-edit
+    path: src/frontend/gadget-edit.jsx
 app:
   compatibility:
     jira:

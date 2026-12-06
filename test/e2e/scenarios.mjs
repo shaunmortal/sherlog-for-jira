@@ -5,7 +5,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING } from '../ui-fixtures.js';
 import { fingerprintOf } from '../../src/record-chain.js';
-import { slim } from '../../src/dashboard.js';
+import { gadgetOf, slim } from '../../src/dashboard.js';
 import { DEMO_SUMMARY } from '../../src/demo.js';
 import { DATADOG_QUERIES, DATADOG_VERSIONS, DEMO_URL } from '../../src/settings.js';
 
@@ -68,6 +68,21 @@ const PROJECTS = { projects: [{ label: 'Operations (OPS)', value: 'OPS' }, { lab
 export const DASHBOARD = {
   'dashboard': { dashboard: { runs: SITE }, 'demo:projects': PROJECTS },
   'dashboard, no investigations yet': { dashboard: { runs: [] }, 'demo:projects': PROJECTS },
+};
+
+/** A dashboard gadget's context: its configuration, the project picked in its edit view. */
+const GADGET_OF = (project) => ({ extension: { type: 'jira:dashboardGadget', gadgetConfiguration: { project } } });
+const WAITING = { ...slim('run:OPS-17', { ...FROM_MONITORING, updatedAt: at - 3 * MINUTE }), summary: 'Payments failing', created: at - 9 * MINUTE, open: true };
+const RESOLVED = { ...slim('run:OPS-11', { ...FROM_MONITORING, updatedAt: at - 9 * MINUTE }), summary: 'Search errors', created: at - 20 * MINUTE, open: false };
+
+/** The dashboard gadget's states, and its edit view's: the four figures and the incidents waiting on a fix check, a
+    project with none finished, and the project picker. */
+export const GADGET = {
+  'gadget': { 'view:getContext': GADGET_OF('OPS'), gadget: { project: 'OPS', ...gadgetOf([SITE[0], WAITING, SITE[1], RESOLVED, SITE[2], SITE[3]]) } },
+  'gadget, nothing finished yet': { 'view:getContext': GADGET_OF('WEB'), gadget: { project: 'WEB', ...gadgetOf([]) } },
+};
+export const GADGET_EDIT = {
+  'gadget, edit': { 'view:getContext': GADGET_OF('OPS'), 'gadget:projects': PROJECTS, 'view:submit': true },
 };
 
 const GATE = { projectKey: 'INC', projectId: '10000', issueTypes: ['10001'], ari: 'ari:cloud:ecosystem::extension/a/e/static/sherlog-fix-gate', at: 1,

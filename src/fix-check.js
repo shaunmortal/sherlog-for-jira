@@ -57,7 +57,7 @@ export async function requestRollback(issueKey, cloudId) {
   // the deploy named, when the store saw one: its ReplicaSet, namespace and time, or from Datadog its version and time
   // (Teamwork Graph's is never stored)
   const deploy = run.deploy?.at != null ? { replicaset: run.deploy.replicaset ?? null, namespace: run.deploy.namespace ?? null, at: run.deploy.at,
-    ...(run.deploy.source === 'datadog' ? { version: run.deploy.version } : {}) } : null;
+    ...(run.deploy.kind === 'datadog' ? { version: run.deploy.version } : {}) } : null;
   await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy });
   return { key, type: type.name };
 }

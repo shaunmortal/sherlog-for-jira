@@ -2,6 +2,7 @@
 // are out of, and one row per issue. Plain values only, so this is tested without Forge.
 
 import { sureWords } from './calibration.js';
+import { needsFixCheck } from './gate.js';
 
 const LAB = new Set(['drill', 'moriarty']);
 
@@ -129,35 +130,40 @@ export function verdictTimes(runs) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// Each tile is a value, its label and what it is out of in words (`detail`), and `brief`, those words cut to what a
+// dashboard gadget has room for (src/frontend/gadget.jsx).
+
 function accuracyTile(t) {
   const label = 'Accuracy here';
   if (!t.judged) {
-    return { label, value: 'Not judged yet',
+    return { label, value: 'Not judged yet', brief: "Counts the team's word and fix checks",
       detail: 'Answer "Was Sherlog right?" on an incident, or check the fix after a rollback: each one counts here.' };
   }
   const by = [[t.judgedBy.team, "the team's word"], [t.judgedBy.fix, 'fix checks'], [t.judgedBy.rollback, 'lab rollbacks']]
     .filter(([n]) => n).map(([n, what]) => `${what} on ${n}`).join(', ');
-  const [lo, hi] = wilson(t.judgedRight, t.judged);
-  const spread = t.judged < MIN_JUDGED ? `Too few to say yet: under ${MIN_JUDGED} judged.`
-    : `Likely between ${Math.round(100 * lo)}% and ${Math.round(100 * hi)}% of the time (a 95% interval).`;
-  return { label, value: `${t.judgedRight} of ${t.judged} right`, detail: `${spread} Judged by ${by}.` };
+  const [lo, hi] = wilson(t.judgedRight, t.judged).map((x) => Math.round(100 * x));
+  const few = t.judged < MIN_JUDGED;
+  const spread = few ? `Too few to say yet: under ${MIN_JUDGED} judged.` : `Likely between ${lo}% and ${hi}% of the time (a 95% interval).`;
+  return { label, value: `${t.judgedRight} of ${t.judged} right`, detail: `${spread} Judged by ${by}.`,
+    brief: few ? `Too few to say yet: under ${MIN_JUDGED} judged` : `Likely ${lo}% to ${hi}% (95% interval)` };
 }
 
 function speedTile(runs) {
   const label = 'Incident to verdict (median)';
   const times = verdictTimes(runs);
   if (!times.length) {
-    return { label, value: 'No incidents timed yet',
+    return { label, value: 'No incidents timed yet', brief: 'From creation in Jira to the verdict',
       detail: "Timed from an incident's creation in Jira to Sherlog's verdict, for incidents investigated from monitoring or a file." };
   }
   const slowest = times.reduce((a, b) => (b.ms > a.ms ? b : a));
   const demos = times.filter((x) => x.demo).length;
-  return { label, value: durationWords(median(times.map((x) => x.ms))),
+  return { label, value: durationWords(median(times.map((x) => x.ms))), brief: `Over ${plural(times.length, 'incident')}`,
     detail: `Slowest ${durationWords(slowest.ms)}, ${slowest.issueKey}. Timed from the incident's creation in Jira to Sherlog's verdict, `
       + `over ${plural(times.length, 'incident')} from monitoring or a file${demos ? `, ${demos} of them a demo` : ''}.` };
 }
 
 const handOverTile = (t) => ({ label: 'Handed to a person', value: `${t.handedOver} of ${t.finished}`,
+  brief: `Named the cause on its own in ${t.answered}`,
   detail: `Sherlog named the cause on its own in ${t.answered}${t.nothingStoodOut ? `; nothing stood out in ${t.nothingStoodOut}` : ''}. `
     + 'It hands over when under 80% sure, or when its evidence fails the check.' });
 
@@ -165,8 +171,11 @@ function fixTile(t) {
   const label = 'Fixes verified';
   const requested = t.rollbacksRequested ? `${plural(t.rollbacksRequested, 'rollback')} requested through Sherlog`
     : 'No rollback requested through Sherlog yet';
-  if (!t.fixChecked) return { label, value: 'None checked yet', detail: `${requested}. A fix is checked once its rollback request is done.` };
-  return { label, value: `${t.fixVerified} of ${t.fixChecked}`,
+  if (!t.fixChecked) {
+    return { label, value: 'None checked yet', brief: 'Checked once a rollback is done',
+      detail: `${requested}. A fix is checked once its rollback request is done.` };
+  }
+  return { label, value: `${t.fixVerified} of ${t.fixChecked}`, brief: "After the team's rollback",
     detail: `After the team's rollback. ${requested}${t.fixPartly ? `; symptoms stopped in ${t.fixPartly}, not verified` : ''}.` };
 }
 
@@ -176,6 +185,19 @@ export function valueTiles(runs) {
   const t = summarize(runs);
   if (!t.finished) return [];
   return [accuracyTile(t), speedTile(runs), handOverTile(t), fixTile(t)];
+}
+
+// ponytail: the most incident keys the gadget lists as waiting on a fix check; the rest are counted
+export const MAX_WAITING_SHOWN = 10;
+
+/** The dashboard gadget's figures (src/frontend/gadget.jsx), from the same runs as the dashboard, each with what Jira
+    said of its work item (`open`: not in a Done-category status): the leader's tiles, and the open incidents whose
+    answer from monitoring waits on its fix check, as the resolve gate and the deploy guard see them (needsFixCheck),
+    newest first, at most MAX_WAITING_SHOWN of them and how many more. */
+export function gadgetOf(runs) {
+  const waiting = runs.filter((r) => r.open && needsFixCheck(r)).map((r) => r.issueKey);
+  return { tiles: valueTiles(runs).map(({ label, value, brief }) => ({ label, value, brief })), finished: summarize(runs).finished,
+    waiting: waiting.slice(0, MAX_WAITING_SHOWN), more: Math.max(0, waiting.length - MAX_WAITING_SHOWN) };
 }
 
 /** Services named as the root cause of more than one finished incident, from the same runs and in the same world as
