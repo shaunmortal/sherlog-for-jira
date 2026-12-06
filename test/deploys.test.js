@@ -51,19 +51,25 @@ test('the newest ReplicaSet created in the 30 minutes before the outage is the d
   assert.deepEqual(rolloutBefore(odd, BEGAN), { at: DEPLOYED, replicaset: null, namespace: null });
 });
 
-test('the store is asked once, at the end of the 10 minutes, and its answer is kept with the service and the start', async () => {
+/** A store whose kube-state-metrics answers `instant` for the ReplicaSets, and that has no Argo CD, Flux or Helm. */
+const replicaSetsOnly = (instant, asked) => storeGet(() => ({ status: 'success', data: { resultType: 'matrix', result: [] } }),
+  (query, time) => (query.includes('kube_replicaset_created') ? instant(query, time) : vector([])), asked);
+const askedSets = (asked) => asked.filter((a) => a.query.includes('kube_replicaset_created'));
+
+test('the ReplicaSets are asked for once, at the end of the 10 minutes, and the answer is kept with the service and the start', async () => {
   const asked = [];
-  const get = storeGet(null, () => sets(['email-5d4f8c7b9d', BEGAN - 86400], ['email-7c9d8f6b5d', DEPLOYED]), asked);
+  const get = replicaSetsOnly(() => sets(['email-5d4f8c7b9d', BEGAN - 86400], ['email-7c9d8f6b5d', DEPLOYED]), asked);
   assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, get), { service: 'email', began: BEGAN, at: DEPLOYED, replicaset: 'email-7c9d8f6b5d', namespace: 'shop' });
-  assert.deepEqual(asked, [{ query: OWNED, time: END }]);
-  assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeGet(null, () => sets(['email-5d4f8c7b9d', BEGAN - 86400]))), { service: 'email', began: BEGAN, at: null });
-  await deployOf(URL_, 'email', BEGAN, END, get, 'label_app');
-  assert.match(asked[1].query, /kube_replicaset_labels\{label_app="email"\}/);
+  assert.deepEqual(askedSets(asked), [{ query: OWNED, time: END }]);
+  assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, replicaSetsOnly(() => sets(['email-5d4f8c7b9d', BEGAN - 86400]))),
+    { service: 'email', began: BEGAN, at: null, seen: ['replicaset'] });
+  await deployOf(URL_, 'email', BEGAN, END, get, { deploy_label: 'label_app' });
+  assert.match(askedSets(asked)[1].query, /kube_replicaset_labels\{label_app="email"\}/);
 });
 
 test('a store without kube-state-metrics, a failing one, or a name that cannot be asked about says nothing', async (t) => {
   t.mock.method(console, 'log', () => {});
-  assert.equal(await deployOf(URL_, 'email', BEGAN, END, storeGet(null, () => vector([]))), null);
+  assert.equal(await deployOf(URL_, 'email', BEGAN, END, replicaSetsOnly(() => vector([]))), null);
   assert.equal(await deployOf(URL_, 'email', BEGAN, END, async () => { throw new Error('the store answered 500'); }), null);
   assert.equal(await deployOf(URL_, 'email', BEGAN, END, async () => ({ status: 'error' })), null);
   let asked = 0;
@@ -78,7 +84,7 @@ const answered = (deploy) => ({ kind: 'monitoring', phase: 'done', deploy,
   verdict: { answer: 'email', causes: [{ service: 'email', confidence: 0.9, reason: 'its error rate rose first', verified: true }] } });
 const SAID = 'email was deployed at 05:39 UTC, 4 minutes before the outage began (ReplicaSet email-7c9d8f6b5d, namespace shop): roll back that deploy.';
 const NONE = 'No new version of email was deployed in the 30 minutes before the outage began: kube-state-metrics shows no new ReplicaSet '
-  + 'for it then (a return to an earlier version makes none, so it would not show).';
+  + 'for it then (a return to an earlier version makes none, so it would not show). Sherlog cannot see a ConfigMap changed in place.';
 
 test('the line names the deploy, when it was, how long before the outage, and says to roll it back', () => {
   assert.equal(deployLine(answered(FOUND)), SAID);
@@ -104,7 +110,7 @@ test('a name that is in more than one namespace is named with its namespace, and
 });
 
 test('with no deploy it says so and on what grounds; when the store could not say, it says nothing', () => {
-  assert.equal(deployLine(answered({ service: 'email', began: BEGAN, at: null })), NONE);
+  assert.equal(deployLine(answered({ service: 'email', began: BEGAN, at: null, seen: ['replicaset'] })), NONE);
   assert.equal(deployLine(answered(undefined)), null);
   assert.equal(deployLine(null), null);
 });
@@ -122,15 +128,18 @@ test('the comment, Rovo, the review and above all the rollback request carry the
   assert.ok(toText(run).split('\n').includes(SAID));
   const request = toRollbackAdf(run, issue).content.map((block) => (block.content || []).map((c) => c.text).join(''));
   assert.equal(request[2], `Which deploy: ${SAID}`); // right under the proposed change and the verdict
-  assert.ok(JSON.stringify(toRollbackAdf(answered({ service: 'email', began: BEGAN, at: null }), issue)).includes(NONE));
+  assert.ok(JSON.stringify(toRollbackAdf(answered({ service: 'email', began: BEGAN, at: null, seen: ['replicaset'] }), issue)).includes(NONE));
   const silent = answered(undefined);
   for (const text of [JSON.stringify(toAdf(silent)), JSON.stringify(toRollbackAdf(silent, issue)), toText(silent)]) assert.equal(/deploy/i.test(text), false);
 });
 
 // --- at run time -----------------------------------------------------------------------------------------------
 
+/** The recorded 10 minutes for the four metrics; any other range query (Argo CD's, Flux's) finds no series. */
+const rangeOf = (range) => async (url) => (await range(url)) ?? { status: 'success', data: { resultType: 'matrix', result: [] } };
+
 /** The demo shop's store as Sherlog's demo store answers: its call graph, and email deployed 250 s before it broke. */
-const shopStore = (asked = []) => storeGet(recorded(DEMO), (query) => {
+const shopStore = (asked = []) => storeGet(rangeOf(recorded(DEMO)), (query) => {
   if (query.includes('traces_service_graph')) return vector(SHOP_EDGES);
   if (!query.includes('kube_replicaset_created')) return vector([]);
   const service = /owner_name="([^"]+)"/.exec(query)[1];
@@ -144,7 +153,7 @@ test('after the verdict the store is asked about the service it names, and the r
   const final = await runStore(store, END, answering('email', 'error_rate'), shopStore(asked), null, async (s) => { saved.push(s); }, clock());
   assert.equal(final.verdict.answer, 'email');
   assert.deepEqual(final.deploy, FOUND);
-  assert.deepEqual(asked.at(-1), { query: OWNED, time: END });
+  assert.deepEqual(askedSets(asked), [{ query: OWNED, time: END }]);
   assert.equal(deployLine(final), SAID);
   assert.equal(saved.at(-1).phase, 'done'); // the verdict was saved before the store was asked: a slow store loses no verdict
 });
@@ -152,10 +161,10 @@ test('after the verdict the store is asked about the service it names, and the r
 test('a wrong suspect is not blamed on a deploy it did not have, and a mapping label in settings is used', async () => {
   const store = { url: URL_, config: { queries: QUERIES, deploy_label: 'label_app' } };
   const asked = [];
-  const get = storeGet(recorded(DEMO), (query) => (query.includes('kube_replicaset_labels{label_app="checkout"}') ? sets(['co-5d4f8c7b9d', END - 86400]) : vector([])), asked);
+  const get = storeGet(rangeOf(recorded(DEMO)), (query) => (query.includes('kube_replicaset_labels{label_app="checkout"}') ? sets(['co-5d4f8c7b9d', END - 86400]) : vector([])), asked);
   const final = await runStore(store, END, answering('checkout', 'error_rate'), get, null, async () => {}, clock());
   assert.equal(final.verdict.causes[0].service, 'checkout');
-  assert.deepEqual(final.deploy, { service: 'checkout', began: BEGAN, at: null });
+  assert.deepEqual(final.deploy, { service: 'checkout', began: BEGAN, at: null, seen: ['replicaset'] });
   assert.match(deployLine(final), /^No new version of checkout was deployed in the 30 minutes before the outage began: kube-state-metrics shows no new ReplicaSet/);
 });
 

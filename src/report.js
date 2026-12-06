@@ -5,7 +5,7 @@ import { feedbackLine } from './feedback.js';
 import { OUTSIDE_RECORD, sureRecord, sureWords } from './calibration.js';
 import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
-import { deployLine, graphDeployParts } from './deploys.js';
+import { changeToUndo, deployLine, graphDeployParts } from './deploys.js';
 import { logsLine } from './loki.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, sawOf,
@@ -261,8 +261,9 @@ export function toPirAdf(state, issue, seen = null) {
 export function toRollbackAdf(state, issue, graph = null) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
+  const undo = changeToUndo(state); // the change named for the answer, by its kind and revision, when it is sure
   const content = [
-    para(strong('Proposed change: '), text('roll back '), code(v.answer), text(' to its last good version.')),
+    para(strong('Proposed change: '), text('roll back '), code(v.answer), text(` to its last good version${undo ? `: undo ${undo}` : ''}.`)),
     para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}). How sure: `
       + `${howSure(top, state)}. Plain code checked every call cited for it.`)),
     ...(outsideRecord(state) ? [para(text(OUTSIDE_RECORD))] : []),

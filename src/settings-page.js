@@ -1,11 +1,12 @@
-// The settings page's resolvers, a Jira admin's alone: the monitoring store (and its optional Loki) kept, tested and
-// read for its call graph, the opt-ins, the resolve gate Sherlog added (src/gate-setup.js) and when it was last seen
+// The settings page's resolvers, a Jira admin's alone: the monitoring store (and its optional Loki) kept, tested (with
+// which kinds of change it holds for the deploy to roll back) and read for its call graph, the opt-ins, the resolve gate Sherlog added (src/gate-setup.js) and when it was last seen
 // working; and 'source:status', which tells the panel whether a store is connected.
 import { kvs } from '@forge/kvs';
 import { checkStore, storeGraph } from './run.js';
 import { graphMissing } from './callgraph.js';
 import { storeLabels } from './labels.js';
 import { checkLogs } from './loki.js';
+import { changeSources } from './deploys.js';
 import { DEMO_URL, SettingsError, cleanSettings } from './settings.js';
 import { NO_STORE, noEgress } from './edition.js';
 import { gateMode } from './gate.js';
@@ -57,10 +58,13 @@ export function defineSettings(resolver) {
       // the labels on the series the queries read, for the page's service-label picker, also when the queries fail
       const labels = await storeLabels(settings.url, settings.config.queries, now, get);
       const found = /** @type {{ error?: string, services?: string[] }} */ (await checkStore(settings, now, get).catch((err) => ({ error: err.message })));
-      if (!settings.loki || !found.services) return { ...found, labels };
+      if (!found.services) return { ...found, labels };
+      // which kinds of change the store holds, for the deploy a run names (src/deploys.js): each found or not
+      const changes = await changeSources(settings.url, now, get);
+      if (!settings.loki) return { ...found, labels, changes };
       // the logs of the first few services found, with Loki's own token: whether a run will read them
       const getLogs = lokiGet(payload?.lokiToken || (await kvs.getSecret(LOKI_TOKEN_KEY)));
-      return { ...found, labels, logs: await checkLogs(settings.loki, found.services, now, getLogs, settings.config.rename) };
+      return { ...found, labels, changes, logs: await checkLogs(settings.loki, found.services, now, getLogs, settings.config.rename) };
     } catch (err) {
       return { error: err.message };
     }

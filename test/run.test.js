@@ -240,7 +240,10 @@ test("a new incident's run starts 5 minutes before the store's own earliest firi
   assert.equal(final.end, DEMO.end); // the window ends 5 minutes after the alert's start
   assert.deepEqual(final.onset, { source: 'alert', alert: 'HighErrorRate', at: activeAt, guard: 0 });
   assert.equal(final.verdict.answer, 'email');
-  assert.equal(asked.filter((u) => u.includes('/query_range?')).every((u) => Number(new URL(u).searchParams.get('end')) === DEMO.end + 5), true);
+  // the four metrics' 10 minutes (beside them, Argo CD's and Flux's look-back before the outage: src/deploys.js)
+  const metrics = asked.filter((u) => Object.values(store.config.queries).includes(new URL(u).searchParams.get('query')));
+  assert.equal(metrics.length, 4);
+  assert.equal(metrics.every((u) => u.includes('/query_range?') && Number(new URL(u).searchParams.get('end')) === DEMO.end + 5), true);
 
   // no alerts API: the 10 minutes up to the creation time (the onset guard is off, see src/onset.js)
   const noAlerts = async (url) => { if (url.endsWith('/api/v1/alerts')) throw new Error('404'); return recorded(DEMO)(url); };

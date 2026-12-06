@@ -553,8 +553,11 @@ test("testing a team's store reads it straight from Atlassian, with its token, s
     asked.push({ url, auth: init?.headers?.Authorization });
     const { pathname, searchParams } = new URL(url);
     // GET /api/v1/labels as Prometheus answers it: every label name on the matched series, __name__ among them
+    const query = searchParams.get('query');
+    // the kinds of change a run can name as the deploy: this store has kube-state-metrics' ReplicaSets only
+    const counted = (n) => ({ status: 'success', data: { resultType: 'vector', result: n ? [{ metric: {}, value: [demo.end, String(n)] }] : [] } });
     const answer = pathname.endsWith('/labels') ? { status: 'success', data: ['__name__', 'instance', 'job', 'service'] }
-      : demo.answers[searchParams.get('query')];
+      : query?.startsWith('count(') ? counted(query === 'count(kube_replicaset_created)' ? 42 : 0) : demo.answers[query];
     return { ok: true, status: 200, text: async () => JSON.stringify(answer) };
   };
   const realNow = Date.now;
@@ -564,16 +567,18 @@ test("testing a team's store reads it straight from Atlassian, with its token, s
     assert.equal(found.services.length, 11);
     assert.equal(found.alarm, true);
     assert.deepEqual(found.labels, ['instance', 'job', 'service']);
+    assert.deepEqual(found.changes.map((c) => [c.kind, c.found]), [['replicaset', true], ['argocd', false], ['flux', false], ['helm', false]]);
   } finally {
     Date.now = realNow;
   }
-  assert.equal(asked.length, 5); // the labels, then the four metric queries
+  assert.equal(asked.length, 9); // the labels, the four metric queries, then whether each kind of change is there
   assert.ok(asked.every((a) => a.url.startsWith('https://prom.example.com/api/v1/') && a.auth === 'Bearer t0k'));
   const labels = new URL(asked[0].url);
   assert.equal(labels.pathname, '/api/v1/labels');
   assert.deepEqual(labels.searchParams.getAll('match[]'), Object.values(demo.queries).sort());
   assert.deepEqual([labels.searchParams.get('start'), labels.searchParams.get('end')], [String(demo.end - 3600), String(demo.end)]);
-  assert.ok(asked.slice(1).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?')));
+  assert.ok(asked.slice(1, 5).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query_range?')));
+  assert.ok(asked.slice(5).every((a) => a.url.startsWith('https://prom.example.com/api/v1/query?') && a.url.includes('count')));
 });
 
 test('a store whose queries fail still lists its labels, so the admin can pick the one the queries should group by', async (t) => {
