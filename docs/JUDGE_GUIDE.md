@@ -166,8 +166,13 @@ How we know the tests would catch a mistake:
   (`src/deploy-guard.js`) and the secret, count and address helpers it shares with the intake: 258 of 258 caught
   (100%), two of them by a timeout. Run on its own against `test/record-chain.test.js`, `test/record.test.js` and
   `test/deploy-guard.test.js`, the incident record (`src/record-chain.js`, `src/record-words.js`, `src/record.js`):
-  394 of 394 caught (100%), one of them by a timeout.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.7% of functions. The pages are
+  394 of 394 caught (100%), one of them by a timeout. Run on its own against `test/deploys.test.js`,
+  `test/deploy-kinds.test.js`, `test/demo-store.test.js`, `test/teamwork-graph.test.js` and `test/verdict-words.test.js`,
+  the deploy named from the store, a new ReplicaSet, an Argo CD sync, a Flux or a Helm revision (`src/deploys.js`): 474
+  of 476 caught (99.6%), 278 of them by a timeout (the tests build each series with the module's own step and
+  look-back, so a changed constant makes them run on for minutes). Of the 2 left, one swaps an empty list for one that
+  the next line filters away, which reads the same, and a test added since catches the other.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.4% of branches, 99.7% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a

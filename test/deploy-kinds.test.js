@@ -101,6 +101,12 @@ test('a name that cannot go in a query asks nothing of that kind, and a service 
   assert.equal(changeQueries('email', { deploy_label: 'app.kubernetes.io/name' }).replicaset, null);
 });
 
+test('a kind whose name cannot go in a query is not asked at all', async () => {
+  const asked = [];
+  assert.equal(await deployOf(URL_, 'email', BEGAN, END, storeOf({}, asked), { app_names: { email: 'Shop' } }), null);
+  assert.deepEqual(asked.map((a) => a.query), [changeQueries('email').replicaset]);
+});
+
 // --- each kind, read --------------------------------------------------------------------------------------------
 
 test('Argo CD: a sync is when its count rose, read every 30 s over the look-back, and the four kinds are asked at once', async () => {
