@@ -9,6 +9,7 @@ import SAMPLE from './samples/checkout-outage.js';
 import { toAdf } from './report.js';
 import { demoGet, demoTruth } from './demo-store.js';
 import { LOCAL_KINDS } from './start.js';
+import { note, said, verdictData } from './record.js';
 import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, lokiGet, postInternal, readAttachment, readRun, saveRun, sherlog, storeGet } from './shared.js';
 
 class Superseded extends Error {}
@@ -72,10 +73,13 @@ export async function runJob(event) {
     const retried = event.retryContext?.retryCount ?? 0;
     if (err instanceof LlmUnavailable && retried < JOB_RETRIES) return retryLater(save, current, request, retried, issueKey);
     console.error('sherlog run failed', issueKey, request.kind, err instanceof SherlogError ? err.message : err);
-    await save({ phase: 'failed', kind: request.kind, error: err instanceof SherlogError ? err.message : 'The run failed.' })
+    const error = err instanceof SherlogError ? err.message : 'The run failed.';
+    await save({ phase: 'failed', kind: request.kind, error })
+      .then(() => note(issueKey, 'investigation-failed', { requestId, kind: request.kind, error: said(error) }))
       .catch(() => console.log('sherlog run superseded', issueKey));
     return;
   }
+  await note(issueKey, 'verdict', verdictData({ ...final, requestId }));
   let commented = true;
   try {
     await addComment(issueKey, final);

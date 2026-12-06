@@ -2,6 +2,7 @@
 // run kept in app storage, the team's monitoring store and its fetch, the permission check, and the Jira writes.
 import api, { fetch, route } from '@forge/api';
 import { kvs } from '@forge/kvs';
+import { randomBytes } from 'node:crypto';
 import { makeClient, SherlogError } from './sherlog.js';
 import { propertyOf } from './dashboard.js';
 import { DEMO_URL, authHeader } from './settings.js';
@@ -49,6 +50,15 @@ export async function postInternal(issueKey, body) {
     body: JSON.stringify({ body, properties: [{ key: 'sd.public.comment', value: { internal: true } }] }),
   });
   if (!res.ok) throw new Error(`Jira refused the comment (${res.status}).`);
+}
+
+/** A JSON document as the multipart form Jira's attachments endpoint takes, in a "file" part: `body` and `headers`
+    for requestJira, which takes a string body, so the form is written out here. */
+export function attachmentForm(doc, name) {
+  const boundary = `sherlog-${randomBytes(16).toString('hex')}`;
+  const body = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/json\r\n\r\n`
+    + `${JSON.stringify(doc)}\r\n--${boundary}--\r\n`;
+  return { body, headers: { Accept: 'application/json', 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'X-Atlassian-Token': 'no-check' } };
 }
 
 /** One paragraph of plain text, as a comment's body. */

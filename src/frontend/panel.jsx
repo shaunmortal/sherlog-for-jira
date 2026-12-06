@@ -11,6 +11,7 @@ import { NO_STORE } from '../edition.js';
 import { CreateDemo } from './create-demo.jsx';
 import { FirstLook } from './evidence.jsx';
 import { NextStep } from './next-step.jsx';
+import { RecordLine } from './record.jsx';
 import { SeenBefore } from './seen-before.jsx';
 import { VerdictTabs } from './verdict.jsx';
 import { progressLine } from './verdict-words.js';
@@ -118,6 +119,8 @@ function Result({ run, onChange }) {
       {(run.commented || run.commentError) && (
         <Text size="small">{run.commented ? 'Also added to this issue as an internal comment.' : run.commentError}</Text>
       )}
+      {/* read again after each step the panel takes that adds an entry */}
+      <RecordLine key={`${run.requestId}-${run.rollbackKey}-${run.fixCheck?.at}-${run.pirUrl}`} />
     </Stack>
   );
 }
