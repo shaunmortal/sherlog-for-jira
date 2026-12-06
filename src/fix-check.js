@@ -53,8 +53,12 @@ export async function requestRollback(issueKey, cloudId) {
   // the way back from the request to its incident, for the fix check that runs by itself when the request is done;
   // a request without it is still found through its summary (onIssueUpdated), so failing to keep it fails nothing
   await kvs.set(rollbackRecordKey(key), { issueKey }).catch((err) => console.error('sherlog rollback record not kept', key, err));
-  // the deploy named, when the store saw one: its ReplicaSet, namespace and time (Teamwork Graph's is never stored)
-  const deploy = run.deploy?.at != null ? { replicaset: run.deploy.replicaset ?? null, namespace: run.deploy.namespace ?? null, at: run.deploy.at } : null;
+  // the change named, when the store saw one: its ReplicaSet, namespace and time, and for an Argo CD sync, a Flux
+  // revision or a Helm release revision also its kind and what names it (Teamwork Graph's deploy is never stored)
+  const seen = run.deploy;
+  const deploy = seen?.at != null ? { replicaset: seen.replicaset ?? null, namespace: seen.namespace ?? null, at: seen.at,
+    ...(seen.kind && seen.kind !== 'replicaset' ? Object.fromEntries(['kind', 'app', 'object', 'name', 'revision', 'release']
+      .filter((field) => seen[field] != null).map((field) => [field, seen[field]])) : {}) } : null;
   await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy });
   return { key, type: type.name };
 }

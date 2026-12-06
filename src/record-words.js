@@ -21,6 +21,19 @@ const utc = (at) => {
 };
 const list = (items) => (items.length ? ` (${items.join(', ')})` : '');
 
+/** The change a rollback request undoes, as the store saw it: a ReplicaSet (entries without a kind are one, as before
+    other kinds existed), an Argo CD sync, a Flux revision or a Helm release revision (src/deploys.js). */
+function changeWords(deploy) {
+  if (!deploy) return '';
+  const where = deploy.namespace ? ` in namespace ${deploy.namespace}` : '';
+  switch (deploy.kind ?? 'replicaset') {
+    case 'argocd': return deploy.app ? `, for the Argo CD sync of Application ${deploy.app}${where}` : ', for an Argo CD sync';
+    case 'flux': return `, for Flux ${deploy.object} ${deploy.name} at revision ${deploy.revision}${where}`;
+    case 'helm': return `, for revision ${deploy.revision} of Helm release ${deploy.release}${where}`;
+    default: return deploy.replicaset ? `, for ReplicaSet ${deploy.replicaset}${where}` : '';
+  }
+}
+
 function verdictWords(d) {
   const said = d.nothing ? 'nothing stands out'
     : d.answer ? `root cause ${d.answer}, ${d.band}` : `handed to a person${d.firstSuspect ? `, first suspect ${d.firstSuspect}` : ''}`;
@@ -33,8 +46,7 @@ const WORDS = {
   'investigation-started': (d) => `Investigation started from ${FROM[d.kind] ?? d.kind}, by ${BY[d.by] ?? d.by}`,
   verdict: verdictWords,
   'investigation-failed': (d) => `Investigation failed: ${d.error}`,
-  'rollback-requested': (d) => `Rollback of ${d.service} requested: ${d.change}`
-    + (d.deploy?.replicaset ? `, for ReplicaSet ${d.deploy.replicaset}${d.deploy.namespace ? ` in namespace ${d.deploy.namespace}` : ''}` : ''),
+  'rollback-requested': (d) => `Rollback of ${d.service} requested: ${d.change}${changeWords(d.deploy)}`,
   'fix-check': (d) => `Fix check: ${FIX[d.result]}${list(d.stillAbnormal)}`, // a check that cleared has none still abnormal
   signoff: (d) => `Signed off without the fix check by ${d.by ?? 'someone'}: ${d.reason}`,
   'resolve-gate': (d) => `Resolve gate: ${d.decision === 'pass' ? 'let it be resolved' : 'kept it open'}`,

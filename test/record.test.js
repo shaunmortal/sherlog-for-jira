@@ -107,6 +107,16 @@ const attachedDoc = (sent) => JSON.parse(sent.body.split('\r\n\r\n')[1].split('\
 
 // --- the loop, step by step ------------------------------------------------------------------------------------
 
+test('the rollback request names the change the store saw, whatever its kind: here a Helm release revision', async () => {
+  demoLoop();
+  await investigate('OPS-2');
+  const run = store.get('run:OPS-2');
+  store.set('run:OPS-2', { ...run, deploy: { kind: 'helm', release: 'email', revision: 7, namespace: 'shop', at: DEMO.end - 300 } });
+  assert.equal((await call('rollback')).key, 'OPS-3');
+  const entry = entriesOf('OPS-2').find((e) => e.type === 'rollback-requested');
+  assert.deepEqual(entry.data.deploy, { replicaset: null, namespace: 'shop', at: DEMO.end - 300, kind: 'helm', release: 'email', revision: 7 });
+});
+
 test('each decisive step of a demo incident is an entry: started, the verdict, the rollback request, the fix check', async () => {
   demoLoop();
   await investigate('OPS-2');
