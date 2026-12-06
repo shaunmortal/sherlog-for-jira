@@ -10,11 +10,13 @@ import { invoke } from '@forge/bridge';
 
 const UNREACHED = 'Sherlog could not be reached. Try again in a minute.';
 
-// one width, so they wrap two by two in a narrow gadget and sit four in a row in a wide one
+// two rows of two, each tile half its row, whatever the gadget's width (a fixed width wrapped them three and one in a
+// half-width column)
 const tile = xcss({
   borderColor: 'color.border', borderStyle: 'solid', borderWidth: 'border.width', borderRadius: 'radius.small',
-  padding: 'space.100', width: '128px',
+  padding: 'space.100', width: '100%',
 });
+const rowsOfTwo = (items) => items.flatMap((item, i) => (i % 2 ? [] : [items.slice(i, i + 2)]));
 
 /** A figure, what it is, and what it is out of in a few words. */
 function Figure({ value, label, brief }) {
@@ -54,9 +56,13 @@ function Figures({ project }) {
   if (!data.finished) return <Text>{`No investigation has finished ${where} yet. Sherlog's figures show here once one has.`}</Text>;
   return (
     <Stack space="space.150">
-      <Inline space="space.100" alignBlock="stretch" shouldWrap>
-        {data.tiles.map((figure) => <Figure key={figure.label} {...figure} />)}
-      </Inline>
+      <Stack space="space.100">
+        {rowsOfTwo(data.tiles).map((row) => (
+          <Inline key={row[0].label} space="space.100" alignBlock="stretch">
+            {row.map((figure) => <Figure key={figure.label} {...figure} />)}
+          </Inline>
+        ))}
+      </Stack>
       <Waiting keys={data.waiting} more={data.more} />
       <Text size="small">{`From ${data.finished} finished ${data.finished === 1 ? 'investigation' : 'investigations'} ${where}. Every run is in Apps → Sherlog.`}</Text>
     </Stack>

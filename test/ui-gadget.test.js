@@ -21,8 +21,8 @@ const SITE = [
 const gadget = (runs, project = 'OPS') => ({ project, ...gadgetOf(runs) });
 const context = (project) => ({ extension: { type: 'jira:dashboardGadget', gadgetConfiguration: project === undefined ? {} : { project } } });
 
-/** The gadget's figures: the boxes it draws one width, each as its lines. */
-const figuresOf = (page) => page.all('Box').filter((b) => b.props.xcss?.width === '128px').map((b) => page.within(b).text());
+/** The gadget's figures: the bordered boxes it draws, each as its lines. */
+const figuresOf = (page) => page.all('Box').filter((b) => b.props.xcss?.borderStyle === 'solid').map((b) => page.within(b).text());
 
 test('the gadget shows the four figures in a few words each, then the open incidents waiting on a fix check, linked', async () => {
   answer({ 'view:getContext': context('OPS'), gadget: gadget(SITE) });
@@ -38,8 +38,9 @@ test('the gadget shows the four figures in a few words each, then the open incid
   assert.ok(words.includes('Waiting on a fix check: OPS-14, OPS-15.'), words.join('\n'));
   assert.deepEqual(page.all('Link').map((l) => l.props.href), ['/browse/OPS-14', '/browse/OPS-15']);
   assert.ok(words.includes('From 5 finished investigations in OPS. Every run is in Apps → Sherlog.'));
-  // one width each, so they wrap two by two in a narrow gadget
-  assert.ok(page.all('Inline').some((i) => i.props.shouldWrap));
+  // two rows of two whatever the gadget's width: four fixed-width tiles wrapped three and one in a half-width column
+  const rows = page.all('Inline').filter((i) => i.children.length && i.children.every((c) => c.type === 'Box'));
+  assert.deepEqual(rows.map((r) => r.children.length), [2, 2]);
 });
 
 test('from 10 judged the accuracy is a 95% interval; under 10 it says too few to say', async () => {
