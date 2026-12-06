@@ -2,7 +2,9 @@
 // (test/ui-fixtures.js), shaped as src/index.js returns them, and the journey's small fake of the server, whose state
 // moves as Sherlog's does: a demo incident filed, its run read until its verdict, a rollback filed, the fix checked,
 // the review written.
+import { generateKeyPairSync } from 'node:crypto';
 import { DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING } from '../ui-fixtures.js';
+import { fingerprintOf } from '../../src/record-chain.js';
 import { slim } from '../../src/dashboard.js';
 import { DEMO_SUMMARY } from '../../src/demo.js';
 import { DATADOG_QUERIES, DATADOG_VERSIONS, DEMO_URL } from '../../src/settings.js';
@@ -17,8 +19,16 @@ const SEEN = { service: 'payment', metric: 'error_rate', sameReading: false, mor
   { issueKey: 'OPS-5', summary: 'Checkout errors', at: Date.UTC(2026, 10, 24, 18, 0), service: 'payment', answered: true,
     metric: 'error_rate', sameReading: true, fixHeld: false, review: null },
 ] };
-/** What a finished run's panel asks beside the run: the sign-off, earlier incidents, Teamwork Graph and the spaces. */
-const AROUND = { 'signoff:get': { signoff: null }, seenBefore: { matches: [] }, graphDeploy: null, spaces: SPACES };
+// the site's public key, made here at random for the harness: none is written in the repository
+const PUBLIC_KEY = generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+const FINGERPRINT = fingerprintOf(PUBLIC_KEY);
+const RECORD = { ok: true, count: 4, head: 'c'.repeat(64), fingerprint: FINGERPRINT, words: `Record intact: 4 entries, signed by this site's key ${FINGERPRINT}.` };
+const NOT_INTACT = { ok: false, count: 4, entry: 2, fingerprint: FINGERPRINT, why: 'its signature does not verify with this key: it was changed after it was signed',
+  words: 'Record not intact: entry 2 of 4 fails: its signature does not verify with this key: it was changed after it was signed.' };
+/** What a finished run's panel asks beside the run: the sign-off, earlier incidents, Teamwork Graph, the spaces and the
+    incident's record. */
+const AROUND = { 'signoff:get': { signoff: null }, seenBefore: { matches: [] }, graphDeploy: null, spaces: SPACES, 'record:check': RECORD,
+  'record:export': { attached: 'sherlog-record-OPS-12-20261204T140200Z.json', words: RECORD.words } };
 const SOURCE = { connected: true, demo: true, auto: true };
 
 /** The issue panel's states, each as `get` and the rest answer it. */
@@ -30,6 +40,7 @@ export const PANEL = {
   'handed to a person': { ...PANEL_OPENS, ...AROUND, get: HANDED },
   'nothing stands out': { ...PANEL_OPENS, ...AROUND, get: QUIET },
   'outside the measured record': { ...PANEL_OPENS, ...AROUND, get: { ...FROM_MONITORING, quietLastMinute: true } },
+  'record not intact': { ...PANEL_OPENS, ...AROUND, 'record:check': NOT_INTACT, get: { ...FROM_MONITORING, rollbackKey: 'OPS-42', fixCheck: VERIFIED } },
   'failed': { ...PANEL_OPENS, get: FAILED, 'source:status': SOURCE },
   'not investigated, monitoring connected': { ...PANEL_OPENS, 'source:status': SOURCE,
     attachments: [{ id: '10001', filename: 'checkout-outage.json' }] },
@@ -70,7 +81,8 @@ const SETTINGS_OPENS = { 'gate:projects': { projects: [{ label: 'Incidents (INC)
   'intake:secret': { secret: 'example-secret-for-the-harness-only', secretAt: Date.parse('2026-12-05T10:00:00Z') },
   'guard:get': { url: INTAKE_URL.replace('sherlog-intake', 'sherlog-deploy-guard'), secretAt: Date.parse('2026-12-05T11:15:00Z'), failsClosed: false },
   'guard:secret': { secret: 'another-example-secret-for-the-harness', secretAt: Date.parse('2026-12-05T11:30:00Z') },
-  'guard:mode': { failsClosed: true } };
+  'guard:mode': { failsClosed: true },
+  'record:key': { publicKey: PUBLIC_KEY, fingerprint: FINGERPRINT } };
 
 /** The settings page's states: a store to connect, with the resolve gate on and the alert intake and the deploy
     guard set up; the demo store; the Forge-only edition, whose way in is the alert intake; and Datadog as the source. */
@@ -108,7 +120,7 @@ export function journey() {
         return run;
       },
       history: [], attachments: [], 'source:status': SOURCE, realIncident: { real: false },
-      'signoff:get': { signoff: null }, seenBefore: { matches: [] }, spaces: SPACES,
+      'signoff:get': { signoff: null }, seenBefore: { matches: [] }, spaces: SPACES, 'record:check': RECORD,
       rollback: () => {
         run = { ...run, rollbackKey: 'OPS-44' };
         return { key: 'OPS-44', type: 'Change' };

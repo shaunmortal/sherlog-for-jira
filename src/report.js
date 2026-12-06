@@ -7,6 +7,7 @@ import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { deployLine, graphDeployParts } from './deploys.js';
 import { logsLine } from './loki.js';
+import { entryLine } from './record-words.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, sawOf,
   sentence, truthWords,
@@ -126,6 +127,22 @@ function seenSection(seen) {
   ];
 }
 
+/** The review's "Record": Sherlog's signed record of the incident as it was checked when the review was written
+    (src/record.js checkedRecord): whether it is intact, the key that signed it and the hash at its head, then each
+    entry in a line. The head printed here is a copy outside the app's storage: an auditor can check that a later
+    export still holds it (scripts/verify-record.mjs --head). An incident with no entry has no section. */
+function recordSection(record) {
+  if (!record?.entries.length) return [];
+  const { check, entries } = record;
+  return [
+    { type: 'heading', attrs: { level: 2 }, content: [text('Record')] },
+    para(text(`${check.words} Every decisive step on this incident is an entry, linked to the one before by its SHA-256 `
+      + "and signed with this site's Ed25519 key, whose public key is in Sherlog settings.")),
+    ...(check.ok ? [para(strong('Chain head: '), code(check.head))] : []),
+    bullets(entries.map((e) => [text(entryLine(e))])),
+  ];
+}
+
 /** The comment body. */
 // the team's own telemetry is investigated inside Atlassian; a drill runs in Sherlog's lab on its own systems
 const IN_ATLASSIAN = new Set(['upload', 'sample', 'monitoring']);
@@ -208,8 +225,9 @@ export function whyNot(state, service) {
 }
 
 /** A post-incident review for Confluence (ADF), written from a finished run and the issue it belongs to, with the
-    earlier incidents that had the same root cause (`seen`, src/seen-before.js). */
-export function toPirAdf(state, issue, seen = null) {
+    earlier incidents that had the same root cause (`seen`, src/seen-before.js) and the incident's signed record
+    (`record`, src/record.js checkedRecord). */
+export function toPirAdf(state, issue, seen = null, record = null) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
   const heading = (t) => ({ type: 'heading', attrs: { level: 2 }, content: [text(t)] });
@@ -245,6 +263,7 @@ export function toPirAdf(state, issue, seen = null) {
   }
   if (v.customer_update) content.push(heading('Customer communication (draft)'), para(text(v.customer_update)));
   content.push(...seenSection(seen));
+  content.push(...recordSection(record));
   content.push(heading('Action items'), bullets([
     [text(nextStep ? nextStep.trim() : v.nothing ? 'Find what opened this incident: nothing in the monitoring Sherlog read stood out.'
       : 'Confirm the root cause with the owning team and fix it.')],

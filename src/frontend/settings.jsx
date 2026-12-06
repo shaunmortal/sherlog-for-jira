@@ -13,6 +13,7 @@ import { GateSetup } from './gate-setup.jsx';
 import { AlertIntake } from './intake.jsx';
 import { DeployGuard } from './deploy-guard.jsx';
 import { DatadogFields, NEW_DATADOG, draftOf } from './datadog.jsx';
+import { RecordKey } from './record.jsx';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
@@ -473,6 +474,7 @@ function App() {
       )}
       {!noEgress && <AlertIntake first={false} />}
       <DeployGuard />
+      <RecordKey />
     </Stack>
   );
 }

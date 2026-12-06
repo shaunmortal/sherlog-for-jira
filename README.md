@@ -65,6 +65,8 @@ first suspect. Investigations of the team's own data run **inside Atlassian, on 
 
 - **Deploy guard (optional).** Hold the culprit's redeploy until the fix is verified: GitHub Actions or Bitbucket
   Pipelines ask Sherlog first ([how](docs/SETUP.md#optional-hold-the-culprits-deploy-until-the-fix-is-verified)).
+- **The record.** Every decisive step is written to a signed, hash-chained record anyone can verify with the site's
+  public key ([how](docs/ARCHITECTURE.md#the-incident-record)).
 
 Each step in full, and where it shows: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-incident-loop-step-by-step).
 
@@ -184,21 +186,21 @@ monitoring waits on its fix check, unless a person signs off with a reason. It i
 
 ## Tests and CI
 
-**1,283 tests written by hand** (1,087 unit and integration, 112 rendered UI, 84 properties), **beside 3,136 recorded
-cases** each checked against the Python engine of record. `npm test` runs all 4,419 with no login: 4,417 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
+**1,333 tests written by hand** (1,130 unit and integration, 119 rendered UI, 84 properties), **beside 3,136 recorded
+cases** each checked against the Python engine of record. `npm test` runs all 4,469 with no login: 4,467 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
 values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
-| Unit and integration | 1,087 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store and Datadog reads (Datadog's answers in the shape its API documents) and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake and the deploy guard as Forge hands a web trigger its requests, the deploy guard's GitHub Actions step against a server on the machine, and the hourly sweep over Forge's storage, as it pages and batches |
-| Rendered UI | 112 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate, Loki and Datadog fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, the deploy guard's address, secret, fail-closed switch and steps to paste, and the Forge-only edition's panel and settings page |
+| Unit and integration | 1,130 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store and Datadog reads (Datadog's answers in the shape its API documents) and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake and the deploy guard as Forge hands a web trigger its requests, the deploy guard's GitHub Actions step against a server on the machine, and the hourly sweep over Forge's storage, as it pages and batches |
+| Rendered UI | 119 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the settings page's "nothing stands out", resolve gate, Loki and Datadog fields, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, the deploy guard's address, secret, fail-closed switch and steps to paste, the incident record's line, check and export and the site's public key, and the Forge-only edition's panel and settings page |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 84 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) on the code that decides a verdict catches 99.2% of the
   changes it makes; CI fails under 98%.
-- **Browser checks** (`npm run test:e2e`, [Playwright](https://playwright.dev), counted apart from `npm test`): 25
-  tests, each run in light and in dark, so 50 runs. axe-core on every page and state, a layout audit at 320 px, and
+- **Browser checks** (`npm run test:e2e`, [Playwright](https://playwright.dev), counted apart from `npm test`): 26
+  tests, each run in light and in dark, so 52 runs. axe-core on every page and state, a layout audit at 320 px, and
   the loop from a demo incident to its review clicked through ([Accessibility](#accessibility)).
 - [CI](.github/workflows/test.yml) runs on every push: the tests under a coverage floor, `tsc` type checking, ESLint,
   mutation testing, the browser checks, `npm audit`, gitleaks and Semgrep. In full: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#tests-and-ci-in-full).
@@ -221,10 +223,10 @@ Built from Atlassian UI Kit components, which draw only inside Jira. So CI check
 a browser on every push ([`test/e2e/`](test/e2e/)): each page of `src/frontend` runs on `@forge/react`'s own
 reconciler outside Jira, its resolvers answered from the rendered UI tests' fixtures, and each UI Kit component is drawn
 as the HTML and ARIA Atlassian's own component renders, in Atlassian's design-token colours; a component the harness
-cannot draw fails the check. On the issue panel in 8 states (with its tabs, the sign-off form and the demos opened),
+cannot draw fails the check. On the issue panel in 9 states (with its tabs, the sign-off form and the demos opened),
 the side glance, the dashboard and the settings page (with the resolve gate, the alert intake, the deploy guard and Datadog):
-- axe-core, with the WCAG 2.0, 2.1 and 2.2 A and AA rules, on 36 states: 0 violations, in light and in dark;
-- at 320 px wide, and at desktop width, on 30 of them: nothing scrolls the page sideways, is cut off or lies over
+- axe-core, with the WCAG 2.0, 2.1 and 2.2 A and AA rules, on 37 states: 0 violations, in light and in dark;
+- at 320 px wide, and at desktop width, on 31 of them: nothing scrolls the page sideways, is cut off or lies over
   something else;
 - a journey that clicks from **Create a demo incident** to the verdict, **Request a rollback**, **Verify the fix** and
   **Write the review**.
@@ -242,7 +244,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,419 tests, no login
+npm test                                            # 4,469 tests, no login
 npx playwright install chromium && npm run test:e2e # the browser checks: axe-core, light and dark, 320 px
 forge login
 forge register                                      # gives this copy its own app id

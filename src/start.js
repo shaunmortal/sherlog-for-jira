@@ -7,6 +7,7 @@ import { RUNS_PER_HOUR, countRun } from './limits.js';
 import { slim } from './dashboard.js';
 import { isDemoRun, isRealIncident } from './demo.js';
 import { USAGE_KEY, historyKey, readRun, runKey, saveRun, typeAndLabels } from './shared.js';
+import { note } from './record.js';
 
 // The site's count (src/limits.js): one row of the `usage` entity declared in manifest.yml, with a version that goes
 // up by one on each write. Until the row's first write, the count is read from the plain record it was kept in before
@@ -111,5 +112,6 @@ export async function start(issueKey, cloudId, request, by) {
     ...(clean.demoStore ? { demo: true } : {}) };
   await saveRun(issueKey, queued);
   await queue.push({ body: { issueKey, cloudId, requestId, request: clean }, concurrency: { key: issueKey, limit: 1 } });
+  await note(issueKey, 'investigation-started', { kind: clean.kind, by, requestId });
   return queued;
 }

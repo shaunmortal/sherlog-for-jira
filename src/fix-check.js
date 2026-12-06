@@ -11,6 +11,8 @@ import { withAfter } from './evidence.js';
 import { verifyDemoFix } from './demo-store.js';
 import { readAfterWindow } from './auto.js';
 import { graphDeployOf } from './teamwork-graph.js';
+import { note } from './record.js';
+import { LAG_SECONDS } from './datadog.js';
 import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, json, oneLine, postInternal, readAttachment, readRun,
   runKey } from './shared.js';
 
@@ -52,6 +54,11 @@ export async function requestRollback(issueKey, cloudId) {
   // the way back from the request to its incident, for the fix check that runs by itself when the request is done;
   // a request without it is still found through its summary (onIssueUpdated), so failing to keep it fails nothing
   await kvs.set(rollbackRecordKey(key), { issueKey }).catch((err) => console.error('sherlog rollback record not kept', key, err));
+  // the deploy named, when the store saw one: its ReplicaSet, namespace and time, or from Datadog its version and time
+  // (Teamwork Graph's is never stored)
+  const deploy = run.deploy?.at != null ? { replicaset: run.deploy.replicaset ?? null, namespace: run.deploy.namespace ?? null, at: run.deploy.at,
+    ...(run.deploy.source === 'datadog' ? { version: run.deploy.version } : {}) } : null;
+  await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy });
   return { key, type: type.name };
 }
 
@@ -70,15 +77,20 @@ export async function verifyFix(issueKey, auto = null) {
   const { end } = run;
   const { store } = connected;
   // the demo store has no "now" of its own: its outage is replayed with the service rolled back, in the app
+  const now = Date.now() / 1000;
   const found = store.demo ? await verifyDemoFix(end, run.verdict.answer)
-    : await verifyStoreFix(store, end, Date.now() / 1000, getOf(connected), run.onset?.guard, run.reading, run.verdict.answer);
-  return keepFix(issueKey, run, found, { auto, ownReadings: !store.demo });
+    : await verifyStoreFix(store, end, now, getOf(connected), run.onset?.guard, run.reading, run.verdict.answer);
+  // when each window read ends, in unix seconds: the incident's, and the one after the rollback (Datadog's, a minute
+  // ago: src/run.js verifyStoreFix)
+  const afterEnd = Math.round(store.datadog ? now - LAG_SECONDS : now);
+  return keepFix(issueKey, run, found, { auto, ownReadings: !store.demo, read: { incidentEnd: end, afterEnd } });
 }
 
 /** A fix check's result, kept on the incident's run, indexed for JQL, and said on the incident and on the rollback
-    request, whatever it was read from. `ownReadings`: it read the team's own readings, whose outline after the
-    rollback goes beside the charted reading. */
-async function keepFix(issueKey, run, found, { auto = null, ownReadings = true } = {}) {
+    request, whatever it was read from, and written to the incident's record with `read`, what was read (when each
+    window ends, or which files). `ownReadings`: it read the team's own readings, whose outline after the rollback goes
+    beside the charted reading. */
+async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, read = null } = {}) {
   // `partly`: the outage's symptoms stopped, said as such and never a verified fix (src/run.js symptomsStopped)
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, ...(found.partly ? { partly: true } : {}), service: run.verdict.answer,
     method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
@@ -91,6 +103,8 @@ async function keepFix(issueKey, run, found, { auto = null, ownReadings = true }
   const checked = { ...now, fixCheck, ...(reading ? { reading } : {}) };
   await kvs.set(runKey(issueKey), checked);
   await indexVerdict(issueKey, checked);
+  await note(issueKey, 'fix-check', { requestId: run.requestId, result: fixCheck.cleared ? 'cleared' : fixCheck.partly ? 'partly' : 'still going',
+    service: fixCheck.service, method: fixCheck.method, stillAbnormal: fixCheck.stillAbnormal, auto, read });
   const body = oneLine(`${fixLine(fixCheck)}${auto && !fixCheck.cleared ? SETTLING : ''}`);
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
@@ -141,7 +155,7 @@ export async function verifyAttachedFix(attachedTo, attachmentId, doc) {
   if (replaced?.value) return { repeat: true };
   // a check that kept nothing lets the file go, so the same event delivered again is checked again
   const release = () => kvs.delete(afterFileKey(attachmentId));
-  const kept = await keepFix(incident, run, found).catch(async (err) => {
+  const kept = await keepFix(incident, run, found, { read: { incidentFile: run.attachmentId, afterFile: attachmentId } }).catch(async (err) => {
     await release();
     throw err;
   });

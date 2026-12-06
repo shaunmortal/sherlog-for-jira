@@ -17,9 +17,10 @@ let datadog = async () => ({ ok: true, status: 200, text: async () => '{}' });
 let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
 let llm = async () => { throw new Error('no model in tests'); };
 
+const entities = entityStore(store);
 mock.module('@forge/kvs', { namedExports: {
-  kvs: { get: async (k) => store.get(k), set: setIn(store), ...entityStore(store),
-    getSecret: async (k) => secrets.get(k), setSecret: async (k, v) => { secrets.set(k, v); }, deleteSecret: async (k) => { secrets.delete(k); },
+  kvs: { get: async (k) => structuredClone(store.get(k)), set: setIn(store), delete: async (k) => { store.delete(k); }, ...entities,
+    getSecret: async (k) => secrets.get(k), setSecret: setIn(secrets), deleteSecret: async (k) => { secrets.delete(k); },
     query: queryIn(store) },
   WhereConditions: { beginsWith: (prefix) => ({ prefix }) }, Filter, FilterConditions, Sort,
 } });
@@ -40,6 +41,9 @@ mock.module('@forge/api', {
 
 const admin = async () => ({ ok: true, status: 200, json: async () => ({ permissions: { ADMINISTER: { havePermission: true } } }) });
 const index = await import('../src/index.js');
+const { HEADS, entryKey } = await import('../src/record.js');
+/** The incident's signed record, entry by entry (src/record.js). */
+const entriesOf = (issue) => Array.from({ length: store.get(`${HEADS}/${issue}`)?.seq ?? 0 }, (_, i) => store.get(entryKey(issue, i + 1)));
 const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, context: { cloudId: 'c1', extension: { issue: { key: issue } } } });
 const ok = (body, status = 200, headers = {}) => ({ ok: status < 400, status, json: async () => body,
   text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), headers: { get: (name) => headers[name] ?? null } });
@@ -202,8 +206,12 @@ test('a run from Datadog reads its four queries with its keys, names the root ca
     [toolCall('submit_ranking', { causes: [{ service: 'email', fault_type: 'errors', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
   llm = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
   const comments = [];
-  jira = async (path, opts) => {
-    if (String(path).endsWith('/comment')) comments.push(JSON.parse(opts.body));
+  jira = async (path, opts = {}) => {
+    const p = String(path);
+    if (p.endsWith('/comment')) comments.push(JSON.parse(opts.body));
+    if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Emails failing', project: { key: 'OPS' } } });
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') return ok({ key: 'OPS-3' }, 201);
     return ok({}, 201);
   };
   assert.equal((await call('start', { kind: 'monitoring', end: TEAM.end })).phase, 'queued');
@@ -215,6 +223,10 @@ test('a run from Datadog reads its four queries with its keys, names the root ca
   assert.equal(fetched.length, 5);
   assert.ok(fetched.every(({ url, headers }) => url.startsWith('https://api.datadoghq.eu/api/v1/query?') && headers['DD-API-KEY'] === 'kept-api'));
   assert.match(JSON.stringify(comments[0]), /email version 1\.5\.0 served its first request at \d\d:\d\d UTC, 5 minutes before the outage began \(Datadog APM's version tag\): roll back that deploy\./);
+  // the rollback request names that version, and the incident's signed record keeps it
+  assert.equal((await call('rollback')).key, 'OPS-3');
+  const requested = entriesOf('INC-1').find((e) => e.type === 'rollback-requested');
+  assert.deepEqual(requested.data.deploy, { replicaset: null, namespace: null, at: run.deploy.at, version: '1.5.0' });
 });
 
 test("a run Datadog refuses fails with Datadog's words, which the panel shows; a key not kept is sent as none", async (t) => {
@@ -244,4 +256,6 @@ test("the fix check reads Datadog again with its keys: the 10 minutes that ended
   assert.deepEqual(fetched.map(({ url }) => new URL(url).searchParams.get('to')),
     [...Array(4).fill(String(TEAM.end + 30)), ...Array(4).fill(String(TEAM.end + 1800 - 60 + 30))]);
   assert.ok(fetched.every(({ headers }) => headers['DD-APPLICATION-KEY'] === 'kept-app'));
+  // the record says which 10 minutes were read after the rollback: those that ended a minute before the check
+  assert.deepEqual(entriesOf('INC-4').find((e) => e.type === 'fix-check').data.read, { incidentEnd: TEAM.end, afterEnd: TEAM.end + 1800 - 60 });
 });
