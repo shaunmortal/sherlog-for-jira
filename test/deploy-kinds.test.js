@@ -236,7 +236,7 @@ test('a kind whose query fails, or whose answer is not the shape asked for, is l
   // samples the store could not have sent are passed over
   const garbled = matrixOf([[{ name: 'email', namespace: 'argocd', phase: 'Succeeded' }, [[START, '3'], [START + 30, 'NaN'], 'x', '57', [BEGAN - 240, '4']]],
     [{ name: 'email', namespace: 'argocd', phase: 'Succeeded' }, null]]);
-  garbled.data.result.push(null);
+  garbled.data.result.push(null, 'x', 7); // not a series: not one more namespace
   assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeOf({ argocd: garbled })), ARGO);
 });
 
@@ -254,6 +254,7 @@ test('the line keeps its shape for each kind: what changed it, to which revision
   assert.equal(deployLine(answered(HELM)), HELM_SAID);
   assert.equal(deployLine(answered({ ...ARGO, phase: 'Failed' })), ARGO_SAID.replace('namespace argocd)', 'namespace argocd, sync Failed)'));
   assert.equal(deployLine(answered({ ...FLUX, namespace: null })), FLUX_SAID.replace('shop/email', 'email'));
+  assert.equal(deployLine(answered({ ...FLUX, object: null })), FLUX_SAID.replace('Kustomization', 'Flux object'));
   assert.equal(deployLine(answered({ ...HELM, namespace: null })), HELM_SAID.replace(', namespace shop', ''));
   // the verdict's one line says when, for every kind
   for (const d of [ARGO, FLUX, HELM]) assert.match(deployedWhen(answered(d), 'email'), /^\d minutes before the outage began$/);
