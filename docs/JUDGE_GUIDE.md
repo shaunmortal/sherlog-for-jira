@@ -109,6 +109,8 @@ After step 6 above:
 | 5. In a clone of this repository, with Node.js and nothing installed: `node scripts/verify-record.mjs ~/Downloads/sherlog-record-INC-n-….json --key 'MCow…'` (the key from step 3), and `--head` the chain head the review printed. | `INC-n: Record intact: 4 entries, signed by this site's key …`, the chain head, one line per entry, and "The chain head given is entry 4 of 4: nothing up to it was changed or dropped." Exit code 0. |
 | 6. Change anything in the file, such as an entry's `"answer"`, and run it again. | `INC-n: Record not intact: entry 2 of 4 fails: its signature does not verify with this key: it was changed after it was signed.` Exit code 1. |
 
+No site at hand? A record exported from a live site is in the repository: [`docs/live-checks/2026-12-06-signed-record.md`](live-checks/2026-12-06-signed-record.md) gives the command and what it printed, untouched and with one word changed.
+
 The resolve gate's decisions, a sign-off without the fix check, and the deploy guard holding or clearing a deploy of
 the incident's root cause are entries too. In the tests, [`test/record.test.js`](../test/record.test.js) runs the
 loop and changes storage as an attacker would (an edited field, a deleted entry, entries swapped, the whole record
