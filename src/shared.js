@@ -61,12 +61,18 @@ export const SOURCE_KEY = 'source';
 export const GATE_SEEN_KEY = 'gate:seen';
 export const TOKEN_KEY = 'source-token';
 export const LOKI_TOKEN_KEY = 'logs-token'; // the optional Loki's own token, also a Forge secret
+/** Where Forge keeps Datadog's API key and application key, each a Forge secret: their names, not the keys. */
+export const DATADOG_KEY_NAMES = { api: 'datadog-api-key', app: 'datadog-application-key' };
 export const NOT_CONNECTED = 'Connect your monitoring first: a Jira admin can add it in Jira settings, Apps, Sherlog settings.';
 
-/** The connected store as kept, its token and its Loki's, or null when none is connected. */
+/** Datadog's two keys as kept, {api, app}, each undefined when none is. */
+export const datadogKeys = async () => ({ api: await kvs.getSecret(DATADOG_KEY_NAMES.api), app: await kvs.getSecret(DATADOG_KEY_NAMES.app) });
+
+/** The connected store as kept, its token and its Loki's (or Datadog's keys), or null when none is connected. */
 export async function connectedStore() {
   const kept = await kvs.get(SOURCE_KEY);
   if (!kept?.url) return null;
+  if (kept.datadog) return { store: kept, token: null, keys: await datadogKeys(), lokiToken: null };
   return { store: kept, token: kept.demo ? null : await kvs.getSecret(TOKEN_KEY), lokiToken: kept.loki ? await kvs.getSecret(LOKI_TOKEN_KEY) : null };
 }
 
@@ -93,24 +99,59 @@ const LOKI_WORDS = {
 };
 const MAX_QUOTED_CHARS = 200;
 
-/** GET one URL straight from Atlassian, with a token if there is one; a failure throws a SherlogError in `words`. The
-    Forge-only edition reads nothing over the internet, the store's or Loki's. */
-async function getJson(url, token, words) {
+/** Why a store or Loki refused: its token, or for Loki the LogQL, in its own words. */
+const tokenWhy = (res, text, words) => ([401, 403].includes(res.status) ? ': check its token in Sherlog settings'
+  : res.status === 400 && words.quotes400 && text.trim() ? `: ${text.trim().slice(0, MAX_QUOTED_CHARS)}` : '');
+
+/** Datadog's {"errors": [...]}, joined, or its text when that is not it. */
+function datadogErrors(text) {
+  try {
+    const { errors } = JSON.parse(text);
+    if (Array.isArray(errors) && errors.length) return errors.map(String).join('; ');
+  } catch {
+    // not JSON: its text is quoted as it is
+  }
+  return text.trim();
+}
+
+/** Why Datadog refused (src/datadog.js): each status a person can act on, in words. */
+function datadogWhy(res, text) {
+  if ([401, 403].includes(res.status)) {
+    return ': check the API key and the application key in Sherlog settings, that both are from this Datadog site, and that '
+      + 'the application key may query timeseries (timeseries_query)';
+  }
+  if (res.status === 429) {
+    const reset = String(res.headers?.get?.('X-RateLimit-Reset'));
+    return `: its rate limit for metric queries is used up${/^\d{1,6}$/.test(reset) ? `, and resets in ${reset} s` : ' for now, so try again in a few minutes'}`;
+  }
+  if (res.status >= 500) return ': Datadog could not answer just now, so try again in a minute';
+  const said = res.status === 400 ? datadogErrors(text).slice(0, MAX_QUOTED_CHARS) : '';
+  return said ? `: ${said}` : '';
+}
+const DATADOG_WORDS = {
+  log: 'datadog',
+  unreachable: "Sherlog could not reach Datadog's API. A Jira admin saves the Datadog site in Sherlog settings and approves the "
+    + 'connection Atlassian asks about.',
+  tooLarge: "Datadog's answer is too large for one 10-minute window: narrow the queries' {*} in Sherlog settings, such as {env:prod}.",
+  answered: 'Datadog answered',
+  notJson: 'Datadog did not answer with JSON: check the Datadog site in Sherlog settings.',
+  why: datadogWhy,
+};
+
+/** GET one URL straight from Atlassian, with these headers (a token, or Datadog's keys); a failure throws a SherlogError
+    in `words`. The Forge-only edition reads nothing over the internet, the store's, Loki's or Datadog's. */
+async function getJson(url, headers, words) {
   if (noEgress()) throw new SherlogError(NO_STORE);
   let res;
   try {
-    res = await fetch(url, { headers: { Accept: 'application/json', ...authHeader(token) } });
+    res = await fetch(url, { headers: { Accept: 'application/json', ...headers } });
   } catch (err) {
     console.error(`sherlog ${words.log} fetch failed`, err?.message);
     throw new SherlogError(words.unreachable);
   }
   const text = await res.text();
   if (text.length > MAX_ANSWER_CHARS) throw new SherlogError(words.tooLarge);
-  if (!res.ok) {
-    const why = [401, 403].includes(res.status) ? ': check its token in Sherlog settings'
-      : res.status === 400 && words.quotes400 && text.trim() ? `: ${text.trim().slice(0, MAX_QUOTED_CHARS)}` : '';
-    throw new SherlogError(`${words.answered} ${res.status}${why}.`);
-  }
+  if (!res.ok) throw new SherlogError(`${words.answered} ${res.status}${(words.why ?? tokenWhy)(res, text, words)}.`);
   try {
     return JSON.parse(text);
   } catch {
@@ -122,11 +163,18 @@ async function getJson(url, token, words) {
 export const storeGet = (token) => async (url) => {
   // the demo store is bundled in the app (src/demo-store.js): answered here, its outage in progress now
   if (url.startsWith(`${DEMO_URL}/`)) return demoGet(Date.now() / 1000)(url);
-  return getJson(url, token, STORE_WORDS);
+  return getJson(url, authHeader(token), STORE_WORDS);
 };
 
 /** GET one Loki query_range URL, straight from Atlassian, with Loki's own token if it has one (src/loki.js). */
-export const lokiGet = (token) => (url) => getJson(url, token, LOKI_WORDS);
+export const lokiGet = (token) => (url) => getJson(url, authHeader(token), LOKI_WORDS);
+
+/** GET one Datadog API URL, straight from Atlassian, with its two keys as Datadog's headers (src/datadog.js). */
+export const datadogGet = (keys) => (url) => getJson(url, { 'DD-API-KEY': keys.api ?? '', 'DD-APPLICATION-KEY': keys.app ?? '' }, DATADOG_WORDS);
+
+/** The GET a connected store is read with (connectedStore): Datadog's with its keys, else the store's with its token.
+    @param {{ store: any, token?: any, keys?: any }} connected */
+export const getOf = ({ store, token, keys }) => (store.datadog ? datadogGet(keys) : storeGet(token));
 
 // --- who may do what: Jira's own answer, asked as the person -----------------------------------------------------
 

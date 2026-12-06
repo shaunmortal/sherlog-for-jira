@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Button, ErrorMessage, Inline, Label, SectionMessage, Select, Spinner, Stack, Text, TextArea, Textfield, Toggle,
 } from '@forge/react';
 import { invoke, permissions } from '@forge/bridge';
-import { DEMO_URL, LOG_TEMPLATE, TEMPLATE, problemsOf } from '../settings.js';
+import { DATADOG_KEY_WORDS, DEMO_URL, LOG_TEMPLATE, METRICS, TEMPLATE, datadogApi, problemsOf } from '../settings.js';
 import { NO_STORE } from '../edition.js';
 import { CUSTOM, PRESETS, presetOf, withPreset } from '../presets.js';
 import { MAX_LINES, PER_SERVICE_LINES } from '../loki.js';
@@ -12,16 +12,19 @@ import { LATE_RECORD, QUIET_RECORD } from './verdict-words.js';
 import { GateSetup } from './gate-setup.jsx';
 import { AlertIntake } from './intake.jsx';
 import { DeployGuard } from './deploy-guard.jsx';
+import { DatadogFields, NEW_DATADOG, draftOf } from './datadog.jsx';
 
 /** What the settings resolvers in src/settings-page.js answer: settings:get and settings:save, then settings:test (the store's
     services now) and settings:graph (how many services its call graph joins).
     @typedef {{ issueKey?: string, at: number, result: boolean }} GateSeen
     @typedef {{ error?: string, url?: string, config?: Record<string, any>, auto?: boolean, nothingStandsOut?: boolean, saved?: boolean,
-      lokiUrl?: string, lokiQuery?: string, hasLokiToken?: boolean,
+      lokiUrl?: string, lokiQuery?: string, hasLokiToken?: boolean, source?: 'datadog', datadog?: Record<string, any>,
+      hasDatadogApiKey?: boolean, hasDatadogAppKey?: boolean,
       gateFailsClosed?: boolean, gateSeparateDuties?: boolean, gateSeen?: GateSeen | null, noEgress?: boolean,
       gate?: import('./gate-setup.jsx').Gate | null }} SettingsAnswer
     @typedef {{ error?: string, lines?: number, services?: string[] }} LogsAnswer
-    @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[], logs?: LogsAnswer }} TestAnswer
+    @typedef {{ error?: string, labels?: string[], services?: string[], alarm?: boolean, abnormal?: string[], logs?: LogsAnswer,
+      found?: Record<string, string[]> }} TestAnswer
     @typedef {{ error?: string, why?: string, config?: Record<string, any>, edges?: number, services?: number, metric?: string }} GraphAnswer */
 
 const PRETTY = (config) => JSON.stringify(config, null, 2);
@@ -30,6 +33,11 @@ const STORE_EGRESS = { key: 'monitoring-store', what: 'this store',
   description: 'Your monitoring store: Sherlog reads 10 minutes of metrics from it when it investigates an incident.' };
 const LOKI_EGRESS = { key: 'logs-store', what: 'Loki',
   description: 'Your Loki: Sherlog reads the warning and error lines of 10 minutes of logs from it when it investigates an incident.' };
+const DATADOG_EGRESS = { key: 'datadog', what: 'Datadog',
+  description: "Datadog's API: Sherlog reads 10 minutes of your metrics from it when it investigates an incident." };
+const SOURCE_OPTIONS = [{ label: 'A Prometheus-compatible store', value: 'store' }, { label: 'Datadog', value: 'datadog' }];
+const METRIC_WORDS = { latency_ms: 'latency', error_rate: 'error rate', cpu_pct: 'CPU', memory_mb: 'memory' };
+const MAX_NAMED = 10; // services named by Test connection
 const PRESET_OPTIONS = [...PRESETS.map((p) => ({ label: p.name, value: p.id })),
   { label: 'Custom: write the queries yourself, as JSON', value: CUSTOM }];
 const CUSTOM_ABOUT = 'Write the four queries yourself in the JSON below. Settings saved before presets existed are here.';
@@ -72,6 +80,18 @@ async function allow(url, { key, description }) {
   }] });
 }
 
+/** What Test connection found in Datadog: the services by their tag, and how many each query found; '' for a store.
+    @param {Record<string, string[]>} [found] */
+function foundWords(found) {
+  if (!found) return '';
+  const services = [...new Set(METRICS.flatMap((m) => found[m]))].sort();
+  const named = services.length ? `${services.slice(0, MAX_NAMED).join(', ')}${services.length > MAX_NAMED ? ` and ${services.length - MAX_NAMED} more` : ''}` : 'none';
+  const none = METRICS.filter((m) => !found[m].length).map((m) => METRIC_WORDS[m]);
+  return ` Services by their tag: ${named}. Services each query found: ${METRICS.map((m) => `${METRIC_WORDS[m]} ${found[m].length}`).join(', ')}.`
+    + (none.length ? ` Check the ${[none.slice(0, -1).join(', '), none.at(-1)].filter(Boolean).join(' and ')} `
+      + `${none.length === 1 ? 'query: it found' : 'queries: they found'} no service.` : '');
+}
+
 /** What Test connection found of the logs, in a sentence; '' without a Loki. @param {LogsAnswer} [logs] */
 function logsWords(logs) {
   if (!logs) return '';
@@ -89,6 +109,9 @@ function App() {
   const [lokiUrl, setLokiUrl] = useState(''); // optional: logs beside the metrics
   const [lokiQuery, setLokiQuery] = useState(LOG_TEMPLATE);
   const [lokiToken, setLokiToken] = useState('');
+  const [source, setSource] = useState('store'); // or 'datadog'
+  const [datadog, setDatadog] = useState(NEW_DATADOG);
+  const [datadogKeys, setDatadogKeys] = useState({ datadogApiKey: '', datadogAppKey: '' }); // as typed, never as kept
   const [auto, setAuto] = useState(true);
   const [quiet, setQuiet] = useState(false); // "nothing stands out": off unless turned on
   const [failsClosed, setFailsClosed] = useState(false); // the resolve gate's stricter mode: off unless turned on
@@ -109,7 +132,10 @@ function App() {
     invoke('settings:get').then((/** @type {SettingsAnswer} */ r) => {
       if (r?.error) setNote({ appearance: 'error', title: 'Not allowed', text: r.error });
       else {
-        setUrl(r.url || '');
+        if (r.datadog) {
+          setSource('datadog');
+          setDatadog(draftOf(r.datadog));
+        } else setUrl(r.url || '');
         if (r.config) {
           setConfig(PRETTY(r.config));
           setPreset(presetOf(r.config).id);
@@ -125,11 +151,17 @@ function App() {
     }).catch(() => setLoaded({}));
   }, []);
 
-  const demo = url.trim().replace(/\/+$/, '') === DEMO_URL;
   const noEgress = !!loaded?.noEgress; // the Forge-only edition: no store but the demo store, as the server refuses
+  const fromDatadog = source === 'datadog' && !noEgress;
+  const demo = !fromDatadog && url.trim().replace(/\/+$/, '') === DEMO_URL;
   const parsed = objectOf(config);
   const chosen = PRESETS.find((p) => p.id === preset);
-  const problems = noEgress && !demo ? { url: NO_STORE } : problemsOf({ url, config, lokiUrl, lokiQuery });
+  /** A Datadog key neither typed nor kept, by field, as the server refuses it. */
+  const keyProblems = () => Object.fromEntries(Object.entries(DATADOG_KEY_WORDS)
+    .filter(([field]) => !datadogKeys[field] && !loaded?.[field.replace('datadog', 'hasDatadog')]));
+  const problems = noEgress && !demo ? { url: NO_STORE }
+    : fromDatadog ? { ...problemsOf({ source: 'datadog', datadog }), ...keyProblems() }
+      : problemsOf({ url, config, lokiUrl, lokiQuery });
   const urlProblem = checked ? problems.url : null;
   const lokiUrlProblem = checked ? problems.lokiUrl : null;
   const lokiQueryProblem = checked ? problems.lokiQuery : null;
@@ -162,18 +194,22 @@ function App() {
     if (next) setPreset(presetOf(next).id);
   };
 
-  const payload = () => ({ url, config: demo ? null : config, token: token || undefined, auto, nothingStandsOut: quiet,
-    lokiUrl, lokiQuery, lokiToken: lokiToken || undefined, gateFailsClosed: failsClosed, gateSeparateDuties: separate });
+  const opted = { auto, nothingStandsOut: quiet, gateFailsClosed: failsClosed, gateSeparateDuties: separate };
+  const payload = () => (fromDatadog
+    ? { source: 'datadog', datadog, datadogApiKey: datadogKeys.datadogApiKey || undefined, datadogAppKey: datadogKeys.datadogAppKey || undefined, ...opted }
+    : { url, config: demo ? null : config, token: token || undefined, lokiUrl, lokiQuery, lokiToken: lokiToken || undefined, ...opted });
   /** The same checks as the server's, shown beside each field; false when one fails. */
   const valid = () => {
     setChecked(true);
-    return !Object.keys(problems).length && (demo || !labelProblem);
+    return !Object.keys(problems).length && (demo || fromDatadog || !labelProblem);
   };
   /** For the team's own store, and its Loki if given, Atlassian's approval first; false (with a note) when it is not
       given. */
   const allowed = async () => {
     if (demo) return true;
-    for (const egress of [{ ...STORE_EGRESS, url }, ...(lokiUrl.trim() ? [{ ...LOKI_EGRESS, url: lokiUrl }] : [])]) {
+    const egresses = fromDatadog ? [{ ...DATADOG_EGRESS, url: datadogApi(datadog.site) }]
+      : [{ ...STORE_EGRESS, url }, ...(lokiUrl.trim() ? [{ ...LOKI_EGRESS, url: lokiUrl }] : [])];
+    for (const egress of egresses) {
       try {
         await allow(egress.url, egress);
       } catch (err) {
@@ -191,13 +227,16 @@ function App() {
     setBusy(false);
     if (r?.labels?.length) setLabels(r.labels);
     if (r?.error || !r?.services) {
-      setNote({ appearance: 'error', title: 'The store could not be read', text: r?.error || 'No answer from the store.' });
+      const what = fromDatadog ? 'Datadog' : 'The store';
+      setNote({ appearance: 'error', title: `${what} could not be read`, text: (r?.error || `No answer from ${fromDatadog ? 'Datadog' : 'the store'}.`)
+        + foundWords(r?.found) });
       return;
     }
     setNote({
-      appearance: r.logs?.error ? 'warning' : 'success',
+      appearance: r.logs?.error || (r.found && METRICS.some((m) => !r.found[m].length)) ? 'warning' : 'success',
       title: `Connected: ${r.services.length} services`,
-      text: (r.alarm ? `An alarm is firing now. Most abnormal: ${r.abnormal.join(', ')}.` : 'No alarm in the last 10 minutes: all quiet.') + logsWords(r.logs),
+      text: (r.alarm ? `An alarm is firing now. Most abnormal: ${r.abnormal.join(', ')}.` : 'No alarm in the last 10 minutes: all quiet.')
+        + foundWords(r.found) + logsWords(r.logs),
     });
   };
   /** Fill "calls" from the store's own service-graph metrics, for the admin to read before saving. */
@@ -227,8 +266,13 @@ function App() {
     setBusy(false);
     setToken('');
     setLokiToken('');
+    setDatadogKeys({ datadogApiKey: '', datadogAppKey: '' });
     setFormKey((k) => k + 1);
-    if (r?.saved) setLoaded({ ...loaded, gateFailsClosed: failsClosed }); // the gate's state line says what is saved
+    // the gate's state line says what is saved, and a Datadog key saved is said to be
+    if (r?.saved) {
+      setLoaded({ ...loaded, gateFailsClosed: failsClosed, hasDatadogApiKey: fromDatadog && (loaded.hasDatadogApiKey || !!datadogKeys.datadogApiKey),
+        hasDatadogAppKey: fromDatadog && (loaded.hasDatadogAppKey || !!datadogKeys.datadogAppKey) });
+    }
     setNote(r?.saved
       ? { appearance: 'success', title: 'Saved', text: auto ? 'New incidents will be investigated from this store as they are created.' : 'Saved. Investigations start from the Sherlog panel.' }
       : { appearance: 'error', title: 'Not saved', text: r?.error || 'Try again.' });
@@ -250,24 +294,36 @@ function App() {
         <Text>
           Connect your monitoring and every new incident is investigated before anyone opens it: Sherlog reads the 10
           minutes before the incident from your Prometheus-compatible store (Prometheus, Grafana Mimir, Thanos,
-          VictoriaMetrics, Grafana Cloud), finds the service that broke, and posts the verdict as an internal comment.
+          VictoriaMetrics, Grafana Cloud) or from Datadog, finds the service that broke, and posts the verdict as an internal comment.
           It all happens inside Atlassian, on Atlassian-hosted Claude: your metrics go to no one else.
         </Text>
       )}
       <SectionMessage appearance="information" title={noEgress ? 'Try it without a file' : 'No Prometheus to hand?'}>
         <Stack space="space.100">
           <Text>Try Sherlog's demo store: a simulated online shop, built into the app, with a different outage each hour.</Text>
-          <Button onClick={() => { setUrl(DEMO_URL); setFormKey((k) => k + 1); }}>Use the demo store</Button>
+          <Button onClick={() => { setSource('store'); setUrl(DEMO_URL); setFormKey((k) => k + 1); }}>Use the demo store</Button>
         </Stack>
       </SectionMessage>
-      <Stack space="space.050">
+      {!noEgress && (
+        <Stack space="space.050">
+          <Label labelFor="sherlog-source">Where your metrics are</Label>
+          <Select inputId="sherlog-source" options={SOURCE_OPTIONS} value={SOURCE_OPTIONS.find((o) => o.value === source)}
+            onChange={(o) => o && setSource(o.value)} />
+        </Stack>
+      )}
+      {fromDatadog && (
+        <DatadogFields draft={datadog} onChange={setDatadog} problems={checked ? problems : {}} formKey={formKey}
+          saved={{ api: !!loaded.hasDatadogApiKey, app: !!loaded.hasDatadogAppKey }}
+          onKey={(field, value) => setDatadogKeys((keys) => ({ ...keys, [field]: value }))} />
+      )}
+      {!fromDatadog && <Stack space="space.050">
         <Label labelFor="sherlog-url">Store URL</Label>
         <Textfield key={`url-${formKey}`} id="sherlog-url" defaultValue={url} placeholder="https://prometheus.example.com"
           isInvalid={!!urlProblem} onChange={(e) => setUrl(e.target.value)} />
         {urlProblem && <ErrorMessage>{urlProblem}</ErrorMessage>}
         {demo && <Text>This address only names Sherlog's demo store. The store is built into the app: nothing is fetched from it.</Text>}
-      </Stack>
-      {!demo && !noEgress && (
+      </Stack>}
+      {!demo && !noEgress && !fromDatadog && (
         <>
           <Stack space="space.050">
             <Label labelFor="sherlog-token">Token (optional)</Label>
@@ -409,8 +465,8 @@ function App() {
       {note && <SectionMessage appearance={note.appearance} title={note.title}><Text>{note.text}</Text></SectionMessage>}
       {!noEgress && (
         <Text size="small">
-          The URLs and queries are kept in this site's app storage, the tokens as secrets. Sherlog reads your store, and
-          Loki if you give it, from Atlassian's own servers, only after you approve each in Atlassian's dialog (you can
+          The URLs and queries are kept in this site's app storage, the tokens and Datadog's keys as secrets. Sherlog reads
+          your store, and Loki if you give it, or Datadog, from Atlassian's own servers, only after you approve each in Atlassian's dialog (you can
           remove them any time in Atlassian Administration, Connected apps, Sherlog, Data management), and keeps only a
           summary of each verdict, never a log line itself unless the verdict's own words quote one.
         </Text>

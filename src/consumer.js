@@ -9,7 +9,7 @@ import SAMPLE from './samples/checkout-outage.js';
 import { toAdf } from './report.js';
 import { demoGet, demoTruth } from './demo-store.js';
 import { LOCAL_KINDS } from './start.js';
-import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, lokiGet, postInternal, readAttachment, readRun, saveRun, sherlog, storeGet } from './shared.js';
+import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, lokiGet, postInternal, readAttachment, readRun, saveRun, sherlog } from './shared.js';
 
 class Superseded extends Error {}
 const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
@@ -55,9 +55,9 @@ export async function runJob(event) {
     if (request.kind === 'monitoring') {
       const connected = request.demoStore ? DEMO_STORE : await connectedStore();
       if (!connected) throw new SherlogError(NOT_CONNECTED);
-      const { store, token, lokiToken } = connected;
+      const { store, lokiToken } = connected;
       // the demo store is bundled in the app: read, and its truth told, at the run's moment with no request to any host
-      const get = store.demo ? demoGet(request.end) : storeGet(token);
+      const get = store.demo ? demoGet(request.end) : getOf(connected);
       // started by automation from monitoring: a new incident, so its start is found from the store's alerts
       final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation', !!request.anyway, lokiGet(lokiToken));
     } else if (LOCAL_KINDS.has(request.kind)) {

@@ -12,8 +12,9 @@ import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
 import { readLogs } from './loki.js';
+import { LAG_SECONDS, datadogDocument, deployOfDatadog, readDatadog, readDatadogSeries, settled } from './datadog.js';
 import { REQUESTS, nothingStandsOut, quietLastMinute } from './nothing-stands-out.js';
-import { onsetOf } from './onset.js';
+import { fromCreation, onsetOf } from './onset.js';
 import { windowEnd } from './settings.js';
 
 export const POLL_MS = 2000;
@@ -147,21 +148,38 @@ function sourceOf(store) {
   return { url: store.url, queries: config.queries || {}, service_label: config.service_label, calls: config.calls ?? null, rename: config.rename ?? {} };
 }
 
-/** The sherlog-incident/1 document a store holds for the 10 minutes ending at `end`; `get` fetches one URL. */
+/** The sherlog-incident/1 document a store, or Datadog, holds for the 10 minutes ending at `end`; `get` fetches one URL. */
 export async function readStore(store, end, get) {
   try {
-    return await fetchDocument(sourceOf(store), end, get);
+    return await (store.datadog ? readDatadog(store.datadog, end, get) : fetchDocument(sourceOf(store), end, get));
   } catch (err) {
     if (err instanceof SherlogError) throw err;
     throw new SherlogError(`Reading your monitoring failed: ${err.message}`);
   }
 }
 
-/** Test a store: its services, and whether an alarm is firing now and where. */
-export async function checkStore(store, now, get) {
-  const inc = incidentOf(await readStore(store, now, get));
+/** What Test connection says of a source: its services, and whether an alarm is firing now and where. */
+function alarmOf(inc) {
   const abnormal = zscoreRanking(inc).filter((s) => inc.worst(s)[1] >= EVIDENCE_Z).slice(0, ABNORMAL_SHOWN);
   return { services: inc.services, alarm: inc.alarm !== null, abnormal };
+}
+
+/** Test a store: its services, and whether an alarm is firing now and where. */
+export async function checkStore(store, now, get) {
+  return alarmOf(incidentOf(await readStore(store, now, get)));
+}
+
+/** Test Datadog, as of LAG_SECONDS ago (its newest points arrive late): the services each metric's query found, in
+    `found`, beside what checkStore says, or beside the `error` that stops a run reading the four. A failed query
+    throws, as it does in a run. */
+export async function checkDatadog(store, now, get) {
+  const end = now - LAG_SECONDS;
+  const { series, found } = await readDatadogSeries(store.datadog, end, get);
+  try {
+    return { ...alarmOf(incidentOf(datadogDocument(store.datadog, series, end))), found };
+  } catch (err) {
+    return { error: err.message, found };
+  }
 }
 
 /** For the settings page's "Find who calls whom": the call graph the store's own service-graph metrics hold over
@@ -199,10 +217,12 @@ export async function withLogs(store, doc, guard, end, get, clock) {
 }
 
 /** After the verdict: whether the service it names (the answer, else the first suspect) was deployed shortly before
-    the outage began, from the same store (src/deploys.js). Null when the store cannot say; never fails the run. */
+    the outage began, from the same store (src/deploys.js) or Datadog's version tag (src/datadog.js). Null when it cannot
+    say; never fails the run. */
 function deployFor(store, verdict, began, end, get) {
   const service = verdict?.answer ?? verdict?.causes?.[0]?.service;
-  return service ? deployOf(store.url, service, began, end, get, store.config?.deploy_label) : null;
+  if (!service) return null;
+  return store.datadog ? deployOfDatadog(store.datadog, service, began, end, get) : deployOf(store.url, service, began, end, get, store.config?.deploy_label);
 }
 
 /** Investigate a sherlog-incident/1 document inside Atlassian, cheap model first. Before each of Claude's rounds the
@@ -263,12 +283,16 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
     asked for the call graph first, and the run says it was found, not given (src/callgraph.js). After the verdict the
     store is asked whether the service it names was deployed shortly before the outage (src/deploys.js). With the
     store's `nothingStandsOut` setting on, a run where nothing stands out ends there (runLocal), unless `anyway`. With
-    a Loki in settings (never the demo store's), its log lines are read too, through `getLogs` (withLogs). */
+    a Loki in settings (never the demo store's), its log lines are read too, through `getLogs` (withLogs). Datadog
+    (src/datadog.js) is read once its points for the 10 minutes are in; its monitors are not read, nor a call graph
+    looked for: it has the one its settings give, or none. */
 export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false, getLogs = get) {
-  const onset = findOnset && !store.demo ? await onsetOf(store.url, end, get) : null; // the demo store has no alerts
+  // the demo store has no alerts
+  const onset = findOnset && !store.demo ? (store.datadog ? fromCreation(end, 'datadog') : await onsetOf(store.url, end, get)) : null;
   const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
+  if (store.datadog) await settled(readEnd, clock);
   const read = await readStore(store, readEnd, get);
-  const found = store.config?.calls ? null : await foundGraph(store, read, readEnd, get);
+  const found = store.config?.calls || store.datadog ? null : await foundGraph(store, read, readEnd, get);
   const logs = await withLogs(store.demo ? {} : store, found ? withGraph(read, found.calls) : read, onset?.guard, readEnd, getLogs, clock);
   const doc = logs.doc;
   let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
@@ -292,7 +316,9 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
     `get` unless told otherwise (the demo store's replay, src/demo-store.js). */
 export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, service = null, getNow = get) {
   const before = baselineOf(await readStore(store, end, get), onsetGuard);
-  return fixFound(before, incidentOf(await readStore(store, now, getNow)), reading, 'monitoring', service);
+  // Datadog's newest points arrive late: its last 10 minutes are those that ended LAG_SECONDS ago
+  const after = await readStore(store, store.datadog ? now - LAG_SECONDS : now, getNow);
+  return fixFound(before, incidentOf(after), reading, 'monitoring', service);
 }
 
 /** The same check on two sherlog-incident/1 documents instead of two reads of a store: the incident's own 10 minutes

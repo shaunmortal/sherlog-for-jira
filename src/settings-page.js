@@ -1,23 +1,43 @@
-// The settings page's resolvers, a Jira admin's alone: the monitoring store (and its optional Loki) kept, tested and
-// read for its call graph, the opt-ins, the resolve gate Sherlog added (src/gate-setup.js) and when it was last seen
+// The settings page's resolvers, a Jira admin's alone: the monitoring store (and its optional Loki), or Datadog, kept,
+// tested and read for its call graph, the opt-ins, the resolve gate Sherlog added (src/gate-setup.js) and when it was last seen
 // working; and 'source:status', which tells the panel whether a store is connected.
 import { kvs } from '@forge/kvs';
-import { checkStore, storeGraph } from './run.js';
+import { checkDatadog, checkStore, storeGraph } from './run.js';
 import { graphMissing } from './callgraph.js';
 import { storeLabels } from './labels.js';
 import { checkLogs } from './loki.js';
-import { DEMO_URL, SettingsError, cleanSettings } from './settings.js';
+import { DATADOG_KEY_WORDS, DEMO_URL, SettingsError, cleanSettings } from './settings.js';
 import { NO_STORE, noEgress } from './edition.js';
 import { gateMode } from './gate.js';
 import { GATE_KEY } from './gate-setup.js';
-import { GATE_SEEN_KEY, LOKI_TOKEN_KEY, SOURCE_KEY, TOKEN_KEY, isAdmin, lokiGet, storeGet } from './shared.js';
+import { DATADOG_KEY_NAMES, GATE_SEEN_KEY, LOKI_TOKEN_KEY, SOURCE_KEY, TOKEN_KEY, datadogGet, datadogKeys, isAdmin, lokiGet,
+  storeGet } from './shared.js';
 
 /** Settings as kept (src/settings.js cleanSettings); in the Forge-only edition, the bundled demo store's alone, and
-    no Loki. */
+    no Loki or Datadog. */
 function settingsOf(payload) {
-  if (noEgress() && String(payload?.url ?? '').trim().replace(/\/+$/, '') !== DEMO_URL) throw new SettingsError('url', NO_STORE);
+  const demo = payload?.source !== 'datadog' && String(payload?.url).trim().replace(/\/+$/, '') === DEMO_URL;
+  if (noEgress() && !demo) throw new SettingsError('url', NO_STORE);
   if (noEgress() && String(payload?.lokiUrl ?? '').trim()) throw new SettingsError('lokiUrl', NO_STORE);
   return cleanSettings(payload);
+}
+
+const TYPED = { api: 'datadogApiKey', app: 'datadogAppKey' }; // each of Datadog's keys as the page sends it
+
+/** Datadog's two keys: each as typed on the page, else as kept. Throws a SettingsError for one neither typed nor kept. */
+async function keysOf(payload) {
+  const kept = await datadogKeys();
+  const keys = { api: payload[TYPED.api] || kept.api, app: payload[TYPED.app] || kept.app };
+  const missing = TYPED[Object.keys(TYPED).find((which) => !keys[which])];
+  if (missing) throw new SettingsError(missing, DATADOG_KEY_WORDS[missing]);
+  return keys;
+}
+
+/** Datadog's settings for the page: never a key, only whether each is kept. */
+async function datadogOf(kept) {
+  if (!kept.datadog) return {};
+  const keys = await datadogKeys();
+  return { source: 'datadog', datadog: kept.datadog, hasDatadogApiKey: !!keys.api, hasDatadogAppKey: !!keys.app };
 }
 
 export function defineSettings(resolver) {
@@ -29,16 +49,19 @@ export function defineSettings(resolver) {
       nothingStandsOut: kept.nothingStandsOut === true, hasToken: !kept.demo && !!(await kvs.getSecret(TOKEN_KEY)),
       lokiUrl: kept.loki?.url ?? '', lokiQuery: kept.loki?.query ?? '', hasLokiToken: !!kept.loki && !!(await kvs.getSecret(LOKI_TOKEN_KEY)),
       gateFailsClosed: failsClosed, gateSeparateDuties: separate, gateSeen: (await kvs.get(GATE_SEEN_KEY)) ?? null,
-      gate: (await kvs.get(GATE_KEY)) ?? null,
+      gate: (await kvs.get(GATE_KEY)) ?? null, ...(await datadogOf(kept)),
       ...(noEgress() ? { noEgress: true } : {}) };
   });
   resolver.define('settings:save', async ({ payload }) => {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can change these settings.' };
     try {
       const settings = settingsOf(payload);
+      const keys = settings.datadog ? await keysOf(payload) : null; // refused before anything is kept
       await kvs.set(SOURCE_KEY, settings);
-      if (settings.demo || payload?.clearToken) await kvs.deleteSecret(TOKEN_KEY);
+      if (settings.demo || settings.datadog || payload?.clearToken) await kvs.deleteSecret(TOKEN_KEY);
       else if (payload?.token) await kvs.setSecret(TOKEN_KEY, String(payload.token));
+      // Datadog's keys are kept while it is the source (each as typed, else as it was), and go with it
+      for (const [which, name] of Object.entries(DATADOG_KEY_NAMES)) await (keys ? kvs.setSecret(name, String(keys[which])) : kvs.deleteSecret(name));
       // a Loki taken out takes its token with it
       if (!settings.loki || payload?.clearLokiToken) await kvs.deleteSecret(LOKI_TOKEN_KEY);
       else if (payload?.lokiToken) await kvs.setSecret(LOKI_TOKEN_KEY, String(payload.lokiToken));
@@ -51,6 +74,8 @@ export function defineSettings(resolver) {
     if (!(await isAdmin())) return { error: 'Only a Jira admin can test the store.' };
     try {
       const settings = settingsOf(payload);
+      // Datadog: the services each of its four queries found, and whether an alarm is firing, from its own API
+      if (settings.datadog) return await checkDatadog(settings, Date.now() / 1000, datadogGet(await keysOf(payload)));
       const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
       const [get, now] = [storeGet(token), Date.now() / 1000];
       if (settings.demo) return await checkStore(settings, now, get);
@@ -72,6 +97,7 @@ export function defineSettings(resolver) {
     try {
       const settings = settingsOf(payload);
       if (settings.demo) return { why: "Sherlog's demo store needs no call graph in settings: each run finds it in the store." };
+      if (settings.datadog) return { why: 'Sherlog does not read a call graph from Datadog: type which service calls which in its settings.' };
       const token = payload?.token || (await kvs.getSecret(TOKEN_KEY));
       const { services, found } = await storeGraph(settings, Date.now() / 1000, storeGet(token));
       if (!found?.calls) return { why: graphMissing(found, services) };

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { DEMO_URL, LOG_TEMPLATE, SettingsError, TEMPLATE, authHeader, cleanSettings, isIncident, problemsOf, windowEnd } from '../src/settings.js';
+import { DATADOG_KEY_WORDS, DATADOG_QUERIES, DATADOG_SITES, DATADOG_TAG, DATADOG_VERSIONS, DEMO_URL, LOG_TEMPLATE, SettingsError, TEMPLATE, authHeader,
+  cleanSettings, datadogApi, isIncident, problemsOf, windowEnd } from '../src/settings.js';
 import { levelOf } from '../src/loki.js';
 
 test("Sherlog's demo store needs no queries, and is said to be the demo", () => {
@@ -150,4 +151,80 @@ test("the default LogQL's line filter lets through every line the level rule cou
     'timed out', 'connection refused', 'service unavailable', 'retrying in 5s'];
   assert.deepEqual(kept.filter((line) => levelOf(line) === 'INFO'), []);
   assert.deepEqual(kept.filter((line) => !filter.test(line)), []);
+});
+
+// --- Datadog -------------------------------------------------------------------------------------------------------
+
+const DATADOG = { site: 'datadoghq.eu', tag: 'service', queries: DATADOG_QUERIES, versions: DATADOG_VERSIONS, calls: '' };
+
+test("Datadog is kept with its site, tag, four queries and versions query; its API's address is the store's URL", () => {
+  const kept = cleanSettings({ source: 'datadog', datadog: { ...DATADOG, site: ' datadoghq.eu ', tag: ' service ' }, auto: false,
+    nothingStandsOut: true, url: 'https://ignored.example.com', lokiUrl: 'https://logs.example.com', lokiQuery: '{a="$service"}' });
+  assert.deepEqual(kept, { url: 'https://api.datadoghq.eu', auto: false, demo: false, nothingStandsOut: true,
+    datadog: { site: 'datadoghq.eu', tag: 'service', queries: DATADOG_QUERIES, versions: DATADOG_VERSIONS } });
+  for (const site of DATADOG_SITES) assert.equal(cleanSettings({ source: 'datadog', datadog: { ...DATADOG, site } }).url, datadogApi(site));
+  assert.deepEqual(DATADOG_SITES.map(datadogApi).slice(0, 4), ['https://api.datadoghq.com', 'https://api.us3.datadoghq.com',
+    'https://api.us5.datadoghq.com', 'https://api.datadoghq.eu']);
+});
+
+test('the versions query and the call graph are optional; the call graph is kept from JSON text, checked as a run checks it', () => {
+  const { datadog } = cleanSettings({ source: 'datadog', datadog: { ...DATADOG, versions: '  ', calls: '{"api": ["db"], "db": []}' } });
+  assert.deepEqual([datadog.versions, datadog.calls], [undefined, { api: ['db'], db: [] }]);
+  assert.deepEqual(cleanSettings({ source: 'datadog', datadog: { ...DATADOG, calls: { api: [], db: ['api'] } } }).datadog.calls, { api: [], db: ['api'] });
+  assert.equal('calls' in cleanSettings({ source: 'datadog', datadog: { ...DATADOG, calls: null } }).datadog, false);
+});
+
+test('each Datadog field that cannot work is refused beside it, in words that say what to fix, all at once', () => {
+  const problems = problemsOf({ source: 'datadog', datadog: { site: 'datadoghq.co', tag: 'service}', calls: '{"api": ["api"], "db": []}',
+    versions: 'sum:hits{*} by {version}', queries: { ...DATADOG_QUERIES, latency_ms: 'avg:trace.http.request{*}', error_rate: `x{*} by {$service}${'y'.repeat(1000)}` } } });
+  assert.deepEqual(problems, {
+    datadogSite: `Pick your Datadog site, one of ${DATADOG_SITES.join(', ')}: it is in your Datadog address.`,
+    datadogTag: 'Give the tag that names each service, such as service: a letter, then letters, digits, underscores, minuses, periods or slashes.',
+    datadog_latency_ms: 'Give the Datadog query for latency, with $service where the service tag goes, such as ... by {$service}.',
+    datadog_error_rate: 'The query for error rate must be at most 1000 characters.',
+    datadogVersions: 'Give the Datadog query for the versions, with $service where the service tag goes, such as ... by {$service}.',
+    datadogCalls: 'Which service calls which: api calls itself.',
+  });
+  assert.deepEqual(problemsOf({ source: 'datadog', datadog: { ...DATADOG, calls: '{not json', queries: {} } }), {
+    datadog_latency_ms: 'Give the Datadog query for latency, with $service where the service tag goes, such as ... by {$service}.',
+    datadog_error_rate: 'Give the Datadog query for error rate, with $service where the service tag goes, such as ... by {$service}.',
+    datadog_cpu_pct: 'Give the Datadog query for CPU, with $service where the service tag goes, such as ... by {$service}.',
+    datadog_memory_mb: 'Give the Datadog query for memory, with $service where the service tag goes, such as ... by {$service}.',
+    datadogCalls: 'Which service calls which is not valid JSON.',
+  });
+  assert.deepEqual(problemsOf({ source: 'datadog', datadog: DATADOG }), {});
+  assert.throws(() => cleanSettings({ source: 'datadog' }), (err) => err instanceof SettingsError && err.field === 'datadogSite');
+  for (const tag of ['service', 'app.kubernetes.io/name', 'team_name-2']) assert.equal(cleanSettings({ source: 'datadog', datadog: { ...DATADOG, tag } }).datadog.tag, tag);
+  for (const tag of ['', '2service', 'a:b', 'a b', 'a,b', 'x'.repeat(101)]) assert.ok(problemsOf({ source: 'datadog', datadog: { ...DATADOG, tag } }).datadogTag, tag);
+});
+
+test("the default Datadog queries each group by the service tag, and read what APM and the Agent's container check send", () => {
+  for (const query of [...Object.values(DATADOG_QUERIES), DATADOG_VERSIONS]) assert.match(query, /by \{\$service[,}]/);
+  assert.match(DATADOG_QUERIES.latency_ms, /^avg:trace\.http\.request\{\*\} by \{\$service\} \* 1000$/); // seconds to ms
+  assert.match(DATADOG_QUERIES.error_rate, /^default_zero\(sum:trace\.http\.request\.errors\{\*\}.*\.as_count\(\)\) \/ sum:trace\.http\.request\.hits\{\*\}/);
+  assert.match(DATADOG_QUERIES.cpu_pct, /container\.cpu\.usage.* \/ 10000000$/); // nanocores to per cent of a core
+  assert.match(DATADOG_QUERIES.memory_mb, /container\.memory\.usage.* \/ 1048576$/);
+  assert.equal(DATADOG_TAG, 'service');
+  assert.deepEqual(DATADOG_KEY_WORDS, { datadogApiKey: 'Give your Datadog API key: Organization Settings, API Keys.',
+    datadogAppKey: 'Give a Datadog application key: Organization Settings, Application Keys.' });
+});
+
+test('Datadog queries are kept trimmed; a call graph of blanks, or no versions query, is none', () => {
+  const { datadog } = cleanSettings({ source: 'datadog', datadog: { site: 'datadoghq.com', tag: 'service', calls: ' \n ',
+    queries: { ...DATADOG_QUERIES, cpu_pct: `  ${DATADOG_QUERIES.cpu_pct}\n` } } });
+  assert.deepEqual(datadog, { site: 'datadoghq.com', tag: 'service', queries: DATADOG_QUERIES });
+  const what = (m) => `Give the Datadog query for ${m}, with $service where the service tag goes, such as ... by {$service}.`;
+  assert.deepEqual(problemsOf({ source: 'datadog' }), {
+    datadogSite: `Pick your Datadog site, one of ${DATADOG_SITES.join(', ')}: it is in your Datadog address.`,
+    datadogTag: 'Give the tag that names each service, such as service: a letter, then letters, digits, underscores, minuses, periods or slashes.',
+    datadog_latency_ms: what('latency'), datadog_error_rate: what('error rate'), datadog_cpu_pct: what('CPU'), datadog_memory_mb: what('memory'),
+  });
+  assert.deepEqual(problemsOf({ source: 'datadog', datadog: { ...DATADOG, queries: { ...DATADOG_QUERIES, cpu_pct: 42 }, versions: 7 } }),
+    { datadog_cpu_pct: what('CPU') });
+  assert.deepEqual(Object.keys(problemsOf({ source: 'datadog', datadog: { site: 'datadoghq.com', tag: 'service' } })),
+    ['datadog_latency_ms', 'datadog_error_rate', 'datadog_cpu_pct', 'datadog_memory_mb']);
+  assert.deepEqual(Object.keys(problemsOf({ source: 'datadog', datadog: { ...DATADOG, site: 7, tag: 7 } })), ['datadogSite', 'datadogTag']);
+  const longest = `x{*} by {$service}${' '.repeat(10)}y`.padEnd(1000, 'z');
+  assert.equal(cleanSettings({ source: 'datadog', datadog: { ...DATADOG, queries: { ...DATADOG_QUERIES, cpu_pct: longest } } }).datadog.queries.cpu_pct, longest);
+  assert.throws(() => cleanSettings(undefined), (err) => err instanceof SettingsError && err.field === 'url');
 });

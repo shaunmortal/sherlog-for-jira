@@ -39,11 +39,12 @@ test("the edition's settings page says how incidents get in, and has no store's 
   answer({ 'settings:get': SETTINGS });
   const page = await openPage('settings');
   assert.match(page.text(), /^This edition reads no store over the internet: send incidents to its alert intake \(Sherlog settings\) from Alertmanager or scripts\/push-incident\.mjs\. Each sherlog-incident\/1 file it is sent, or that is attached, is investigated by itself, inside Atlassian, on Atlassian-hosted Claude, and its fix is checked from the file of the 10 minutes after the rollback\.$/m);
-  for (const gone of ['Token (optional)', 'What sends metrics to your store', 'Service label', 'Queries', 'Loki URL (optional)']) {
+  for (const gone of ['Token (optional)', 'What sends metrics to your store', 'Service label', 'Queries', 'Loki URL (optional)',
+    'Where your metrics are', 'Datadog site', 'Datadog API key', 'Datadog application key']) {
     assert.ok(!page.texts('Label').includes(gone), gone);
   }
   assert.ok(!page.buttons().includes('Find who calls whom'));
-  assert.doesNotMatch(page.text(), /Prometheus-compatible|approve it in Atlassian's dialog/);
+  assert.doesNotMatch(page.text(), /Prometheus-compatible|approve it in Atlassian's dialog|Datadog/);
   assert.ok(page.messages().some((m) => m.title === 'Try it without a file'));
 });
 

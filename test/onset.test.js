@@ -2,7 +2,7 @@
 // the guard itself in the engine (sim.py's ONSET_GUARD): a fault that began before the stated start is still found.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { earliestAlert, onsetLine, onsetOf, LOOK_BACK_SECONDS, ONSET_GUARD_TICKS } from '../src/onset.js';
+import { earliestAlert, fromCreation, onsetLine, onsetOf, LOOK_BACK_SECONDS, ONSET_GUARD_TICKS } from '../src/onset.js';
 import { readDoc, BASELINE_TICKS, WINDOW_TICKS } from '../src/engine/incident.js';
 import { runTool } from '../src/engine/tools.js';
 
@@ -47,6 +47,13 @@ test('with no alert firing, or alerts the store cannot give, the start is the cr
     assert.match(onsetLine(unreadable), /^Your store's alerts could not be read, so Sherlog read/);
   }
   assert.equal(onsetLine(undefined), null);
+});
+
+test("read from Datadog, whose monitors are not read, the start is the creation time, and the line says why", () => {
+  const created = fromCreation(CREATED, 'datadog');
+  assert.deepEqual(created, { source: 'created', at: CREATED, guard: ONSET_GUARD_TICKS, why: 'datadog' });
+  assert.equal(onsetLine(created), "Datadog's monitors are not read, so Sherlog read the 10 minutes before the incident was created "
+    + '(14:10 UTC), taking the first 5 as normal. If the outage began more than 5 minutes before that, investigate again with the time it started.');
 });
 
 test('the onset guard finds a fault that began a minute before the stated start, as sim.py does', () => {

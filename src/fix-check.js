@@ -11,8 +11,8 @@ import { withAfter } from './evidence.js';
 import { verifyDemoFix } from './demo-store.js';
 import { readAfterWindow } from './auto.js';
 import { graphDeployOf } from './teamwork-graph.js';
-import { DEMO_STORE, NOT_CONNECTED, connectedStore, indexVerdict, json, oneLine, postInternal, readAttachment, readRun, runKey,
-  storeGet } from './shared.js';
+import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, json, oneLine, postInternal, readAttachment, readRun,
+  runKey } from './shared.js';
 
 /** File a rollback request for the verified answer, as the person, in the incident's project, linked to it, naming
     the production deploy and pull request Teamwork Graph shows them on site `cloudId`, when it shows one. */
@@ -68,10 +68,10 @@ export async function verifyFix(issueKey, auto = null) {
   // without the moment it read, the check would compare against the wrong window: refuse rather than guess
   if (run.end == null) return { error: 'This run is older than the fix check. Investigate from monitoring again, then check the fix.' };
   const { end } = run;
-  const { store, token } = connected;
+  const { store } = connected;
   // the demo store has no "now" of its own: its outage is replayed with the service rolled back, in the app
   const found = store.demo ? await verifyDemoFix(end, run.verdict.answer)
-    : await verifyStoreFix(store, end, Date.now() / 1000, storeGet(token), run.onset?.guard, run.reading, run.verdict.answer);
+    : await verifyStoreFix(store, end, Date.now() / 1000, getOf(connected), run.onset?.guard, run.reading, run.verdict.answer);
   return keepFix(issueKey, run, found, { auto, ownReadings: !store.demo });
 }
 

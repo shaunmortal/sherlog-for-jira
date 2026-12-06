@@ -59,7 +59,12 @@ function bisectRight(times, x) {
   return lo;
 }
 
-function resample(points, ticks, where) {
+/** How far apart two samples may be, and how far the first or last from a tick, for a straight line to fill the
+    ticks between; `advice` ends the refusal of a longer gap. A store's own: one missing reading of its 5 s steps. */
+export const STORE_GAPS = { gap: MAX_GAP_SECONDS, edge: MAX_EDGE_SECONDS,
+  advice: `only one missing reading is filled, so query with step=${TICK_SECONDS}s` };
+
+function resample(points, ticks, where, gaps) {
   const times = points.map(([t]) => t);
   return ticks.map((tick) => {
     const i = bisectRight(times, tick);
@@ -68,8 +73,8 @@ function resample(points, ticks, where) {
     if (before && before[0] === tick) return before[1];
     const start = before ? before[0] : tick;
     const end = after ? after[0] : tick;
-    if (end - start > (before && after ? MAX_GAP_SECONDS : MAX_EDGE_SECONDS)) {
-      throw new Error(`${where} has no samples from ${when(start)} to ${when(end)} (${fixed(end - start, 0)} s); only one missing reading is filled, so query with step=${TICK_SECONDS}s`);
+    if (end - start > (before && after ? gaps.gap : gaps.edge)) {
+      throw new Error(`${where} has no samples from ${when(start)} to ${when(end)} (${fixed(end - start, 0)} s); ${gaps.advice}`);
     }
     if (before && after) return before[1] + ((after[1] - before[1]) * (tick - start)) / (end - start);
     return (before ?? after)[1];
@@ -116,6 +121,13 @@ export async function fetchDocument(source, end, get) {
     const answer = await get(queryUrl(source.url, source.queries[metric], start - STEP_SECONDS, end + STEP_SECONDS));
     for (const [key, points] of loadMatrix(answer, metric, label, rename, services)) series.set(key, points);
   }
+  return documentOf(source, series, end);
+}
+
+/** The document from each (service|metric)'s samples [t, v] in time order, read by any source (a store, or Datadog:
+    src/datadog.js): the services found, the call graph over them, and the 120 readings of each, filled within `gaps`.
+    `source`: {calls, simulated}. */
+export function documentOf(source, series, end, gaps = STORE_GAPS) {
   const found = new Set([...series.keys()].map((k) => k.split('|')[0]));
   if (!found.size) throw new Error('no data: none of the queries returned a series for these 10 minutes');
   const calls = source.calls ? keptGraph(source.calls, found) : graphFor(found);
@@ -130,7 +142,7 @@ export async function fetchDocument(source, end, get) {
     tick_seconds: TICK_SECONDS,
     ...(calls === null ? {} : { calls }),
     ...(complete ? {} : { metrics: reported.map(as) }),
-    series: Object.fromEntries(names.map((s) => [s, Object.fromEntries(reported.filter((m) => has(s, m)).map((m) => [as(m), resample(series.get(`${s}|${m}`), ticks, `${s} ${as(m)}`).map((v) => clamp(as(m), v))]))])),
+    series: Object.fromEntries(names.map((s) => [s, Object.fromEntries(reported.filter((m) => has(s, m)).map((m) => [as(m), resample(series.get(`${s}|${m}`), ticks, `${s} ${as(m)}`, gaps).map((v) => clamp(as(m), v))]))])),
     logs: [],
   };
 }

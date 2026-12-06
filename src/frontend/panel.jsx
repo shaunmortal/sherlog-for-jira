@@ -141,7 +141,7 @@ function InvestigateThis({ files, source, onStart }) {
       ) : source.noEgress ? (
         <Text>{NO_STORE} A Jira admin can turn on Sherlog's demo store in Jira settings, Apps, Sherlog settings.</Text>
       ) : (
-        <Text>Connect your monitoring and every new incident is investigated as it is created: a Jira admin adds your Prometheus, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings.</Text>
+        <Text>Connect your monitoring and every new incident is investigated as it is created: a Jira admin adds your Prometheus-compatible store or Datadog, or Sherlog's demo store, in Jira settings, Apps, Sherlog settings.</Text>
       )}
       {files.map((f) => (
         <Button key={f.id} onClick={() => onStart({ kind: 'upload', attachmentId: f.id })}>Investigate {f.filename}</Button>

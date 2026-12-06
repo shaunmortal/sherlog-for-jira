@@ -37,8 +37,12 @@ export async function onsetOf(url, created, get) {
     console.log('sherlog alerts not read, so the start is the creation time', err?.message ?? err);
     why = 'unreadable';
   }
-  return { source: 'created', at: created, guard: ONSET_GUARD_TICKS, why };
+  return fromCreation(created, why);
 }
+
+/** The start taken from the moment the incident was created, and why: 'none', 'unreadable', or 'datadog' (whose
+    monitors Sherlog does not read). */
+export const fromCreation = (created, why) => ({ source: 'created', at: created, guard: ONSET_GUARD_TICKS, why });
 
 export const clockTime = (t) => `${new Date(t * 1000).toISOString().slice(11, 16)} UTC`;
 
@@ -46,7 +50,8 @@ export const clockTime = (t) => `${new Date(t * 1000).toISOString().slice(11, 16
 export function onsetLine(onset) {
   if (!onset) return null;
   if (onset.source === 'alert') return `Start taken from your alert ${onset.alert}, active since ${clockTime(onset.at)}.`;
-  const why = onset.why === 'unreadable' ? "Your store's alerts could not be read" : 'No alert was firing in your store';
+  const why = onset.why === 'unreadable' ? "Your store's alerts could not be read"
+    : onset.why === 'datadog' ? "Datadog's monitors are not read" : 'No alert was firing in your store';
   const normal = HEALTHY_MINUTES - onset.guard / TICKS_PER_MINUTE;
   const read = `${why}, so Sherlog read the 10 minutes before the incident was created (${clockTime(onset.at)})`;
   if (onset.guard) return `${read} and judged normal by their first ${normal} minutes only, in case the outage began earlier.`;

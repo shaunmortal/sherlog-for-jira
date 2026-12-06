@@ -5,7 +5,7 @@
 import { DONE, FAILED, FROM_MONITORING, HANDED, PANEL_OPENS, QUIET, RUNNING } from '../ui-fixtures.js';
 import { slim } from '../../src/dashboard.js';
 import { DEMO_SUMMARY } from '../../src/demo.js';
-import { DEMO_URL } from '../../src/settings.js';
+import { DATADOG_QUERIES, DATADOG_VERSIONS, DEMO_URL } from '../../src/settings.js';
 
 const at = Date.UTC(2026, 11, 4, 14, 2);
 const MINUTE = 60_000;
@@ -73,11 +73,15 @@ const SETTINGS_OPENS = { 'gate:projects': { projects: [{ label: 'Incidents (INC)
   'guard:mode': { failsClosed: true } };
 
 /** The settings page's states: a store to connect, with the resolve gate on and the alert intake and the deploy
-    guard set up; the demo store; and the Forge-only edition, whose way in is the alert intake. */
+    guard set up; the demo store; the Forge-only edition, whose way in is the alert intake; and Datadog as the source. */
 export const SETTINGS_PAGE = {
   'settings, a store to connect': { ...SETTINGS_OPENS, 'settings:get': SETTINGS },
   'settings, the demo store': { ...SETTINGS_OPENS, 'settings:get': { ...SETTINGS, url: DEMO_URL, demo: true, gate: null, gateSeen: null } },
   'settings, Forge-only edition': { ...SETTINGS_OPENS, 'settings:get': { ...SETTINGS, noEgress: true, gate: null, gateSeen: null } },
+  // Datadog as the source, saved: its site, its two keys said to be kept, its tag and queries, the call graph typed
+  'settings, Datadog': { ...SETTINGS_OPENS, 'settings:get': { ...SETTINGS, url: 'https://api.datadoghq.eu', gate: null, gateSeen: null,
+    source: 'datadog', hasDatadogApiKey: true, hasDatadogAppKey: true, datadog: { site: 'datadoghq.eu', tag: 'service',
+      queries: DATADOG_QUERIES, versions: DATADOG_VERSIONS, calls: { frontend: ['cart'], cart: [] } } } },
 };
 
 /** The journey's server: a demo incident filed from the dashboard, investigated from the demo store (its run read as

@@ -103,6 +103,7 @@ export function deployedWhen(run, service) {
 export function deployLine(run) {
   const d = run?.deploy;
   if (!d) return null;
+  if (d.source === 'datadog') return datadogDeployLine(d, run.verdict?.answer);
   if (d.at == null) {
     return `No new version of ${d.service} was deployed in the ${LOOK_BACK_MINUTES} minutes before the outage began: `
       + 'kube-state-metrics shows no new ReplicaSet for it then (a return to an earlier version makes none, so it would not show).';
@@ -114,4 +115,15 @@ export function deployLine(run) {
     return `${said}. Deployments named ${d.service} are in ${d.namespaces} namespaces: check this is the one that broke before rolling it back.`;
   }
   return said + (run.verdict?.answer === d.service ? ': roll back that deploy.' : '.');
+}
+
+/** The deploy line of a run read from Datadog, whose deploy is a version first seen (src/datadog.js deployOfDatadog). */
+function datadogDeployLine(d, answer) {
+  if (d.at == null) {
+    return `No new version of ${d.service} started in the ${LOOK_BACK_MINUTES} minutes before the outage began: every version tag `
+      + 'Datadog APM saw on its requests then had served requests before (a return to a version that served in the half hour before would not show).';
+  }
+  const said = `${d.service}${d.version ? ` version ${d.version}` : "'s newest version"} served its first request at ${clockTime(d.at)}, `
+    + `${beforeOutage(d)} (Datadog APM's version tag)`;
+  return said + (answer === d.service ? ': roll back that deploy.' : '.');
 }

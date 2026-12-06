@@ -455,7 +455,8 @@ permissions:
     # Sherlog's own validator on its transitions into Done, as the app, for a Jira admin (src/gate-setup.js)
     - manage:jira-configuration
   external:
-    # a team's monitoring store, approved by its Jira admin in Atlassian's own dialog (Sherlog settings)
+    # a team's monitoring store, its Loki or Datadog's API (https://api.<site>), each approved by its Jira admin in
+    # Atlassian's own dialog (Sherlog settings) under an egress key of its own: monitoring-store, logs-store, datadog
     configurable:
       enabled: true
     fetch:
