@@ -21,7 +21,8 @@
 //
 // When Sherlog cannot read its runs or Jira, the deploy goes through, saying it was not checked (200), unless a Jira
 // admin set the guard to fail closed (503), as the resolve gate's gateFailsClosed does. Settings it cannot read are
-// the defaults: it cannot know it was asked to fail closed. Each decision is logged, with the incidents that held it.
+// the defaults: it cannot know it was asked to fail closed. Each decision is logged, with the incidents that held it,
+// and written to each incident's signed record when it changes there (recordDecision, src/record.js).
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { isOpen, storedRuns } from './dashboard-page.js';
@@ -30,6 +31,7 @@ import { needsFixCheck, signedOff, signoffKey } from './gate.js';
 import { addressOf, counted, rotateSecret, sentSecret } from './intake.js';
 import { SherlogError } from './sherlog.js';
 import { isAdmin, json, readRun } from './shared.js';
+import { note } from './record.js';
 
 export const GUARD_MODULE = 'sherlog-deploy-guard';
 /** {secretAt, failsClosed}: when the secret was made, and whether the guard holds a deploy it could not check. */
@@ -102,13 +104,27 @@ async function openOf(keys) {
   return open;
 }
 
-/** The open incidents whose run holds a deploy of `service`, newest first. */
+/** The open incidents whose run holds a deploy of `service`, newest first (`held`), and every incident whose answer
+    from monitoring names it (`answering`). */
 async function waitingOn(service) {
-  const named = (await storedRuns()).filter((r) => holds(r, service)).map((r) => r.issueKey);
+  const runs = await storedRuns();
+  const named = runs.filter((r) => holds(r, service)).map((r) => r.issueKey);
   const open = await openOf(named);
   const read = await Promise.all(named.filter((key) => open.has(key))
     .map(async (key) => ({ key, run: await readRun(key), signoff: await kvs.get(signoffKey(key)) })));
-  return read.filter(({ run, signoff }) => holds(run, service, signoff)).map(({ key }) => key);
+  return { held: read.filter(({ run, signoff }) => holds(run, service, signoff)).map(({ key }) => key),
+    answering: runs.filter((r) => r.kind === 'monitoring' && r.verdict?.answer?.toLowerCase() === service).map((r) => r.issueKey) };
+}
+
+/** The decision in the record of each incident it concerns, only when it changes, so a pipeline asking again and again
+    adds nothing: a hold on each incident holding the deploy whose last recorded decision was not a hold, and a clear on
+    each other incident naming the service whose last was. Best effort, as every entry is (src/record.js note). */
+async function recordDecision({ service, commit, environment }, { held, answering }) {
+  const data = (decision) => ({ decision, service, commit, environment });
+  for (const key of held) await note(key, 'deploy-guard', data('held'), { skip: (head) => head.guard === 'held', mark: { guard: 'held' } });
+  for (const key of answering.filter((k) => !held.includes(k))) {
+    await note(key, 'deploy-guard', data('clear'), { skip: (head) => head.guard !== 'held', mark: { guard: 'clear' } });
+  }
 }
 
 /** Held or clear, logged with why; when it cannot be told, clear unless the admin set the guard to fail closed. */
@@ -118,10 +134,12 @@ async function decide({ service, commit, environment }) {
     return false;
   });
   try {
-    const keys = await waitingOn(service);
+    const found = await waitingOn(service);
+    const keys = found.held;
     const what = [service, commit && `commit ${commit}`, environment && `to ${environment}`].filter(Boolean).join(', ');
     console.log(`sherlog deploy guard ${keys.length ? `held ${what}: waiting on the fix check of ${keys.join(', ')}`
       : `cleared ${what}: no open incident waits on its fix check`}`);
+    await recordDecision({ service, commit, environment }, found);
     return keys.length ? OUT.held : OUT.clear;
   } catch (err) {
     console.error(`sherlog deploy guard could not check ${service}, so it ${failsClosed ? 'holds the deploy' : 'lets the deploy through'}`, err);

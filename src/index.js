@@ -11,9 +11,11 @@ import { defineSignoff } from './resolve-gate.js';
 import { defineGateSetup } from './gate-setup.js';
 import { defineIntake } from './intake.js';
 import { defineDeployGuard } from './deploy-guard.js';
+import { defineRecord } from './record.js';
 
 const resolver = new Resolver();
-for (const define of [definePanel, defineDemo, defineDashboard, defineSettings, defineSignoff, defineGateSetup, defineIntake, defineDeployGuard]) define(resolver);
+for (const define of [definePanel, defineDemo, defineDashboard, defineSettings, defineSignoff, defineGateSetup, defineIntake, defineDeployGuard,
+  defineRecord]) define(resolver);
 
 export const handler = resolver.getDefinitions();
 export { runJob } from './consumer.js';

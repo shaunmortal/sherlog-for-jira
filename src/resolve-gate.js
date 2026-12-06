@@ -4,6 +4,7 @@ import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { MIN_REASON, checkResolve, cleanReason, gateMode, needsFixCheck, signedOff, signoffKey } from './gate.js';
 import { GATE_SEEN_KEY, SOURCE_KEY, forEditors, issueKeyOf, json, readRun } from './shared.js';
+import { note, said } from './record.js';
 
 /** Who wrote a sign-off's comment, by Jira's own record: null when Jira has no such comment (deleted, or a sign-off
     kept before its comment's ID was). So Sherlog keeps no account ID to tell the signer from the person resolving. */
@@ -16,17 +17,27 @@ async function signerOf(issueKey, commentId) {
 }
 
 /** Jira's validator: app storage only, never the issue property, which anyone who can edit the issue can change.
-    Jira says who is resolving (`user.accountId`). Each run is noted for the settings page's "seen working", and a
-    failure to note it never changes the answer. */
+    Jira says who is resolving (`user.accountId`). Each run is noted for the settings page's "seen working", and its
+    decision on an incident Sherlog answered from monitoring in that incident's record; a failure to note either never
+    changes the answer. */
 export async function fixGate(args) {
   const issueKey = args?.issue?.key;
-  const decision = await checkResolve(() => readRun(issueKey), () => kvs.get(signoffKey(issueKey)), {
+  let run = null;
+  const read = async () => {
+    run = await readRun(issueKey);
+    return run;
+  };
+  const decision = await checkResolve(read, () => kvs.get(signoffKey(issueKey)), {
     readMode: () => kvs.get(SOURCE_KEY),
     readSigner: (signoff) => signerOf(issueKey, signoff.commentId),
     resolver: args?.user?.accountId,
   });
   await kvs.set(GATE_SEEN_KEY, { issueKey, at: Date.now(), result: decision.result })
     .catch((err) => console.error('sherlog resolve gate could not note that it ran', err));
+  if (run?.kind === 'monitoring' && run.verdict?.answer) {
+    await note(issueKey, 'resolve-gate', { requestId: run.requestId, decision: decision.result ? 'pass' : 'refuse',
+      why: decision.result ? null : said(decision.errorMessage) });
+  }
   return decision;
 }
 
@@ -48,6 +59,7 @@ async function signOff(issueKey, text) {
   const comment = await res.json();
   const signoff = { by: comment?.author?.displayName || null, at: Date.now(), reason, requestId: run.requestId, commentId: comment?.id ?? null };
   await kvs.set(signoffKey(issueKey), signoff);
+  await note(issueKey, 'signoff', { requestId: run.requestId, by: signoff.by, reason, commentId: signoff.commentId });
   return { signoff };
 }
 

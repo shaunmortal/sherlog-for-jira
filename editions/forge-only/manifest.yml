@@ -441,6 +441,17 @@ app:
           - name: by-time
             range:
               - updatedAt
+      # each incident's signed record (src/record.js): the number and SHA-256 of its last entry, replaced only if the
+      # number is still the one read, so two appends at once never claim the same one; and the deploy guard's last
+      # decision recorded on it. The entries themselves are kept one per key, record:<issue>:<number>
+      - name: record-heads
+        attributes:
+          seq:
+            type: integer
+          hash:
+            type: string
+          guard:
+            type: string
   # this edition's own app, registered with `forge register` in this folder (docs/ARCHITECTURE.md, Forge-only edition)
   id: ari:cloud:ecosystem::app/62ac320f-8e62-42e5-a1f4-def5883a4a48
 permissions:

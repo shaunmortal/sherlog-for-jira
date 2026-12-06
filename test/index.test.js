@@ -915,20 +915,25 @@ test('a sign-off is refused when nothing waits on the fix check, and not saved w
   assert.equal(store.get('signoff:INC-3'), undefined);
 });
 
-test('the resolve gate notes when it last ran, on which work item and what it decided; a failure to note it changes nothing', async (t) => {
+test("the resolve gate notes when it last ran, on which work item and what it decided, and the incident's record keeps its decision; a failure to note either changes nothing", async (t) => {
   store.set('run:INC-3', UNVERIFIED);
   const before = Date.now();
-  assert.equal((await index.fixGate(transition('INC-3'))).result, false);
+  const refused = await index.fixGate(transition('INC-3'));
+  assert.equal(refused.result, false);
   const seen = store.get('gate:seen');
   assert.deepEqual({ ...seen, at: undefined }, { issueKey: 'INC-3', at: undefined, result: false });
   assert.ok(seen.at >= before && seen.at <= Date.now());
+  const entry = store.get('record:INC-3:1');
+  assert.deepEqual([entry.type, entry.data], ['resolve-gate', { requestId: UNVERIFIED.requestId, decision: 'refuse', why: refused.errorMessage }]);
   assert.deepEqual(await index.fixGate(transition('INC-404')), { result: true });
   assert.deepEqual({ ...store.get('gate:seen'), at: undefined }, { issueKey: 'INC-404', at: undefined, result: true });
+  assert.equal(store.get('record-heads/INC-404'), undefined, 'a work item Sherlog did not answer from monitoring gets no record');
   const logged = t.mock.method(console, 'error', () => {});
   const failure = new Error('storage unavailable');
   t.mock.method(store, 'set', () => { throw failure; });
   assert.equal((await index.fixGate(transition('INC-3'))).result, false);
-  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['sherlog resolve gate could not note that it ran', failure]]);
+  assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['sherlog resolve gate could not note that it ran', failure],
+    ['sherlog record: the resolve-gate entry of INC-3 was not written', failure]]);
 });
 
 test('failing closed, set by a Jira admin, the gate keeps a work item open when its record cannot be read', async (t) => {

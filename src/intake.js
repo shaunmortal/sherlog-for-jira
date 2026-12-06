@@ -38,7 +38,7 @@ import { verifyFix } from './fix-check.js';
 import { countIntake } from './limits.js';
 import { SherlogError } from './sherlog.js';
 import { inDoneStatus, onAttachmentEvent, onIssueCreated } from './triggers.js';
-import { SOURCE_KEY, isAdmin, json, readRun } from './shared.js';
+import { SOURCE_KEY, attachmentForm, isAdmin, json, readRun } from './shared.js';
 
 export const INTAKE_MODULE = 'sherlog-intake';
 /** {projectKey, secretAt}: the project new incidents are filed in, and when the secret was made. */
@@ -135,15 +135,10 @@ async function fileIncident(project, summary, lines) {
   });
 }
 
-/** Attach the document to `issueKey` as the app, in a "file" part as Jira takes one; Jira's attachment. Forge's
-    requestJira takes a string body, so the multipart form is written out here. A work item Jira will not show is
-    refused. */
+/** Attach the document to `issueKey` as the app (the form: src/shared.js attachmentForm); Jira's attachment. A work
+    item Jira will not show is refused. */
 async function attach(issueKey, doc, name) {
-  const boundary = `sherlog-${randomBytes(16).toString('hex')}`;
-  const body = `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: application/json\r\n\r\n`
-    + `${JSON.stringify(doc)}\r\n--${boundary}--\r\n`;
-  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/attachments`, { method: 'POST', body,
-    headers: { Accept: 'application/json', 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'X-Atlassian-Token': 'no-check' } });
+  const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueKey}/attachments`, { method: 'POST', ...attachmentForm(doc, name) });
   if ([403, 404].includes(res.status)) throw refused(`Jira answered ${res.status} for ${issueKey}`);
   if (!res.ok) throw new SherlogError(`Jira refused the attachment on ${issueKey} (${res.status}).`);
   const [attachment] = await res.json();

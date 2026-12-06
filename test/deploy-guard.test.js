@@ -210,6 +210,30 @@ test('the deploy is clear once that incident is resolved, its fix verified, or s
   assert.deepEqual(jira.seen, [], 'Jira is not asked about a run that holds nothing');
 });
 
+test("each incident's record keeps the guard's change of mind: a hold once, however often it is asked, then a clear once", async (t) => {
+  quiet(t);
+  const entries = (key) => [...store].filter(([k]) => k.startsWith(`record:${key}:`)).map(([, e]) => [e.type, e.data]);
+  const run = keep('OPS-12', answered('checkout'));
+  jira.statusOf['OPS-12'] = 'indeterminate';
+  keep('OPS-20', answered('checkout', { fixCheck: { at: 1, cleared: true, service: 'checkout' } })); // never held anything
+  keep('OPS-21', answered('payment'));
+  for (const commit of ['3f2a9c1d', 'aa11bb22', null]) assert.equal(await outcome({ service: 'checkout', commit, environment: 'production' }), 'held');
+  assert.deepEqual(entries('OPS-12'), [['deploy-guard', { decision: 'held', service: 'checkout', commit: '3f2a9c1d', environment: 'production' }]]);
+  assert.equal(store.get('record-heads/OPS-12').guard, 'held');
+  keep('OPS-12', { ...run, fixCheck: { at: 2, cleared: true, service: 'checkout' } });
+  for (let i = 0; i < 2; i += 1) assert.equal(await outcome({ service: 'checkout' }), 'clear');
+  assert.deepEqual(entries('OPS-12').at(-1), ['deploy-guard', { decision: 'clear', service: 'checkout', commit: null, environment: null }]);
+  assert.equal(entries('OPS-12').length, 2);
+  assert.equal(store.get('record-heads/OPS-12').guard, 'clear');
+  // an incident the guard never held gets no entry, and no record made for it; nor one of another service
+  assert.deepEqual([entries('OPS-20'), entries('OPS-21')], [[], []]);
+  assert.equal(store.get('record-heads/OPS-20'), undefined);
+  // held again later: recorded again
+  keep('OPS-12', { ...run, requestId: '1764900000001-b2c3d4' });
+  assert.equal(await outcome({ service: 'checkout' }), 'held');
+  assert.deepEqual(entries('OPS-12').map(([, d]) => d.decision), ['held', 'clear', 'held']);
+});
+
 test('other services, hand-overs, runs from a file or still running, and a site with no runs are clear, with Jira not asked', async (t) => {
   const { log } = quiet(t);
   assert.equal(await outcome({ service: 'checkout' }), 'clear', 'no runs at all');

@@ -4,7 +4,7 @@ Five minutes, no outage of your own needed, and nothing of yours is touched: wha
 should see, where the evidence for each claim lives, and how to check the figures on your own machine.
 
 **Contents:** [Install](#install) · [The path: do this, see this](#the-path-do-this-see-this) ·
-[The deploy guard, with curl](#the-deploy-guard-with-curl) ·
+[The deploy guard, with curl](#the-deploy-guard-with-curl) · [The incident record](#the-incident-record-check-it-yourself) ·
 [Where each claim's evidence lives](#where-each-claims-evidence-lives) ·
 [Check the figures yourself](#check-the-figures-yourself) · [Tests and CI in full](#tests-and-ci-in-full) ·
 [Accessibility](#accessibility)
@@ -30,7 +30,7 @@ site.
 | 3. Open it, and its **Sherlog** panel, after about a minute. | The verdict first: **Root cause: checkout, deployed 4 minutes before the outage began** (the service changes with the hour), a lozenge such as **Very likely**, and one blue button, **Request a rollback**. Under it, the evidence in one line: how many of the read-only calls are cited for checkout and show it abnormal, and how far its worst reading moved from healthy to just after the alarm. Then what that request does, the checks it passed, such as ✓ Evidence checked by code, and the deploy with its ReplicaSet. The side column's glance says the root cause in a lozenge and one short line, such as "Likely · evidence checked". |
 | 4. Click **Show how sure, and from what**. | What that lozenge has meant, such as "Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone)", and what ran: "Sherlog investigation of the demo shop's outage. Investigated by itself when the incident was created, from Sherlog's demo store." Below are the tabs **Why** (with a chart of the cause's worst reading), **Ruled out**, **Evidence** and **Drafts**. |
 | 5. Click **Request a rollback**, then **Verify the fix**. | "Rollback requested: INC-m, linked to this incident", and the button becomes **Verify the fix**. Then **The fix is verified**: "Demo store: Sherlog replayed the outage with checkout rolled back, and it stopped. On your own store, this check reads the store again after your rollback." |
-| 6. Click **Write the review**. The **Confluence space** the site's last review went to, or the only one you can see, is picked already; otherwise pick one ("Pick a space above to write the review" says why the button waits). | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. |
+| 6. Click **Write the review**. The **Confluence space** the site's last review went to, or the only one you can see, is picked already; otherwise pick one ("Pick a space above to write the review" says why the button waits). | **Open the post-incident review in Confluence**: the review, written from the investigation and linked from the incident. Near its end, **Record**: "Record intact: 4 entries, signed by this site's key …", the chain head, and one line per step. |
 | 7. Open any other work item, a Story or a Task (demos never run on a real incident, so its record stays clean). In its **Sherlog** panel click **Try Sherlog on a demo**, then **Investigate a sample outage** (about a minute). | Start > Investigate > Verdict, with the **First look, by plain rules: no AI yet** while Claude works. Then the verdict on a recorded outage of an online shop, investigated inside Atlassian and also added as an internal comment: the root cause and how sure, the tool calls it cited, why not each other suspect, drafts of a ticket note and a customer update, and **Was Sherlog right?** |
 | 8. Pick a service and a fault and click **Break it for real**, or **Summon Moriarty** to let a second AI choose the fault and plant a decoy to fool Sherlog. | Start > Break and record > Investigate > Roll back for real > Verdict, in about two minutes: Sherlog's lab breaks its own real eight-service system in a cloud sandbox, and Sherlog rolls its answer back on the running system. The verdict says **✓ Rollback stopped the outage** or **✗ Rollback did not stop the outage**. |
 | 9. In Rovo, start a new chat, pick the **Sherlog** agent and ask "What caused this incident?", "Why not cart?" or "Investigate the sample outage". | Answers from Sherlog's stored runs. |
@@ -95,6 +95,26 @@ The settings page also gives a GitHub Actions step (a composite action in this r
 Pipelines step to paste. Every answer is fixed words from the manifest, so nothing of the site's goes back; how it
 decides: [the deploy guard's design](ARCHITECTURE.md#the-deploy-guards-design).
 
+## The incident record, check it yourself
+
+Every decisive step on an incident is an entry in a record signed with the site's own Ed25519 key, each entry linked to
+the one before by its SHA-256 ([its design, and what it proves and does not](ARCHITECTURE.md#the-incident-record)).
+After step 6 above:
+
+| Do | You should see |
+|---|---|
+| 1. In the demo incident's **Sherlog** panel, look under the verdict. | **Record: 4 entries, intact** (the investigation started, its verdict, the rollback request, the fix check), and two quiet buttons, **Check the record** and **Export the record**. |
+| 2. Click **Check the record**. | "Record intact: 4 entries, signed by this site's key 3f9a 12bc 77d0 e4a1." with your site's fingerprint. |
+| 3. As a Jira admin, open **Apps → Sherlog settings** and scroll to the end. | **The incident record**: what it is, then "This site's public key (Ed25519, base64), fingerprint …:" with the same fingerprint, and the key. Copy the key. |
+| 4. Back in the panel, click **Export the record**. | "Attached to this incident as sherlog-record-INC-n-….json." The file is on the incident's attachments; download it. |
+| 5. In a clone of this repository, with Node.js and nothing installed: `node scripts/verify-record.mjs ~/Downloads/sherlog-record-INC-n-….json --key 'MCow…'` (the key from step 3), and `--head` the chain head the review printed. | `INC-n: Record intact: 4 entries, signed by this site's key …`, the chain head, one line per entry, and "The chain head given is entry 4 of 4: nothing up to it was changed or dropped." Exit code 0. |
+| 6. Change anything in the file, such as an entry's `"answer"`, and run it again. | `INC-n: Record not intact: entry 2 of 4 fails: its signature does not verify with this key: it was changed after it was signed.` Exit code 1. |
+
+The resolve gate's decisions, a sign-off without the fix check, and the deploy guard holding or clearing a deploy of
+the incident's root cause are entries too. In the tests, [`test/record.test.js`](../test/record.test.js) runs the
+loop and changes storage as an attacker would (an edited field, a deleted entry, entries swapped, the whole record
+re-signed with another key), and runs the script on the export.
+
 ## Where each claim's evidence lives
 
 | Claim | Evidence, in this repository |
@@ -111,6 +131,7 @@ decides: [the deploy guard's design](ARCHITECTURE.md#the-deploy-guards-design).
 | The Forge-only edition is eligible for Runs on Atlassian | `forge eligibility` on the deployed versions: [development](eligibility/2026-12-05-development.txt), [production](eligibility/2026-12-05-production.txt), and production 2.2.0 with the alert intake and the hourly sweep ([record](eligibility/2026-12-05-production-intake.txt)), and production 2.4.0 with the deploy guard too ([record](eligibility/2026-12-05-production-guard.txt)); the manifest read against the program's six rules in [`test/edition.test.js`](../test/edition.test.js) |
 | The resolve gate keeps an incident open until the fix is verified, and fails open by default | [`test/gate.test.js`](../test/gate.test.js), "the gate refuses only an answer from monitoring whose fix has not cleared and nobody signed off"; checked on a live site: [`live-checks/2026-12-05-resolve-gate.md`](live-checks/2026-12-05-resolve-gate.md) |
 | The deploy guard holds a deploy of the culprit until its fix is verified, and fails open by default | [`test/deploy-guard.test.js`](../test/deploy-guard.test.js) through the web trigger's real handler; its GitHub Actions step in [`test/deploy-guard-action.test.js`](../test/deploy-guard-action.test.js), against a server on the machine; both web triggers static in [`test/edition.test.js`](../test/edition.test.js) |
+| Every decisive step is in a signed, hash-chained record, and any change to it is caught at the entry it touches | [`src/record-chain.js`](../src/record-chain.js) and [`test/record-chain.test.js`](../test/record-chain.test.js) (each kind of change); [`test/record.test.js`](../test/record.test.js) through the app's real handlers, with appends at the same moment, and [`scripts/verify-record.mjs`](../scripts/verify-record.mjs) on an export |
 | Each site is capped at 20 investigations an hour and 100 a day | [`src/limits.js`](../src/limits.js), [`test/limits.test.js`](../test/limits.test.js) |
 | Every control has a label, every image alt text, no status by colour alone | [`test/a11y.test.js`](../test/a11y.test.js); axe-core on the published app: [`a11y/2026-12-05.json`](a11y/2026-12-05.json) |
 | 0 axe-core violations (WCAG 2.0, 2.1, 2.2 A and AA) on every page and state, in light and dark, and nothing cut off or off the page at 320 px | [`test/e2e/pages.spec.mjs`](../test/e2e/pages.spec.mjs) and [`journey.spec.mjs`](../test/e2e/journey.spec.mjs), run in CI by the `e2e` job, whose `e2e-report` artifact holds axe's results for each state |
@@ -143,8 +164,10 @@ How we know the tests would catch a mistake:
   for transitions it leaves alone: 597 of 597 caught (100%), one of them by a timeout (a loop made endless).
   Run on its own against `test/deploy-guard.test.js` and `test/intake.test.js`, the deploy guard
   (`src/deploy-guard.js`) and the secret, count and address helpers it shares with the intake: 258 of 258 caught
-  (100%), two of them by a timeout.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.6% of functions. The pages are
+  (100%), two of them by a timeout. Run on its own against `test/record-chain.test.js`, `test/record.test.js` and
+  `test/deploy-guard.test.js`, the incident record (`src/record-chain.js`, `src/record-words.js`, `src/record.js`):
+  394 of 394 caught (100%), one of them by a timeout.
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.3% of branches, 99.7% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a
@@ -186,20 +209,20 @@ and Jira draws each with Atlassian's own code. Three checks, each with its limit
   mode follows the system's, as Atlassian's `colorMode: 'auto'` does. A component the harness has no mapping for fails
   the check, so a new one cannot go unchecked; the harness's own tests show it fails then, that axe's contrast rule
   fails on a token colour too faint, and that the layout audit fails a page that does not fit.
-- *What is drawn.* The issue panel in 8 states (running; a verdict very likely with its fix verified; handed to a
+- *What is drawn.* The issue panel in 9 states (running; a verdict very likely with its fix verified; handed to a
   person; nothing stands out; a verdict outside its measured record; a run that failed; not investigated yet, with
-  monitoring connected; and a real incident), with its how sure, each tab, **Investigate again** with the earlier runs,
-  the demos and the sign-off form opened; the side glance in 3 states; the dashboard with investigations and with none;
-  the dashboard gadget with its figures and incidents waiting on a fix check, and with none finished, and its edit
-  view, a project picked and saved; and the settings page for a store to connect, the demo store and the Forge-only
-  edition, each with the resolve gate, the alert intake and the deploy guard, a preset picked, the queries as JSON, a
-  new intake secret shown, and the deploy guard's secret shown and set to fail closed: 33 states, and the journey's 6
-  below.
+  monitoring connected; a real incident; and a record not intact), with its how sure, each tab, **Investigate
+  again** with the earlier runs, the demos and the sign-off form opened; the side glance in 3 states; the dashboard
+  with investigations and with none; the dashboard gadget with its figures and incidents waiting on a fix check, and
+  with none finished, and its edit view, a project picked and saved; and the settings page for a store to connect, the
+  demo store and the Forge-only edition, each with the resolve gate, the alert intake, the deploy guard and the site's public key, a preset picked,
+  the queries as JSON, a new intake secret shown, and the deploy guard's secret shown and set to fail closed: 34
+  states, and the journey's 6 below.
 - *What is checked.* axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on each of
-  the 39 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
+  the 40 states, in light and in dark: 0 violations. Left for a person, as axe could not decide: the contrast of the
   code on the settings page, whose background axe reports partly covered (Atlassian's text on its neutral background:
   12.7:1 in light and 9.0:1 in dark by the token values), and the toggles, each with two labels as Atlassian's Toggle
-  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 33 of the states, a layout
+  has (its own track, and the Label beside it). At 320 px and again at desktop width, on 34 of the states, a layout
   audit of every element and line of text: nothing makes the page scroll sideways or runs past its edge, nothing is cut
   off, and no words or controls lie over each other. A table may scroll sideways in a box of its own, as WCAG 1.4.10
   allows for data tables. And a journey clicks the real buttons, found by their accessible names, from **Create a

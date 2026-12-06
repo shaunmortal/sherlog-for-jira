@@ -3,7 +3,7 @@
 Sherlog is an Atlassian Forge app. Its investigations run inside Atlassian, in Forge functions on Atlassian-hosted
 Claude (Forge LLMs), and what it keeps is in the app's own Forge storage. This page covers how a run flows, the
 engine, storage and the queue, the modules and scopes, what leaves Atlassian, the two editions, and the designs of the
-resolve gate and the deploy guard. Setting it up on your own site is in [SETUP.md](SETUP.md); how accurate it is, in
+resolve gate, the deploy guard and the incident record. Setting it up on your own site is in [SETUP.md](SETUP.md); how accurate it is, in
 [ACCURACY.md](ACCURACY.md).
 
 **Contents:** [Data flow](#data-flow) · [The incident loop, step by step](#the-incident-loop-step-by-step) ·
@@ -11,7 +11,7 @@ resolve gate and the deploy guard. Setting it up on your own site is in [SETUP.m
 [Permissions and egress](#permissions-and-egress) ·
 [Teamwork Graph](#teamwork-graph-the-deploy-and-pull-request) · [Where your data goes](#where-your-data-goes) ·
 [Forge-only edition](#forge-only-edition-runs-on-atlassian) · [The resolve gate's design](#the-resolve-gates-design) ·
-[The deploy guard's design](#the-deploy-guards-design)
+[The deploy guard's design](#the-deploy-guards-design) · [The incident record](#the-incident-record)
 
 ## Data flow
 
@@ -80,7 +80,8 @@ by itself when the request is marked done.
 | 4. The team's word | **Was Sherlog right?** Yes, or no and the real cause. Asked for uploads and the sample, whose truth Sherlog cannot know by itself | Panel, dashboard, review |
 | 5. Rollback request | Files a Change, or a Task where the project has no Change type, linked to the incident with the evidence. It proposes undoing the change by its kind and revision (a Helm or Flux revision, an Argo CD sync, whose revision the Application's history in Argo CD holds, or a ReplicaSet), when it went out and how long before the outage, and the pull request and deploy Teamwork Graph shows the person filing it, linked. Sherlog changes nothing in your systems | A new linked work item |
 | 6. Fix check | Runs by itself when the rollback request is moved to a done status (not declined or cancelled), or when someone clicks **Verify the fix**. It reads the monitoring again, compares the last minute with the incident's healthy baseline and says whether the outage stopped. On your own store the chart gains a second line: the same reading after the rollback | Panel, incident and Change comments, dashboard |
-| 7. Review | A post-incident review in the Confluence space you pick (the one the site's last review went to, or the only one you can see, is picked already) | A Confluence page linked from the issue |
+| 7. Review | A post-incident review in the Confluence space you pick (the one the site's last review went to, or the only one you can see, is picked already), with the incident's signed record | A Confluence page linked from the issue |
+| The record | Every decisive step above, and each resolve gate and deploy guard decision on the incident, is an entry in a hash-chained record signed with the site's Ed25519 key ([its design](#the-incident-record)) | Panel ("Record: 5 entries, intact", **Check the record**, **Export the record**), the review, settings (the public key) |
 
 <table>
 ## The engine
@@ -115,6 +116,8 @@ prints Python values (`1e-05`, and escapes beyond ASCII) are kept as todo tests;
   telemetry ([exactly what](#where-your-data-goes)).
 - **Limits.** Each site gets 20 investigations an hour and 100 a day, counted in its own storage
   ([`src/limits.js`](../src/limits.js)).
+- **The incident record.** Each decisive step on an incident is an entry of its own, `record:<issue>:<number>`, and
+  the `record-heads` entity keeps each incident's last number and hash ([its design](#the-incident-record)).
 - **The hourly sweep.** A run that made no progress for 8 minutes is marked failed, with the reason, so the dashboard,
   the glance and Rovo say so too ([`src/sweep.js`](../src/sweep.js), the `scheduledTrigger` under
   [Modules](#modules)).
@@ -123,12 +126,12 @@ prints Python values (`1e-05`, and escapes beyond ASCII) are kept as todo tests;
 
 | Module | What it does |
 |---|---|
-| `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue, and earlier incidents on the site with the same root cause (**Seen before**) |
+| `jira:issuePanel` | Investigate this incident, the demos, the verdict, **Was Sherlog right?**, the rollback request, **Verify the fix**, **Write the review**, earlier runs on the issue, earlier incidents on the site with the same root cause (**Seen before**), and the incident's signed record (**Check the record**, **Export the record**) |
 | `jira:issueContext` | **Root cause** in an incident's side column: the verdict at a glance. A display condition shows it only on an Incident work type or a work item labelled incident |
 | `jira:entityProperty` | The verdict as issue data for JQL, filters, boards and Automation: `sherlogState = answered` (or `handed_over`, `nothing_stands_out`), `sherlogRoot = payments`, `sherlogProof = fix_failed`, `sherlogConfidence >= 85` |
 | `jira:globalPage` | The dashboard: how Sherlog has done on the site (accuracy, incident to verdict, hand-overs, fixes, repeat culprits), then the newest 300 runs |
 | `jira:dashboardGadget` | **Sherlog: how incidents are going**, on any Jira dashboard ([`gadget.jsx`](../src/frontend/gadget.jsx)): the dashboard's four tiles in a few words each (accuracy here, "too few to say yet" under 10 judged; the median from incident to verdict; hand-overs; fixes verified), computed by the same code from the same runs, as the person looking sees them; and **Waiting on a fix check: INC-12, INC-15**, the open incidents whose answer from monitoring has no verified fix: the resolve gate's `needsFixCheck`, open by Jira's status category as the deploy guard checks it. Its edit view ([`gadget-edit.jsx`](../src/frontend/gadget-edit.jsx)) picks one project, or every project |
-| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection (and which kinds of change it holds for the deploy to roll back), turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste |
+| `jira:adminPage` | Settings: connect a Prometheus-compatible store or the demo store, and optionally Grafana Loki for logs, test the connection (and which kinds of change it holds for the deploy to roll back), turn automatic runs on or off, turn on **Nothing stands out** ([how it was measured](ACCURACY.md#nothing-stands-out)), add or remove the resolve gate in one click, see whether it is on and has been seen working, and turn on its stricter mode: fail closed, separation of duties ([the resolve gate](#the-resolve-gates-design)); and the alert intake: its address, the project for new incidents, its secret (made, shown once, rotated) and an Alertmanager receiver to paste; and the deploy guard: its address, its own secret, fail open or closed, and a GitHub Actions step, a Bitbucket Pipelines step and a curl line to paste; and the site's public key for [the incident record](#the-incident-record) |
 | `trigger` × 3 | A new Incident is investigated by itself. An attached `sherlog-incident/1` JSON file is investigated by itself. A rollback request moved to a done status has its fix checked by itself |
 | `webtrigger` × 2 | The alert intake ([how to set it up](SETUP.md#store-not-reachable-from-the-internet)): Alertmanager, Grafana alerting or `scripts/push-incident.mjs` POST straight into Forge with a secret a Jira admin makes in settings, and no Jira API token. A firing alert group files one incident, investigated as any new one is; a `sherlog-incident/1` document is attached and investigated as an attached file is; a resolved group, or the 10 minutes after the rollback, checks the fix. And the deploy guard ([its design](#the-deploy-guards-design)): a deploy pipeline asks, with a secret of its own, before it deploys a service, and is held while an open incident names that service as its root cause and its fix is not verified. Each response is static: it answers only with one of its fixed outputs in the manifest |
 | `consumer` + queue | Runs each investigation to the end (up to 15 minutes), outside any resolver's time limit. Delivery is at least once, so a repeated job is ignored, and an older run never overwrites a newer one |
@@ -197,6 +200,8 @@ never the demo store, an attached file, the sample, a drill or a hand-over.
 
 - The app keeps a small summary of each run in its own storage, never the raw telemetry, and stores no account IDs.
   For the review it keeps the ID of the Confluence space the site's last review went to, to offer it first.
+  For the incident record it keeps each decisive step's entry ([exactly what](#the-incident-record)), and the site's
+  signing key, its private half as a Forge secret.
   For the resolve gate it also keeps when the gate last ran, on which work item and what it decided, and, once an
   admin adds it from settings, which project, work types, workflows and transitions Sherlog changed (their IDs and
   names), so that **Remove the gate** undoes only that.
@@ -361,3 +366,77 @@ alert intake is, each step before the next: its own secret (a Forge secret, made
 once), one `Authorization: Bearer` header compared in constant time; a POST of at most 1,000 bytes, its body read only
 after the secret; the site's 240 requests an hour, counted apart from the intake's; then strict JSON. A web trigger
 runs as no user, so Jira is asked as the app, and only for the status of work items Sherlog already investigated.
+
+## The incident record
+
+Every decisive step on an incident is written to a record in the app's own storage that anyone with the site's public
+key can check, in Jira or outside it ([`src/record.js`](../src/record.js); the chain itself, in plain code with Node's
+own crypto: [`src/record-chain.js`](../src/record-chain.js)). So "the fix is verified" is bound, in a signed entry, to
+the run that named the cause, the rollback request (the Change's key, the ReplicaSet and namespace) and the readings
+the fix check took; the record does not rest on a Jira comment anyone with the permission can delete.
+
+**What is an entry.** One per step, appended as it happens, never changed after:
+
+| `type` | Written when | `data` |
+|---|---|---|
+| `investigation-started` | a run is queued (src/start.js) | `kind` (monitoring, upload, sample, drill, moriarty), `by` (person, automation, rovo: never an account ID), `requestId` |
+| `verdict` | the run finishes (src/consumer.js) | `requestId`, `kind`, `answer` (or `firstSuspect` for a hand-over, `nothing` when nothing stood out), `band` (very likely, likely, unsure), `cited` (the call ids cited for it), `checks` (each check's words and whether it passed) |
+| `investigation-failed` | the run fails | `requestId`, `kind`, `error` (at most 300 characters) |
+| `rollback-requested` | the rollback request is filed (src/fix-check.js) | `requestId`, `change` (its key), `workType`, `service`, `deploy` (`replicaset`, `namespace`, `at`, when the store saw a new ReplicaSet; Teamwork Graph's deploy, seen as a person, is never stored) |
+| `fix-check` | a fix check is kept | `requestId`, `result` (cleared, partly, still going), `service`, `method` (monitoring, replay, upload), `stillAbnormal`, `auto` (the request whose move to done ran it), `read` (when the incident's window and the window after the rollback end, in unix seconds; or the two files' attachment ids) |
+| `signoff` | a person resolves without the fix check (src/resolve-gate.js) | `requestId`, `by` (the name Jira shows on the sign-off's comment), `reason`, `commentId` |
+| `resolve-gate` | the gate decides on an incident Sherlog answered from monitoring | `requestId`, `decision` (pass, refuse), `why` (Jira's words when it refuses) |
+| `deploy-guard` | the guard's decision on the incident changes (src/deploy-guard.js) | `decision` (held, clear), `service`, `commit`, `environment` |
+
+Each entry is `{v: 1, issue, seq, at, prev, type, data, key, sig}`: `seq` counts from 1, `at` is when it was written
+(ms), `prev` is the SHA-256 of the entry before's canonical bytes (64 zeros for the first), `key` is the fingerprint
+of the key that signed it, and `sig` is the Ed25519 signature over the entry's own canonical bytes. Canonical bytes
+are the entry without `sig` as JSON with every object's keys sorted (by UTF-16 code units, as RFC 8785 sorts them)
+and no whitespace; a number JSON cannot hold is refused. The deploy guard records a change of mind only (a hold, then
+a clear once the fix is verified, signed off or the incident resolved), so a pipeline retrying a held deploy adds one
+entry, not one per try.
+
+**Where it is kept, and how two steps at once are kept apart.** One entry per storage key, `record:<issue>:<seq>`,
+and per incident one row of the `record-heads` custom entity (both manifests), `{seq, hash, guard}`: the last entry's
+number and hash, and the guard's last decision. An append reads the head, signs the next entry, and writes the entry
+and the new head in one Forge storage transaction whose condition is that the head's `seq` is still the one read, as
+the site's count of investigations is written (src/start.js). Two appends at the same moment both sign entry n; one
+transaction commits, the other's condition fails and it writes nothing, reads the new head and signs entry n + 1 (up
+to 8 tries). The first entry's head row is made at 0 only if it does not exist (`FAIL_IF_EXISTS`), so two first
+appends make one. Bounds: at most 200 entries an incident and 4,096 bytes an entry (a sign-off's 500-character reason
+takes a third), well inside Forge's 240 KiB a value; a full record refuses more, and says so in the log. Writing an
+entry never changes the step it records: a failure is logged and the step goes on.
+
+**The key, and why Ed25519.** One Ed25519 key pair per site, made the first time a record is written or settings ask
+for it. Its private half (PKCS #8) is a Forge secret (`kvs.setSecret`), written only if none exists, so two first uses
+keep one key; it is never sent to a page or written into a record or an export. Its public half (SPKI, base64) is kept
+plainly and shown in **Sherlog settings**, with its fingerprint (the first 64 bits of its SHA-256, as `3f9a 12bc 77d0
+e4a1`). Ed25519 because it is in Node's own `crypto`, so nothing is added to the app; its signatures are small (64
+bytes) and deterministic, so the same entry always gets the same signature; it has no parameters to get wrong; and
+anyone can check it with standard tools. It signs; it does not encrypt: the record holds no secret.
+
+**Checking it.** **Check the record** in the panel reads the entries through the head and checks each in order: its
+number, its incident, its link to the entry before, and its signature under the site's public key. It says
+"Record intact: 5 entries, signed by this site's key 3f9a 12bc 77d0 e4a1." or exactly which entry fails and why: "it
+is missing", "it says it is entry 4: an entry before it was removed, or the entries were reordered", "its link to
+entry 2 does not match", "its signature does not verify with this key: it was changed after it was signed", or "it
+was signed with the key …, not …". An entry storage cannot read is an error to try again, never a missing entry.
+**Export the record** attaches a `sherlog-record/1` file to the incident, as the person (so Jira records who, and
+asks for their permission to attach): the entries, the public key and its fingerprint, the chain head and what the
+check said. Forge offers no download from a UI Kit panel, and an attachment is a copy outside the app's storage that
+an auditor can take. [`scripts/verify-record.mjs`](../scripts/verify-record.mjs) checks that file with Node alone,
+`--key` the public key from settings, and `--head` the chain head a post-incident review printed: that hash must be
+one of the record's entries. The post-incident review lists every entry, the chain head and the key's fingerprint.
+
+**What it proves, and what it does not.**
+- It proves that no entry was changed, removed from the middle, reordered or added out of turn after it was written,
+  by anyone without the site's private key: through the app, a storage edit, or the exported file.
+- It does not prove that what Sherlog read was true: a monitoring store that reported wrong numbers is recorded
+  faithfully. Nor does it prove that a person's sign-off reason is right, only that it was given then.
+- Dropping the newest entries leaves a shorter chain that still checks out. A chain head kept outside the app catches
+  that: the one each review prints, or an earlier export's, given to the script with `--head`.
+- The private key is held by the app, so the record does not protect against the app's own code, or anyone able to
+  deploy it, signing a new history. The fingerprint in settings and in each export and review is what an auditor
+  compares: a record re-signed with another key checks out only under another fingerprint.
+- `at` is the time of the Forge function that wrote the entry; the order is the chain's, not the clocks'.
+

@@ -20,7 +20,7 @@ const FILLED_KEY = 'run-times:filled'; // set once the runs kept before RUN_TIME
 const MAX_FILLED_ONCE = 2000;
 
 /** `items` in slices of `size`. */
-const slices = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+export const slices = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
 /** Log what storage could not do in a batch, rather than lose it silently. */
 function logFailed(what, result) {
