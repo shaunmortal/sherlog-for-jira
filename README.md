@@ -208,7 +208,7 @@ values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
   tests, each run in light and in dark, so 60 runs. axe-core on every page and state, a layout audit at 320 px, and
   the loop from a demo incident to its review clicked through ([Accessibility](#accessibility)).
 - [CI](.github/workflows/test.yml) runs on every push: the tests under a coverage floor, `tsc` type checking, ESLint,
-  mutation testing, the browser checks, `npm audit`, gitleaks and Semgrep. In full: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#tests-and-ci-in-full).
+  the browser checks, `npm audit`, gitleaks and Semgrep; mutation testing weekly and on demand. In full: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#tests-and-ci-in-full).
 
 ## Limits
 

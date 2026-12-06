@@ -1,5 +1,10 @@
 name: test
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1' # Mondays: everything, mutation testing too
 permissions:
   contents: read
 jobs:
@@ -34,6 +39,8 @@ jobs:
           node test/manifest-handlers.mjs
           node test/manifest-handlers.mjs editions/forge-only/manifest.yml
   mutation:
+    # weekly and on demand, not on each push: its 8 minutes were half of each push's Actions minutes
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

@@ -184,7 +184,7 @@ How we know the tests would catch a mistake:
 - the tests, failing under a coverage floor of 99% of lines, 95% of branches and 99% of functions;
 - type checking of `src/` by `tsc` from its JSDoc (`npm run typecheck`), and ESLint with React's rules of hooks
   (`npm run lint`), failing on any error or warning;
-- mutation testing, failing under a score of 98%;
+- mutation testing, failing under a score of 98% (weekly and on demand, not on each push: it takes 8 minutes);
 - `npm audit` on what ships, failing on any high or critical advisory;
 - gitleaks, for secrets in what was pushed;
 - [Semgrep](https://semgrep.dev)'s JavaScript, React, Node.js and secrets rules over the code, failing on any finding;
