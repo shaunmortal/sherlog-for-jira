@@ -8,6 +8,7 @@ import { graphLine } from '../callgraph.js';
 import { logsLine } from '../loki.js';
 import { deployLine, graphDeployParts } from '../deploys.js';
 import { title, whereLine } from '../report.js';
+import { warning } from '../engine/shield.js';
 import { ReadingChart } from './evidence.jsx';
 import { WideTable } from './wide-table.jsx';
 import {
@@ -40,6 +41,7 @@ export function DecisionLine({ run, children = null }) {
         {children}
       </Inline>
       {outsideRecord(run) && <SectionMessage appearance="warning"><Text>{OUTSIDE_RECORD}</Text></SectionMessage>}
+      {run.verdict?.tampering && <SectionMessage appearance="warning" title="Possible tampering"><Text>{warning(run.verdict.tampering)}</Text></SectionMessage>}
       {d.why && <Text>{d.why}</Text>}
       {evidenceLine(run) && <Text>{evidenceLine(run)}</Text>}
     </Stack>

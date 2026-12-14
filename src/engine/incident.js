@@ -2,6 +2,7 @@
 // checks): 10 minutes of telemetry in 120 ticks of 5 s, each reading's healthy baseline from the first 5 minutes,
 // the alarm, and the call graph. The checks refuse what the server's checks refuse.
 import { fmean, pstdev } from './pynum.js';
+import { MARK, reason } from './shield.js';
 
 export const FORMAT = 'sherlog-incident/1';
 export const TICK_SECONDS = 5;
@@ -174,6 +175,13 @@ export function about(writer, text, names) {
 }
 
 /** A checked sherlog-incident/1 document as an Incident. Throws with a reason a person can act on. */
+/** A line as the investigation sees it. One written to steer the investigation (shield.js) keeps its place and
+    level, but its text is replaced and it implicates only the service that wrote it. */
+function logLine(e, names) {
+  if (reason(e.text)) return { tick: e.tick, service: e.service, level: e.level, text: MARK, about: e.service };
+  return { tick: e.tick, service: e.service, level: e.level, text: e.text, about: about(e.service, e.text, names) };
+}
+
 export function readDoc(doc, onsetGuard = 0) {
   if (!isObject(doc)) fail('the telemetry must be a JSON object');
   const extra = Object.keys(doc).find((k) => !DOC_KEYS.includes(k));
@@ -235,7 +243,7 @@ export function readDoc(doc, onsetGuard = 0) {
   const sorted = logs.map((e, i) => [e, i]).sort((a, b) => a[0].tick - b[0].tick || a[1] - b[1]).map(([e]) => e);
   return new Incident({
     series: Object.fromEntries(services.map((s) => [s, doc.series[s]])),
-    logs: sorted.map((e) => ({ tick: e.tick, service: e.service, level: e.level, text: e.text, about: about(e.service, e.text, names) })),
+    logs: sorted.map((e) => logLine(e, names)),
     calls,
     metrics: metrics ?? METRICS,
     onsetGuard,

@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, ANSWER_CONFIDENCE, EVIDENCE_Z, MAX_TOOL_ROUNDS } from '../src/engine/tools.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
+import { reason, report } from '../src/engine/shield.js';
 import { blastRadius, graphRanking, handoffReason, hasBaseline, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
@@ -36,6 +37,7 @@ for (const [name, f] of Object.entries(fixtures.incidents)) {
     const inc = readDoc(structuredClone(f.doc));
     assert.equal(inc.alarm, f.alarm, 'alarm');
     assert.equal(inc.now, f.now, 'now');
+    assert.deepEqual(report(inc.logs), f.tampering, 'tampering');
     if (f.alarm === null) return;
     for (const [key, stats] of Object.entries(f.stats)) assert.deepEqual(inc.stats.get(key), stats, `baseline of ${key}`);
     for (const [key, z] of Object.entries(f.window_z)) assert.equal(inc.windowZ(...key.split('|')), z, `window z of ${key}`);
@@ -65,6 +67,10 @@ for (const [name, f] of Object.entries(fixtures.incidents)) {
     assert.deepEqual(stillAbnormal(inc, inc), f.fix.still_abnormal_self, 'still abnormal');
   });
 }
+
+test('the shield removes the lines the engine of record removes, and keeps the rest', () => {
+  for (const [text, why] of Object.entries(fixtures.shield)) assert.equal(reason(text), why, text);
+});
 
 for (const [name, store] of Object.entries(fixtures.stores)) {
   test(`${name}: a store read from Prometheus answers becomes the same document`, async () => {

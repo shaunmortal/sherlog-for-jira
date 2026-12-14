@@ -7,6 +7,7 @@ import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { changeToUndo, deployLine, graphDeployParts } from './deploys.js';
 import { logsLine } from './loki.js';
+import { warning } from './engine/shield.js';
 import { entryLine } from './record-words.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, sawOf,
@@ -174,6 +175,7 @@ export function toAdf(state) {
       ...(top ? [para(text('Look at '), code(top.service), text(` first: ${howSure(top, state)}.`))] : [])));
   }
   if (outsideRecord(state)) content.push(panel('warning', para(text(OUTSIDE_RECORD))));
+  if (v.tampering) content.push(panel('warning', para(strong('Possible tampering: '), text(warning(v.tampering)))));
   if (state.anyway) content.push(para(text(ANYWAY_NOTE)));
   const deployed = deployLine(state); // which deploy to roll back, when the store could say
   if (deployed) content.push(para(strong('Deploy: '), text(deployed)));
@@ -203,6 +205,7 @@ export function toText(state, seen = null) {
   if (state.phase !== 'done') return `Sherlog is still working on this issue (${state.phase}). Ask again in a minute.`;
   const v = state.verdict || {};
   const lines = [title(state), headline(state), outsideRecord(state) ? OUTSIDE_RECORD : null,
+    v.tampering ? `Possible tampering: ${warning(v.tampering)}` : null,
     ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
     state.anyway ? ANYWAY_NOTE : null, deployLine(state), state.logs ? `Logs: ${logsLine(state.logs)}` : null, graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];

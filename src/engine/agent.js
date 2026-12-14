@@ -3,6 +3,7 @@
 // (a fake in tests). The events are the ones the Sherlog server's jobs produce, so the rest of the app reads them
 // unchanged; the last is always a verdict.
 import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, MAX_TOOL_ROUNDS } from './tools.js';
+import { report } from './shield.js';
 import { blastRadius, handoffReason, updateFlags, whyNot } from './checks.js';
 import { pyRepr } from './pynum.js';
 import { SherlogError } from '../sherlog.js';
@@ -162,7 +163,8 @@ export async function investigateAuto(inc, chat, onEvent = () => {}) {
       ? { ...first, answer: null, escalation: UNREACHED, route: [CHEAP, STRONG], unreached: STRONG }
       : { ...second, route: [CHEAP, STRONG], first_usage: first.usage };
   }
-  const checked = { update_flags: updateFlags(verdict.customer_update, inc.services) };
+  // log lines written to steer the investigation, taken out before it began (shield.js)
+  const checked = { update_flags: updateFlags(verdict.customer_update, inc.services), tampering: report(inc.logs) };
   if (verdict.answer) Object.assign(checked, { blast: blastRadius(inc, verdict.answer), why_not: whyNot(inc, verdict.answer, verdict.causes) });
   emit({ ...verdict, ...checked });
   emit({ type: 'agent_end' });

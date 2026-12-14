@@ -2,6 +2,7 @@
 // really showed that service abnormal. Ported from the engine of record (investigate.py); every text matches it.
 import { ALARM_SUSTAIN_TICKS, ALARM_Z, FAULTS, METRICS, TICK_SECONDS } from './incident.js';
 import { fixed, general, percent, pyRepr, pyStr, signedInt, strip } from './pynum.js';
+import { MARK } from './shield.js';
 
 export const MAX_TOOL_ROUNDS = 8;
 export const MAX_SUSPECTS = 5;
@@ -124,7 +125,7 @@ function getLogs(inc, { service: s }) {
   const head = `${loud.length} WARN/ERROR and ${seen.length - loud.length} INFO lines in the last ${minutes} min; newest ${shown.length}:`;
   let body = shown.map((line) => `${at(inc, line.tick)} ${line.level} ${line.text}`).join('\n') || '(no warnings or errors)';
   const counts = {};
-  for (const line of shown) counts[line.about] = (counts[line.about] ?? 0) + 1;
+  for (const line of shown) if (line.text !== MARK) counts[line.about] = (counts[line.about] ?? 0) + 1; // a removed line is never evidence
   if (inc.root === null && shown.length) body = `${LOGS_FENCE[0]}\n${body}\n${LOGS_FENCE[1]}`;
   return [`${head}\n${body}`, Object.keys(counts).filter((svc) => counts[svc] >= EVIDENCE_LOG_LINES)];
 }

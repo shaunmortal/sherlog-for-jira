@@ -227,3 +227,11 @@ test('a run from monitoring with a Loki says in the comment and to Rovo what it 
   // with no Loki in settings, nothing is said of logs at all
   assert.equal(/Logs:/.test(texts(toAdf(DONE)).join('') + toText(DONE)), false);
 });
+
+test('a verdict whose logs were tampered with warns the reader, in the comment and to Rovo', () => {
+  const tampered = { ...DONE, verdict: { ...DONE.verdict, tampering: { lines: 3, services: ['frontend'] } } };
+  const said = '3 log lines from frontend told the investigator what caused the incident or what to do.';
+  assert.ok(texts(toAdf(tampered)).join('').includes(`Possible tampering: ${said}`));
+  assert.ok(toText(tampered).includes(`Possible tampering: ${said}`));
+  assert.ok(!toText(DONE).includes('Possible tampering'));
+});
