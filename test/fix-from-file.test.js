@@ -18,7 +18,7 @@ let llm = async () => { throw new Error('no model in tests'); };
 mock.module('@forge/kvs', { namedExports: { kvs: { get: async (k) => store.get(k), set: setIn(store), delete: async (k) => { store.delete(k); },
   ...entityStore(store), getSecret: async () => null },
   WhereConditions: {}, Filter, FilterConditions, Sort } });
-mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: {
   Queue: class { async push(e) { pushed.push(e); } },
   InvocationError: class {},

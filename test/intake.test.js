@@ -26,7 +26,7 @@ mock.module('@forge/kvs', { namedExports: {
     getSecret: (k) => secretRead(k), setSecret: async (k, v) => { secrets.set(k, v); }, deleteSecret: async (k) => { secrets.delete(k); } },
   WhereConditions, Filter, FilterConditions, Sort,
 } });
-mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: async () => { throw new Error('no model in tests'); } } });
 mock.module('@forge/events', { namedExports: { Queue: class { async push(e) { pushed.push(e); } }, InvocationError: class {}, InvocationErrorCode: {} } });
 mock.module('@forge/resolver', { defaultExport: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return defs; } } });
 mock.module('@forge/api', {

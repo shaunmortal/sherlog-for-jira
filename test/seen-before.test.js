@@ -22,7 +22,7 @@ mock.module('@forge/kvs', {
     Sort,
   },
 });
-mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: async () => { throw new Error('no model in tests'); } } });
 mock.module('@forge/events', { namedExports: { Queue: class {}, InvocationError: class {}, InvocationErrorCode: {} } });
 mock.module('@forge/resolver', {
   defaultExport: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return defs; } },

@@ -34,7 +34,7 @@ mock.module('@forge/kvs', { namedExports: {
     getSecret: async (k) => secrets.get(k), setSecret: setIn(secrets), deleteSecret: async (k) => { secrets.delete(k); }, query: queryIn(store) },
   WhereConditions: { beginsWith: (prefix) => ({ prefix }) }, Filter, FilterConditions, Sort,
 } });
-mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: { Queue: class { async push(e) { pushed.push(e); } },
   InvocationError: class {}, InvocationErrorCode: {} } });
 mock.module('@forge/resolver', { defaultExport: class { define(name, fn) { defs[name] = fn; } getDefinitions() { return defs; } } });

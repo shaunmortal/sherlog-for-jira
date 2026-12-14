@@ -268,7 +268,8 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
     });
     return ask(request);
   };
-  const events = await investigateAuto(inc, timed, (e) => { seen = [...seen, e]; }).catch((err) => { throw stopped ?? err; });
+  // chat.models: the Claude models consumer.js chose from Forge LLMs' list (modelsFrom); the pinned ones without it
+  const events = await investigateAuto(inc, timed, (e) => { seen = [...seen, e]; }, chat.models).catch((err) => { throw stopped ?? err; });
   const verdict = summarizeVerdict(events.find((e) => e.type === 'verdict'));
   const reading = readingOf(inc, verdict?.answer); // the root cause's worst reading, outlined for the chart
   state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events), ...(reading ? { reading } : {}) };

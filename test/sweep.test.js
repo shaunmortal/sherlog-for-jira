@@ -38,7 +38,7 @@ mock.module('@forge/kvs', { namedExports: {
   WhereConditions, Filter, FilterConditions, Sort,
 } });
 mock.module('@forge/events', { namedExports: { Queue: class { async push() {} }, InvocationError: class {}, InvocationErrorCode: {} } });
-mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: async () => { throw new Error('no model in tests'); } } });
 mock.module('@forge/resolver', { defaultExport: class { define() {} getDefinitions() { return {}; } } });
 mock.module('@forge/api', { defaultExport: {}, namedExports: { route, fetch: async () => { throw new Error('no network in tests'); } } });
 

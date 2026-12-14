@@ -28,7 +28,7 @@ mock.module('@forge/kvs', {
     Sort,
   },
 });
-mock.module('@forge/llm', { namedExports: { chat: async () => { throw new Error('no model in tests'); } } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: async () => { throw new Error('no model in tests'); } } });
 mock.module('@forge/events', { namedExports: {
   Queue: class { async push(e) { if (queueDown) throw new Error('The queue is unavailable.'); pushed.push(e); } },
   InvocationError: class {},

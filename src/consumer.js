@@ -1,10 +1,10 @@
 // The queue consumer: one run, start to finish (up to 900 s, outside any resolver's 25 s), then the comment. The
 // panel and Rovo read its progress from the app's storage.
 import { InvocationError, InvocationErrorCode } from '@forge/events';
-import { chat } from '@forge/llm';
+import { chat, list } from '@forge/llm';
 import { SherlogError } from './sherlog.js';
 import { runDrill, runLocal, runStore } from './run.js';
-import { LlmUnavailable } from './engine/agent.js';
+import { LlmUnavailable, modelsFrom } from './engine/agent.js';
 import SAMPLE from './samples/checkout-outage.js';
 import { toAdf } from './report.js';
 import { demoGet, demoTruth } from './demo-store.js';
@@ -38,6 +38,15 @@ async function retryLater(save, current, request, retried, issueKey) {
 
 /** The queue consumer: one run, start to finish, then the comment. Delivery is at least once, so a repeat of a
     request that already started is ignored. */
+/** Forge LLMs' chat, carrying the Claude models chosen from its list (modelsFrom); an unread list keeps the pinned ones. */
+async function claude() {
+  const listed = await list().catch((err) => {
+    console.warn('sherlog could not list the models', err?.status ?? '', err?.message ?? err);
+    return null;
+  });
+  return Object.assign((request) => chat(request), { models: modelsFrom(listed) });
+}
+
 export async function runJob(event) {
   const { issueKey, cloudId, requestId, request } = event.body;
   const current = await readRun(issueKey);
@@ -60,11 +69,11 @@ export async function runJob(event) {
       // the demo store is bundled in the app: read, and its truth told, at the run's moment with no request to any host
       const get = store.demo ? demoGet(request.end) : getOf(connected);
       // started by automation from monitoring: a new incident, so its start is found from the store's alerts
-      final = await runStore(store, request.end, chat, get, demoTruth, save, clock, current.by === 'automation', !!request.anyway, lokiGet(lokiToken));
+      final = await runStore(store, request.end, await claude(), get, demoTruth, save, clock, current.by === 'automation', !!request.anyway, lokiGet(lokiToken));
     } else if (LOCAL_KINDS.has(request.kind)) {
       const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
       // the file investigated is named on the run: a fix check from a file read after the rollback reads it again
-      final = await runLocal(doc, chat, save, clock, request.kind, request.kind === 'upload' ? { attachmentId: request.attachmentId } : {});
+      final = await runLocal(doc, await claude(), save, clock, request.kind, request.kind === 'upload' ? { attachmentId: request.attachmentId } : {});
     } else {
       final = await runDrill(sherlog(cloudId), { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
     }

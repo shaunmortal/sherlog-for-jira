@@ -46,7 +46,7 @@ mock.module('@forge/kvs', {
     Sort,
   },
 });
-mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
+mock.module('@forge/llm', { namedExports: { list: async () => null, chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: {
   Queue: class { async push(e) { if (queueDown) throw new Error('The queue is unavailable.'); pushed.push(e); } },
   InvocationError: class { constructor(retryOptions) { this.retryOptions = retryOptions; } },

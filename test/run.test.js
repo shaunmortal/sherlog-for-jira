@@ -142,6 +142,14 @@ test('a file is investigated inside Atlassian: progress, then a verdict with its
   assert.deepEqual(final.trail.map((t) => t.id), ['c0', 'c1']);
 });
 
+test("a run uses the models the chat carries (consumer.js chooses them from Forge LLMs' list)", async () => {
+  const asked = [];
+  const answer = answering('cache');
+  const chat = Object.assign(async (req) => { asked.push(req.model); return answer(); }, { models: { cheap: 'claude-haiku-6', strong: 'claude-opus-6' } });
+  const final = await runLocal(structuredClone(SAMPLE), chat, async () => {}, clock(), 'sample');
+  assert.deepEqual([final.verdict.route, [...new Set(asked)]], [['claude-haiku-6'], ['claude-haiku-6']]);
+});
+
 /** A model scripted per model id, taking `ms` of the run's clock to answer each request; `asked` lists the models. */
 function slowModel(c, ms, scripts) {
   const asked = [];

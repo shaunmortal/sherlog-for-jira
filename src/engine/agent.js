@@ -10,6 +10,17 @@ import { SherlogError } from '../sherlog.js';
 
 export const CHEAP = 'claude-haiku-5-5';
 export const STRONG = 'claude-opus-5-5';
+
+/** Which Claude each step uses, from Forge LLMs' list of models: the pinned one while it is listed; once Atlassian
+    retires it, the newest active model of its class, then of Sonnet's. Unread (null), the pinned ones: a model that
+    is gone then fails with its own error. */
+export function modelsFrom(listed) {
+  const models = listed?.models ?? [];
+  // ponytail: name order as age order (claude-opus-5 < claude-opus-5-5); a two-digit version would sort wrong
+  const newest = (cls) => models.filter((m) => m.status === 'active' && m.class === cls).map((m) => m.model).sort().at(-1);
+  const pick = (pinned, cls) => (models.some((m) => m.model === pinned) ? pinned : newest(cls) ?? newest('sonnet') ?? pinned);
+  return { cheap: pick(CHEAP, 'haiku'), strong: pick(STRONG, 'opus') };
+}
 const MAX_TOKENS = 16000;
 const TRANSIENT = new Set([408, 425, 429, 500, 502, 503, 504, 529]); // busy or briefly down: worth another try
 const RETRIES = 2;
@@ -142,8 +153,10 @@ const failed = (verdict) => verdict.escalation?.startsWith(FAILED);
     person, its suspects and checked evidence kept, never its answer on its own: `unreached` names the model. Only
     with no verdict at all does the run say the investigation failed. The engine of record's auto route has no such
     branch; parity holds, as it compares the tools, checks, verdicts and hand-over rule, and no replayed run fails.
-    @param {(event: object) => void} [onEvent] */
-export async function investigateAuto(inc, chat, onEvent = () => {}) {
+    @param {(event: object) => void} [onEvent]
+    @param {{ cheap: string, strong: string }} [models] modelsFrom's choice */
+export async function investigateAuto(inc, chat, onEvent = () => {}, models = { cheap: CHEAP, strong: STRONG }) {
+  const { cheap, strong } = models;
   const events = [];
   const emit = (event) => {
     events.push(event);
@@ -151,17 +164,17 @@ export async function investigateAuto(inc, chat, onEvent = () => {}) {
     return event;
   };
   const pass = (e) => (e.type === 'verdict' ? e : emit(e)); // only the final verdict is emitted, enriched
-  const first = await investigate(inc, chat, CHEAP, pass);
+  const first = await investigate(inc, chat, cheap, pass);
   const doubt = handoffReason(inc, first);
   let verdict;
   if (doubt === null) {
-    verdict = { ...first, route: [CHEAP] };
+    verdict = { ...first, route: [cheap] };
   } else {
-    emit({ type: 'handoff', from: CHEAP, to: STRONG, reason: doubt, usage: first.usage });
-    const second = await investigate(inc, chat, STRONG, pass);
+    emit({ type: 'handoff', from: cheap, to: strong, reason: doubt, usage: first.usage });
+    const second = await investigate(inc, chat, strong, pass);
     verdict = failed(second) && !failed(first)
-      ? { ...first, answer: null, escalation: UNREACHED, route: [CHEAP, STRONG], unreached: STRONG }
-      : { ...second, route: [CHEAP, STRONG], first_usage: first.usage };
+      ? { ...first, answer: null, escalation: UNREACHED, route: [cheap, strong], unreached: strong }
+      : { ...second, route: [cheap, strong], first_usage: first.usage };
   }
   // log lines written to steer the investigation, taken out before it began (shield.js)
   const checked = { update_flags: updateFlags(verdict.customer_update, inc.services), tampering: report(inc.logs) };

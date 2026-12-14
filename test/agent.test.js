@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readDoc } from '../src/engine/incident.js';
-import { investigateAuto, patient, LlmUnavailable, CHEAP, STRONG } from '../src/engine/agent.js';
+import { investigateAuto, modelsFrom, patient, LlmUnavailable, CHEAP, STRONG } from '../src/engine/agent.js';
 import { SherlogError } from '../src/sherlog.js';
 
 const sample = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8')).incidents.sample.doc;
@@ -54,6 +54,29 @@ test("the cheap model blaming a victim hands over to the strong model, whose ver
   assert.equal(verdict.answer, 'cache');
   assert.deepEqual(verdict.route, [CHEAP, STRONG]);
   assert.equal(events.filter((e) => e.type === 'verdict').length, 1);
+});
+
+test('the pinned models while Forge LLMs lists them; once one is retired, the newest active of its class, then Sonnet', () => {
+  const m = (model, cls, status = 'active') => ({ model, class: cls, status });
+  const pinned = { cheap: CHEAP, strong: STRONG };
+  assert.deepEqual(modelsFrom(null), pinned, 'an unread list keeps the pinned models');
+  assert.deepEqual(modelsFrom({ models: [m(CHEAP, 'haiku', 'deprecated'), m(STRONG, 'opus'), m('claude-haiku-6', 'haiku')] }), pinned,
+    'a deprecated model still answers');
+  assert.deepEqual(modelsFrom({ models: [m('claude-haiku-4-5', 'haiku'), m('claude-haiku-6', 'haiku'), m('claude-haiku-7', 'haiku', 'deprecated'),
+    m('claude-opus-5', 'opus'), m('claude-sonnet-5-5', 'sonnet')] }), { cheap: 'claude-haiku-6', strong: 'claude-opus-5' });
+  assert.deepEqual(modelsFrom({ models: [m('claude-sonnet-5', 'sonnet'), m('claude-sonnet-5-5', 'sonnet')] }),
+    { cheap: 'claude-sonnet-5-5', strong: 'claude-sonnet-5-5' });
+  assert.deepEqual(modelsFrom({ models: [] }), pinned);
+});
+
+test('the run uses the models it is given, and its route and hand-over name them', async () => {
+  const models = { cheap: 'claude-haiku-6', strong: 'claude-sonnet-5-5' };
+  const { chat } = scripted({
+    [models.cheap]: [reply(call('get_metric', { service: 'cart', metric: 'latency_ms' })), submit('cart', ['c1'])],
+    [models.strong]: [reply(call('get_metric', { service: 'cache', metric: 'latency_ms' })), submit('cache', ['c1'])],
+  });
+  const events = await investigateAuto(readDoc(structuredClone(sample)), chat, () => {}, models);
+  assert.deepEqual([events.find((e) => e.type === 'handoff').to, events.find((e) => e.type === 'verdict').route], [models.strong, [models.cheap, models.strong]]);
 });
 
 test("the strong model out of reach: the cheap model's answer is not named on its own, it goes to a person", async (t) => {

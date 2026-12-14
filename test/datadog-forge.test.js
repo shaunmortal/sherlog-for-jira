@@ -16,6 +16,7 @@ const fetched = []; // {url, headers} of every request Forge's fetch was asked f
 let datadog = async () => ({ ok: true, status: 200, text: async () => '{}' });
 let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
 let llm = async () => { throw new Error('no model in tests'); };
+let listed = async () => null; // Forge LLMs' list of models
 
 const entities = entityStore(store);
 mock.module('@forge/kvs', { namedExports: {
@@ -24,7 +25,7 @@ mock.module('@forge/kvs', { namedExports: {
     query: queryIn(store) },
   WhereConditions: { beginsWith: (prefix) => ({ prefix }) }, Filter, FilterConditions, Sort,
 } });
-mock.module('@forge/llm', { namedExports: { chat: (...a) => llm(...a) } });
+mock.module('@forge/llm', { namedExports: { list: () => listed(), chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: {
   Queue: class { async push(e) { pushed.push(e); } }, InvocationError: class {}, InvocationErrorCode: {},
 } });
@@ -205,6 +206,10 @@ test('a run from Datadog reads its four queries with its keys, names the root ca
   const script = [[toolCall('get_metric', { service: 'email', metric: 'error_rate' })],
     [toolCall('submit_ranking', { causes: [{ service: 'email', fault_type: 'errors', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
   llm = async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
+  // the list of models cannot be read: the run goes on with the pinned ones, and the log says why
+  const warned = t.mock.method(console, 'warn', () => {});
+  listed = async () => { throw Object.assign(new Error('list unavailable'), { status: 503 }); };
+  t.after(() => { listed = async () => null; });
   const comments = [];
   jira = async (path, opts = {}) => {
     const p = String(path);
@@ -219,6 +224,7 @@ test('a run from Datadog reads its four queries with its keys, names the root ca
   const run = store.get('run:INC-1');
   assert.equal(run.phase, 'done', run.error);
   assert.equal(run.verdict.answer, 'email');
+  assert.deepEqual([run.verdict.route, warned.mock.calls[0].arguments.slice(0, 3)], [['claude-haiku-5-5'], ['sherlog could not list the models', 503, 'list unavailable']]);
   assert.equal(run.deploy.version, '1.5.0');
   assert.equal(fetched.length, 5);
   assert.ok(fetched.every(({ url, headers }) => url.startsWith('https://api.datadoghq.eu/api/v1/query?') && headers['DD-API-KEY'] === 'kept-api'));
