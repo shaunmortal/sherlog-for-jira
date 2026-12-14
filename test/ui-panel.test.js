@@ -121,7 +121,8 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
 
 test("a verdict whose last minute read showed no latency or error rate abnormal says, under its lozenge, that it is outside its measured record", async () => {
   const { panel, line } = await verdictOf({ ...FROM_MONITORING, quietLastMinute: true });
-  assert.deepEqual(line, ['Root cause: payment', 'Very likely', 'Request a rollback']); // the answer and how sure, unchanged
+  // the answer stays; how sure says it was not measured, as "very likely" would claim the record the run is outside of
+  assert.deepEqual(line, ['Root cause: payment', 'Not measured here', 'Request a rollback']);
   assert.equal(panel.text().split('\n')[line.length], OUTSIDE_RECORD);
   assert.deepEqual(panel.messages().filter((m) => m.appearance === 'warning'), [{ title: undefined, appearance: 'warning', text: OUTSIDE_RECORD }]);
   await panel.click(HOW_SURE);

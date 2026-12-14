@@ -22,7 +22,8 @@ export const METRICS_ONLY = [{ right: 267, of: 268 }, { right: 116, of: 124 }, {
 // eval/score.mjs outsideFigures; a test keeps these equal to them).
 export const QUIET_WINDOWS = { named: 22, of: 37 };
 
-/** Said in place of what "how sure" has meant, on such a run: its answer and how sure stay as they are. */
+/** Said in place of what "how sure" has meant, on such a run: its answer stays, and how sure reads "not measured
+    here" in place of a band that would claim this record (verdict-words.js sureFor). */
 export const OUTSIDE_RECORD = "No service's latency or error rate was abnormal in the last minute read. Sherlog's measured record covers "
   + `outages that show there; on quiet windows like this it named a service on its own ${QUIET_WINDOWS.named} times in ${QUIET_WINDOWS.of}. `
   + 'Check before acting.';

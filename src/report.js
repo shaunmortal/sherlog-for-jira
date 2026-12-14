@@ -2,7 +2,7 @@
 // (src/frontend/verdict-words.js). Drafts are marked as drafts; nothing here is sent to customers.
 
 import { feedbackLine } from './feedback.js';
-import { OUTSIDE_RECORD, sureRecord, sureWords } from './calibration.js';
+import { OUTSIDE_RECORD, sureRecord } from './calibration.js';
 import { onsetLine } from './onset.js';
 import { graphLine } from './callgraph.js';
 import { changeToUndo, deployLine, graphDeployParts } from './deploys.js';
@@ -11,7 +11,7 @@ import { warning } from './engine/shield.js';
 import { entryLine } from './record-words.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, sawOf,
-  sentence, truthWords,
+  sentence, sureFor, truthWords,
 } from './frontend/verdict-words.js';
 
 /** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
@@ -38,15 +38,16 @@ export function title(state) {
 }
 
 /** After "Root cause: X": how sure in words, that code checked the evidence, and how much of the outage it explains. */
-function answerWords(v) {
+function answerWords(state) {
+  const v = state.verdict;
   const explains = explainsWords(v.blast);
-  return `, ${sureWords(v.causes?.[0]?.confidence)}. Plain code checked its evidence${explains ? `, and it explains ${explains}` : ''}.`;
+  return `, ${sureFor(state, v.causes?.[0]?.confidence)}. Plain code checked its evidence${explains ? `, and it explains ${explains}` : ''}.`;
 }
 
 /** How sure, in words, with the model's own number, then what that has meant on real outages; for a run outside what
     that was measured on, nothing more: the verdict says so on its own line (OUTSIDE_RECORD). */
 function howSure(top, state) {
-  const said = `${sureWords(top?.confidence)} (the model said ${pct(top?.confidence)})`;
+  const said = `${sureFor(state, top?.confidence)} (the model said ${pct(top?.confidence)})`;
   return outsideRecord(state) ? said : `${said}. ${sentence(sureRecord(top?.confidence, state.kind))}`;
 }
 
@@ -55,7 +56,7 @@ export function headline(state) {
   const v = state.verdict;
   const top = v?.causes?.[0];
   if (!v) return 'No verdict.';
-  if (v.answer) return `Root cause: ${v.answer}${answerWords(v)}`;
+  if (v.answer) return `Root cause: ${v.answer}${answerWords(state)}`;
   if (v.nothing) return `Nothing stands out: ${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`;
   const first = top ? ` Look at ${top.service} first: ${howSure(top, state)}.` : '';
   return `Handed to a person: ${handoverWhy(v.escalation)}.${first}`;
@@ -163,7 +164,7 @@ export function toAdf(state) {
   const content = [{ type: 'heading', attrs: { level: 3 }, content: [text(title(state))] }];
   if (v.answer) {
     // a root cause is a finding, not good news: an info panel, never the green of a fix that worked
-    content.push(panel('info', para(strong('Root cause: '), code(v.answer), text(answerWords(v)))));
+    content.push(panel('info', para(strong('Root cause: '), code(v.answer), text(answerWords(state)))));
     content.push(para(strong('How sure: '), text(`${howSure(top, state)}.`)));
   } else if (v.nothing) {
     content.push(panel('note', para(strong('Nothing stands out: '), text(`${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`))),

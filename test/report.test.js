@@ -59,9 +59,10 @@ test('a hand-over says why in plain words, and which suspect to look at first, h
 test('a verdict outside its measured record quotes no record: the comment, Rovo and the rollback request say so instead', () => {
   const quiet = { ...DONE, kind: 'monitoring', rollback: null, truth: null, quietLastMinute: true };
   const comment = toAdf(quiet);
-  assert.ok(texts(comment).includes('very likely (the model said 90%).'));
+  // no band's words either: "very likely" would claim the record this run is outside of
+  assert.ok(texts(comment).includes('not measured here (the model said 90%).'));
   assert.deepEqual(comment.content.filter((n) => n.type === 'panel').map((n) => [n.attrs.panelType, texts(n).join('')]),
-    [['info', 'Root cause: payments, very likely. Plain code checked its evidence, and it explains both abnormal services.'], ['warning', OUTSIDE_RECORD]]);
+    [['info', 'Root cause: payments, not measured here. Plain code checked its evidence, and it explains both abnormal services.'], ['warning', OUTSIDE_RECORD]]);
   const words = [texts(comment).join(''), toText(quiet), texts(toRollbackAdf(quiet, { key: 'INC-1', summary: 's' })).join('')];
   for (const said of words) {
     assert.ok(said.includes(OUTSIDE_RECORD));

@@ -158,7 +158,7 @@ test('the glance says in one short line that a verdict is outside its measured r
   assert.ok(!(await openPage('glance')).text().includes('measured record'));
   // the whole glance with both: four short lines, the details left to the panel
   answer({ get: { ...FROM_MONITORING, quietLastMinute: true }, 'gate:glance': { on: true, project: 'INC' } });
-  assert.deepEqual((await openPage('glance')).text().split('\n'), ['Root cause: payment', 'Very likely · evidence checked',
+  assert.deepEqual((await openPage('glance')).text().split('\n'), ['Root cause: payment', 'Not measured here · evidence checked',
     "Outside Sherlog's measured record: check before acting.", 'Resolve gate on in INC: held open until the fix check clears or someone signs off.']);
 });
 

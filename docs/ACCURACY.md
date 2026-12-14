@@ -234,7 +234,8 @@ error rate by the engine's own rules, with nothing tuned and no model call
 In place of a guard, a verdict whose run read no service's
 latency or error rate abnormal in its last minute (the reading above, which the app computes as the run reads the
 telemetry, with the function "nothing stands out" uses in [`src/nothing-stands-out.js`](../src/nothing-stands-out.js))
-does not quote what "how sure" has meant. Its answer, how sure and any hand-over stay as they are. Under the lozenge in the panel, in the internal comment, in
+does not quote what "how sure" has meant. Its answer and any hand-over stay as they are; "likely" and "very likely",
+which would claim that record, read "not measured here" instead ("unsure" stays). Under the lozenge in the panel, in the internal comment, in
 Rovo's answer and in the rollback request it says instead: "No service's latency or error rate was abnormal in the
 last minute read. Sherlog's measured record covers outages that show there; on quiet windows like this it named a
 service on its own 22 times in 37. Check before acting." The side glance says "Outside Sherlog's measured record:

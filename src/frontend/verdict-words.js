@@ -66,7 +66,7 @@ export function glanceLine(run) {
   const v = run.verdict || {};
   if (!v.answer) return decisionOf(run).why;
   const found = proofOf(run).map((c) => c.label[0].toLowerCase() + c.label.slice(1));
-  return [capital(sureWords(v.causes?.[0]?.confidence)), 'evidence checked', ...found].join(' · ');
+  return [capital(sureFor(run, v.causes?.[0]?.confidence)), 'evidence checked', ...found].join(' · ');
 }
 
 /** Why a second model looked: "Checked twice: Claude Haiku's first answer did not stand (…), so Claude Opus …", or
@@ -86,6 +86,14 @@ export function routeLine(run) {
     in place of quoting it: its run's last minute read showed no service's latency or error rate abnormal
     (src/run.js runLocal), and it names a suspect whose record it would quote. */
 export const outsideRecord = (run) => !!run.quietLastMinute && !!run.verdict?.causes?.length;
+
+/** How sure, in words: the band of the stated confidence; on a run outside what the bands were measured on
+    (outsideRecord), "not measured here" in place of "likely" or "very likely", which would claim that record. */
+export const UNMEASURED = 'not measured here';
+export function sureFor(run, confidence) {
+  const words = sureWords(confidence);
+  return outsideRecord(run) && words !== 'unsure' ? UNMEASURED : words;
+}
 
 /** That, in the side glance's one short line; the panel says why. */
 export const OUTSIDE_GLANCE = "Outside Sherlog's measured record: check before acting.";
@@ -166,7 +174,7 @@ export function decisionOf(run) {
     return { cause: 'Nothing stands out', sure: null, words: null,
       why: `${sentence(quietWhy(v.nothing))}. Sherlog names no root cause and did not ask Claude.` };
   }
-  const words = top ? sureWords(top.confidence) : null;
+  const words = top ? sureFor(run, top.confidence) : null;
   const deployed = (service) => {
     const when = deployedWhen(run, service);
     return when ? `, deployed ${when}` : '';
