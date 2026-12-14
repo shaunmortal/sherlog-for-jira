@@ -1,0 +1,16 @@
+# npm run mutation (Stryker, stryker.config.json's mutate list), 15 Dec 2026: 966 of 971 mutants caught (99.49%)
+# shield.js's row is from `stryker run --mutate src/engine/shield.js` after its last change that day (the rest unchanged)
+----------------|------------------|----------|-----------|------------|----------|----------|
+                | % Mutation score |          |           |            |          |          |
+File            |  total | covered | # killed | # timeout | # survived | # no cov | # errors |
+----------------|--------|---------|----------|-----------|------------|----------|----------|
+All files       |  99.49 |   99.49 |      960 |         6 |          5 |        0 |        0 |
+ engine         |  99.25 |   99.25 |      658 |         6 |          5 |        0 |        0 |
+  checks.js     |  98.66 |   98.66 |      218 |         3 |          3 |        0 |        0 |
+  shield.js     | 100.00 |  100.00 |      319 |         3 |          0 |        0 |        0 |
+  tools.js      |  98.37 |   98.37 |      121 |         0 |          2 |        0 |        0 |
+ calibration.js | 100.00 |  100.00 |       33 |         0 |          0 |        0 |        0 |
+ gate.js        | 100.00 |  100.00 |      130 |         0 |          0 |        0 |        0 |
+ limits.js      | 100.00 |  100.00 |       40 |         0 |          0 |        0 |        0 |
+ onset.js       | 100.00 |  100.00 |       99 |         0 |          0 |        0 |        0 |
+----------------|--------|---------|----------|-----------|------------|----------|----------|

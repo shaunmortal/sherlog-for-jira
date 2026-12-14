@@ -157,8 +157,9 @@ The counts, by kind, are in the [README](../README.md#tests-and-ci).
 
 How we know the tests would catch a mistake:
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) changes the code that decides a verdict, one small mistake
-  at a time, and checks that some test fails: 638 of 643 changes caught (99.2%) in the gate, the verifier and verdict,
-  the checks, the start from alerts, the limits and the calibration. The 5 left change nothing a run can see.
+  at a time, and checks that some test fails: 966 of 971 changes caught (99.5%) in the gate, the verifier and verdict,
+  the checks, the start from alerts, the limits, the calibration and the log shield (all 322 of the shield's). The 5
+  left change nothing a run can see. The table: [`eval/records/mutation.txt`](../eval/records/mutation.txt).
   Run on its own against `test/gate-setup.test.js`, the one-click resolve gate's installer (`src/gate-setup.js`):
   410 of 411 caught (99.8%). The one left makes an empty `catch` return nothing instead of an empty string, which
   reads the same. Run on its own against their tests, the alert intake (`src/intake.js`), the webhook reader it shares
