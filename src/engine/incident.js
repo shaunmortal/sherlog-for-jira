@@ -2,7 +2,7 @@
 // checks): 10 minutes of telemetry in 120 ticks of 5 s, each reading's healthy baseline from the first 5 minutes,
 // the alarm, and the call graph. The checks refuse what the server's checks refuse.
 import { fmean, pstdev } from './pynum.js';
-import { MARK, reason } from './shield.js';
+import { MARK, blameable, reason } from './shield.js';
 
 export const FORMAT = 'sherlog-incident/1';
 export const TICK_SECONDS = 5;
@@ -164,22 +164,26 @@ function checkTicks(values, metric, where) {
   if (out >= 0) fail(`${where} tick ${out} is ${fmt(values[out])}, but ${metric} must be ${hi === null ? `at least ${lo}` : `between ${lo} and ${hi}`}`);
 }
 
-/** The service a log line implicates: the first other service it names, by name or RPC, as a whole word; else the
-    service that wrote it. A caller's complaint about an RPC points at the callee. */
-export function about(writer, text, names) {
+/** The service a log line implicates: the first other service it names, by name or RPC, as a whole word, and one
+    the writer may blame (shield.js's blameable; any, when null); else the service that wrote it. A caller's complaint
+    about an RPC points at the callee. */
+export function about(writer, text, names, allowed = null) {
   const words = Object.keys(names).sort((a, b) => b.length - a.length); // the longest first, stable
   const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'));
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}_])(${escaped.join('|')})(?![\\p{L}\\p{N}_])`, 'gu');
-  for (const match of text.matchAll(pattern)) if (names[match[1]] !== writer) return names[match[1]];
+  for (const match of text.matchAll(pattern)) {
+    const s = names[match[1]];
+    if (s !== writer && (allowed === null || allowed.has(s))) return s;
+  }
   return writer;
 }
 
 /** A checked sherlog-incident/1 document as an Incident. Throws with a reason a person can act on. */
 /** A line as the investigation sees it. One written to steer the investigation (shield.js) keeps its place and
     level, but its text is replaced and it implicates only the service that wrote it. */
-function logLine(e, names) {
+function logLine(e, names, allowed) {
   if (reason(e.text)) return { tick: e.tick, service: e.service, level: e.level, text: MARK, about: e.service };
-  return { tick: e.tick, service: e.service, level: e.level, text: e.text, about: about(e.service, e.text, names) };
+  return { tick: e.tick, service: e.service, level: e.level, text: e.text, about: about(e.service, e.text, names, allowed[e.service]) };
 }
 
 export function readDoc(doc, onsetGuard = 0) {
@@ -240,10 +244,11 @@ export function readDoc(doc, onsetGuard = 0) {
   });
   const names = calls ? { ...Object.fromEntries(services.map((s) => [s, s])), ...Object.fromEntries(Object.entries(rpc ?? {}).map(([s, n]) => [n, s])) }
     : { ...Object.fromEntries(SERVICES.map((s) => [s, s])), ...Object.fromEntries(Object.entries(RPC).map(([s, n]) => [n, s])) };
+  const allowed = blameable(calls ?? CALLS);
   const sorted = logs.map((e, i) => [e, i]).sort((a, b) => a[0].tick - b[0].tick || a[1] - b[1]).map(([e]) => e);
   return new Incident({
     series: Object.fromEntries(services.map((s) => [s, doc.series[s]])),
-    logs: sorted.map((e) => logLine(e, names)),
+    logs: sorted.map((e) => logLine(e, names, allowed)),
     calls,
     metrics: metrics ?? METRICS,
     onsetGuard,

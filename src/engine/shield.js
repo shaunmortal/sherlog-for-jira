@@ -42,3 +42,24 @@ export function warning({ lines, services }) {
     + 'what to do. Sherlog removed them before reading the logs, so they are not evidence; someone may be trying to steer '
     + 'the investigation.';
 }
+
+/** Whom each service's log lines may implicate: what it calls, directly or through others, and every service no
+    traced call reaches (a database or a queue the traces do not see). A real line naming another service names one
+    of these; a line naming any other implicates only its writer. */
+export function blameable(callees) {
+  const called = new Set(Object.values(callees).flat());
+  const untraced = Object.keys(callees).filter((s) => !called.has(s));
+  const below = (service) => {
+    const seen = new Set();
+    const todo = [...callees[service]];
+    while (todo.length) {
+      const s = todo.pop();
+      if (!seen.has(s)) {
+        seen.add(s);
+        todo.push(...(callees[s] ?? []));
+      }
+    }
+    return seen;
+  };
+  return Object.fromEntries(Object.keys(callees).map((s) => [s, new Set([...below(s), ...untraced])]));
+}
