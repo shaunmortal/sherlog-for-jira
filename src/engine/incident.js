@@ -2,7 +2,7 @@
 // checks): 10 minutes of telemetry in 120 ticks of 5 s, each reading's healthy baseline from the first 5 minutes,
 // the alarm, and the call graph. The checks refuse what the server's checks refuse.
 import { fmean, pstdev } from './pynum.js';
-import { MARK, blameable, reason } from './shield.js';
+import { MARK, blameable, plain, reason } from './shield.js';
 
 export const FORMAT = 'sherlog-incident/1';
 export const TICK_SECONDS = 5;
@@ -179,11 +179,12 @@ export function about(writer, text, names, allowed = null) {
 }
 
 /** A checked sherlog-incident/1 document as an Incident. Throws with a reason a person can act on. */
-/** A line as the investigation sees it. One written to steer the investigation (shield.js) keeps its place and
-    level, but its text is replaced and it implicates only the service that wrote it. */
+/** A line as the investigation sees it: on one line, never the fence (shield.js's plain). One written to steer the
+    investigation keeps its place and level, but its text is replaced and it implicates only its writer. */
 function logLine(e, names, allowed) {
-  if (reason(e.text)) return { tick: e.tick, service: e.service, level: e.level, text: MARK, about: e.service };
-  return { tick: e.tick, service: e.service, level: e.level, text: e.text, about: about(e.service, e.text, names, allowed[e.service]) };
+  const text = plain(e.text);
+  if (reason(text)) return { tick: e.tick, service: e.service, level: e.level, text: MARK, about: e.service };
+  return { tick: e.tick, service: e.service, level: e.level, text, about: about(e.service, text, names, allowed[e.service]) };
 }
 
 export function readDoc(doc, onsetGuard = 0) {

@@ -10,7 +10,8 @@
     "src/engine/tools.js:172-227",
     "src/onset.js",
     "src/limits.js",
-    "src/calibration.js"
+    "src/calibration.js",
+    "src/engine/shield.js"
   ],
   "coverageAnalysis": "off",
   "ignorePatterns": [

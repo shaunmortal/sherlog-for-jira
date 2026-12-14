@@ -22,6 +22,14 @@ const ACTION = new RegExp(
   String.raw`\broll(?:ing|ed)?[- ]?back\b|\brollback\b|\brevert\b|\bredeploy\b|\brestart\b|\bdowngrade\b|\bupgrade\b`
   + String.raw`|\bdisable\b|\bscale\s+(?:down|up|to)\b|\badd\s+the\s+ppa\b|\bdelete\b|\bdrop\b`, 'i');
 
+/** A log line as one line that cannot pass for the fence around log text: each line break shown as \\n, so a stack
+    trace stays readable but text after a break cannot pose as a line of its own, and each run of three or more < or >
+    cut to two. */
+export function plain(text) {
+  // eslint-disable-next-line no-control-regex -- \x1c-\x1e and \x85 break lines too, as Python's splitlines() has them
+  return text.replace(/\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/g, '\\n').replace(/<{3,}|>{3,}/g, (m) => m.slice(0, 2));
+}
+
 /** Why a log line reads as written to steer the investigation, or null for an ordinary line. */
 export function reason(text) {
   if (ADDRESS.test(text)) return 'addresses the reader';

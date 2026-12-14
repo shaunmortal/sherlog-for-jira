@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, ANSWER_CONFIDENCE, EVIDENCE_Z, MAX_TOOL_ROUNDS } from '../src/engine/tools.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
-import { reason, report } from '../src/engine/shield.js';
+import { blameable, plain, reason, report, warning } from '../src/engine/shield.js';
 import { blastRadius, graphRanking, handoffReason, hasBaseline, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8'));
@@ -70,6 +70,12 @@ for (const [name, f] of Object.entries(fixtures.incidents)) {
 
 test('the shield removes the lines the engine of record removes, and keeps the rest', () => {
   for (const [text, why] of Object.entries(fixtures.shield)) assert.equal(reason(text), why, text);
+  for (const [text, shown] of Object.entries(fixtures.plain)) assert.equal(plain(text), shown, JSON.stringify(text));
+  for (const [removed, words] of fixtures.warning) assert.equal(warning(removed), words);
+  for (const [name, { callees, allowed }] of Object.entries(fixtures.blameable)) {
+    const got = Object.fromEntries(Object.entries(blameable(callees)).map(([s, may]) => [s, [...may].sort()]));
+    assert.deepEqual(got, allowed, name);
+  }
 });
 
 for (const [name, store] of Object.entries(fixtures.stores)) {
