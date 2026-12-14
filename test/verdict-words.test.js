@@ -353,18 +353,19 @@ const LEAK = {
 
 test("the verdict's head says, in one line, how many calls back the root cause and how far its worst reading moved, from the run alone", () => {
   // c4 is cited too, but plain code found only c2 and c3 show checkout abnormal: only those are counted
-  assert.equal(evidenceLine(LEAK), '2 of the 9 read-only calls are cited for checkout and show it abnormal; its memory went from '
-    + 'about 259 MB when healthy to 507 MB just after the alarm.');
+  assert.equal(evidenceLine(LEAK), 'Memory of checkout went from about 259 MB when healthy to 507 MB just after the alarm; '
+    + "2 of Sherlog's 9 read-only calls show it abnormal, each checked by plain code.");
   const one = { ...LEAK, verdict: { ...LEAK.verdict, causes: [{ ...LEAK.verdict.causes[0], verify_note: 'c2 show checkout abnormal' }] } };
-  assert.match(evidenceLine(one), /^1 of the 9 read-only calls is cited for checkout and shows it abnormal; /);
+  assert.match(evidenceLine(one), /; 1 of Sherlog's 9 read-only calls shows it abnormal, checked by plain code\.$/);
   // a drill keeps no reading, and a run saved before the alarm's level was kept says only the calls
-  assert.equal(evidenceLine({ ...LEAK, reading: undefined }), '2 of the 9 read-only calls are cited for checkout and show it abnormal.');
-  assert.equal(evidenceLine({ ...LEAK, reading: { ...LEAK.reading, now: undefined } }), '2 of the 9 read-only calls are cited for checkout and show it abnormal.');
+  const calls = "2 of Sherlog's 9 read-only calls show checkout abnormal, each checked by plain code.";
+  assert.equal(evidenceLine({ ...LEAK, reading: undefined }), calls);
+  assert.equal(evidenceLine({ ...LEAK, reading: { ...LEAK.reading, now: undefined } }), calls);
   // a note Sherlog cannot read, or a cited call the trail did not keep, is never counted
   const unread = { ...LEAK, verdict: { ...LEAK.verdict, causes: [{ ...LEAK.verdict.causes[0], verify_note: null }] } };
-  assert.equal(evidenceLine(unread), 'Its memory went from about 259 MB when healthy to 507 MB just after the alarm.');
+  assert.equal(evidenceLine(unread), 'Memory of checkout went from about 259 MB when healthy to 507 MB just after the alarm.');
   assert.equal(evidenceLine({ ...unread, reading: undefined }), null);
-  assert.match(evidenceLine({ ...LEAK, trail: LEAK.trail.slice(0, 3) }), /^1 of the 3 read-only calls is cited/);
+  assert.match(evidenceLine({ ...LEAK, trail: LEAK.trail.slice(0, 3) }), /; 1 of Sherlog's 3 read-only calls shows it abnormal/);
   // a hand-over or nothing standing out names no root cause, so there is no evidence for one to sum up
   assert.equal(evidenceLine({ ...LEAK, verdict: { ...LEAK.verdict, answer: null } }), null);
   assert.equal(evidenceLine({ phase: 'done', verdict: { causes: [], nothing: { why: 'weak', service: 'cart', metric: 'cpu_pct', z: 6.2 } } }), null);

@@ -258,9 +258,10 @@ export function evidenceLine(run) {
   const trail = run.trail || [];
   const k = backingOf(v.causes?.[0], trail).length;
   const r = run.reading;
-  const parts = [
-    k && `${k} of the ${trail.length} read-only calls ${k === 1 ? 'is' : 'are'} cited for ${v.answer} and show${k === 1 ? 's' : ''} it abnormal`,
-    r?.now !== undefined && `its ${metricWord(r.metric)} went from about ${level(r.metric, r.normal)} when healthy to ${level(r.metric, r.now)} just after the alarm`,
+  const moved = r?.now !== undefined;
+  const parts = [ // the reading first, in the metric's own unit: what a person can picture
+    moved && `${capital(metricWord(r.metric))} of ${v.answer} went from about ${level(r.metric, r.normal)} when healthy to ${level(r.metric, r.now)} just after the alarm`,
+    k && `${k} of Sherlog's ${trail.length} read-only calls show${k === 1 ? 's' : ''} ${moved ? 'it' : v.answer} abnormal, ${k === 1 ? 'checked' : 'each checked'} by plain code`,
   ].filter(Boolean);
   return parts.length ? `${sentence(parts.join('; '))}.` : null;
 }

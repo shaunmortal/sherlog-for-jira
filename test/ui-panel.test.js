@@ -29,8 +29,8 @@ async function verdictOf(run, more = {}) {
 const HOW_SURE = 'Show how sure, and from what';
 const HIDE_HOW_SURE = 'Hide how sure, and from what';
 // the evidence in one line under the verdict's, every figure from the run: DONE's and FROM_MONITORING's
-const DONE_EVIDENCE = '2 of the 3 read-only calls are cited for cache and show it abnormal; its latency went from about 2.03 ms when healthy to 402 ms just after the alarm.';
-const PAYMENT_EVIDENCE = '1 of the 2 read-only calls is cited for payment and shows it abnormal; its error rate went from about 0.2% when healthy to 31% just after the alarm.';
+const DONE_EVIDENCE = "Latency of cache went from about 2.03 ms when healthy to 402 ms just after the alarm; 2 of Sherlog's 3 read-only calls show it abnormal, each checked by plain code.";
+const PAYMENT_EVIDENCE = "Error rate of payment went from about 0.2% when healthy to 31% just after the alarm; 1 of Sherlog's 2 read-only calls shows it abnormal, checked by plain code.";
 
 test('a finished verdict opens with one line and the checks it passed; what how sure has meant on real outages is one click away', async () => {
   const { panel, line } = await verdictOf(DONE);
@@ -116,7 +116,7 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
   assert.deepEqual(ruledOut.all('Row'), []);
   assert.match(panel.within(panel.all('TabPanel')[0]).text(), /^Why cache was the first suspect: /);
-  assert.ok(!panel.text().includes('read-only calls are cited'), 'no root cause, so no evidence line for one');
+  assert.ok(!panel.text().includes('checked by plain code'), 'no root cause, so no evidence line for one');
 });
 
 test("a verdict whose last minute read showed no latency or error rate abnormal says, under its lozenge, that it is outside its measured record", async () => {
