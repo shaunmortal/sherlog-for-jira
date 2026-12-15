@@ -17,6 +17,7 @@ const checks = [
   ['tests in "`npm test` runs all N"', said(/`npm test` runs all ([\d,]+)/), tests],
   ['passing tests in "N pass"', said(/with no login: ([\d,]+) pass/), pass],
   ['the four rows of the tests table, added up', rows.reduce((a, n) => a + n, 0), tests],
+  ['"N tests written by hand", all but the recorded cases', said(/\*\*([\d,]+) tests written by hand/), tests - rows[3]],
 ];
 const wrong = checks.filter(([, stated, actual]) => stated !== actual);
 if (!Number.isInteger(tests) || !Number.isInteger(pass) || !Number.isInteger(todo) || rows.some((n) => !Number.isInteger(n))) {
