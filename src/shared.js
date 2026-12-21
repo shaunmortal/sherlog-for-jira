@@ -28,6 +28,16 @@ export const saveRun = (issueKey, run) => kvs.transact()
   .set(runKey(issueKey), run)
   .set(issueKey, timeRow(run.updatedAt), { entityName: RUN_TIMES })
   .execute();
+/** Add `patch` to an issue's run as it is in storage now, read again just before the write: a step that took seconds
+    (a work item filed, a page written) then never writes its older copy of the run over what another step kept
+    meanwhile. Null, and nothing written, when the run it was for (`requestId`) has been replaced by a newer one. */
+export async function patchRun(issueKey, requestId, patch) {
+  const now = await readRun(issueKey);
+  if (!now || now.requestId !== requestId) return null;
+  const next = { ...now, ...patch };
+  await kvs.set(runKey(issueKey), next);
+  return next;
+}
 const refuseLab = async () => { throw new SherlogError(NO_LAB); };
 /** Sherlog's lab; in the Forge-only edition, a refusal before anything is sent. */
 export const sherlog = (cloudId) => makeClient({ fetch: noEgress() ? refuseLab : fetch, key: process.env.SHERLOG_PARTNER_KEY, site: cloudId });
@@ -69,6 +79,8 @@ export const oneLine = (text) => ({ type: 'doc', version: 1, content: [{ type: '
 export const SOURCE_KEY = 'source';
 /** When the resolve gate last ran, on which work item and what it decided: settings shows it as "seen working". */
 export const GATE_SEEN_KEY = 'gate:seen';
+/** The deploy guard's {secretAt, failsClosed}: when its secret was made, and whether it holds a deploy it could not check. */
+export const GUARD_KEY = 'deploy-guard';
 export const TOKEN_KEY = 'source-token';
 export const LOKI_TOKEN_KEY = 'logs-token'; // the optional Loki's own token, also a Forge secret
 /** Where Forge keeps Datadog's API key and application key, each a Forge secret: their names, not the keys. */

@@ -14,8 +14,7 @@ import api, { route } from '@forge/api';
 import { Filter, FilterConditions, kvs } from '@forge/kvs';
 import { GENESIS, canonical, fingerprintOf, hashOf, signedEntry, verifyChain } from './record-chain.js';
 import { recordWords } from './record-words.js';
-import { sureWords } from './calibration.js';
-import { checksOf } from './frontend/verdict-words.js';
+import { checksOf, sureFor } from './frontend/verdict-words.js';
 import { slices } from './dashboard-page.js';
 import { attachmentForm, forEditors, issueKeyOf } from './shared.js';
 
@@ -118,7 +117,7 @@ export function verdictData(run) {
   const v = run.verdict ?? {};
   const top = v.causes?.[0];
   return { requestId: run.requestId, kind: run.kind, answer: v.answer ?? null,
-    ...(v.answer ? { band: sureWords(top?.confidence) } : { firstSuspect: top?.service ?? null }), ...(v.nothing ? { nothing: true } : {}),
+    ...(v.answer ? { band: sureFor(run, top?.confidence) } : { firstSuspect: top?.service ?? null }), ...(v.nothing ? { nothing: true } : {}),
     cited: top?.evidence ?? [], checks: checksOf(run).map((c) => ({ check: c.label, passed: c.ok })) };
 }
 

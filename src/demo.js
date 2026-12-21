@@ -12,9 +12,12 @@ const PROJECT_KEY = /^[A-Z][A-Z0-9_]+$/;
 /** Whether a run is a demo: it runs on Sherlog's own systems, or reads Sherlog's demo store. */
 export const isDemoRun = (request) => DEMO_KINDS.has(request?.kind) || request?.demoStore === true;
 
+/** A practice incident Sherlog filed ("Create a demo incident"): its outage is the demo store's. */
+export const isPractice = (fields) => (fields?.labels || []).includes(DEMO_LABEL);
+
 /** A real incident: an Incident, or labelled incident, and not a practice one Sherlog filed. */
 export function isRealIncident(fields) {
-  return isIncident(fields) && !(fields?.labels || []).includes(DEMO_LABEL);
+  return isIncident(fields) && !isPractice(fields);
 }
 
 export const isProjectKey = (key) => PROJECT_KEY.test(String(key || ''));

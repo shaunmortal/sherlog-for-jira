@@ -21,7 +21,13 @@ const entities = entityStore(store);
 mock.module('@forge/kvs', { namedExports: {
   kvs: { get: async (k) => { if (broken.has(k)) throw new Error('storage is down'); return structuredClone(store.get(k)); },
     set: setIn(store), delete: async (k) => { store.delete(k); }, ...entities,
-    batchGet: async (items) => { if (broken.has('runs')) throw new Error('storage is down'); return entities.batchGet(items); },
+    batchGet: async (items) => {
+      if (broken.has('runs')) throw new Error('storage is down');
+      const read = await entities.batchGet(items);
+      // one run storage could not read, as Forge reports it: in failedKeys, the rest read
+      const lost = (item) => broken.has(`unread:${item.key}`);
+      return { successfulKeys: read.successfulKeys.filter((r) => !lost(r)), failedKeys: [...read.failedKeys, ...items.filter(lost).map(({ key }) => ({ key, error: { code: 'INTERNAL_ERROR' } }))] };
+    },
     getSecret: (k) => secretRead(k), setSecret: async (k, v) => { secrets.set(k, v); } },
   WhereConditions, Filter, FilterConditions, Sort,
 } });
@@ -306,8 +312,12 @@ test('Jira or storage failing lets the deploy through, saying it was not checked
   broken.add('runs');
   assert.equal(await outcome({ service: 'cart' }), 'held-unchecked', 'the runs unreadable');
   assert.equal(said(error).at(-1), 'sherlog deploy guard could not check cart, so it holds the deploy Error: storage is down');
-  broken.add('signoff:OPS-12');
   broken.delete('runs');
+  broken.add('unread:run:OPS-12'); // one run not read is not "no incident names it"
+  assert.equal(await outcome({ service: 'checkout' }), 'held-unchecked', 'one run unreadable');
+  assert.equal(said(error).at(-1), 'sherlog deploy guard could not check checkout, so it holds the deploy Error: 1 run could not be read');
+  broken.delete('unread:run:OPS-12');
+  broken.add('signoff:OPS-12');
   assert.equal(await outcome({ service: 'checkout' }), 'held-unchecked', 'the sign-off unreadable');
   // settings it cannot read, or none kept, are the defaults: it cannot know it was asked to fail closed
   broken.add(GUARD_KEY);

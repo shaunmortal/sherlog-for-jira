@@ -22,6 +22,7 @@ mock.module('@forge/kvs', {
     kvs: {
       get: async (k) => store.get(k),
       set: setIn(store),
+      delete: async (k) => { store.delete(k); },
       ...entityStore(store, conflicts),
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
@@ -85,13 +86,58 @@ test("each run is queued with its work item's concurrency key, so one issue's jo
 
 test('a finished run moves to the history when a new one starts, so nothing found before is lost', async () => {
   store.set('run:INC-1', { phase: 'done', kind: 'monitoring', updatedAt: 1, verdict: { answer: 'cache', causes: [] },
-    feedback: { right: true }, pirUrl: 'https://x/p' });
+    fixCheck: { cleared: true }, feedback: { right: true }, pirUrl: 'https://x/p' });
   await call('start', { kind: 'sample' });
   const history = await call('history');
   assert.equal(history.length, 1);
   assert.equal(history[0].verdict.answer, 'cache');
   assert.equal(history[0].pirUrl, 'https://x/p');
   assert.deepEqual(history[0].feedback, { right: true });
+});
+
+test("a verdict the resolve gate or the deploy guard holds on is not replaced by a new run; after a sign-off on it, or its fix check, it is", async () => {
+  const held = { phase: 'done', kind: 'monitoring', requestId: 'R1', updatedAt: 1, verdict: { answer: 'cache', causes: [] } };
+  const refusedOn = async (request) => {
+    const state = await call('start', request);
+    assert.match(state.refused, /^Sherlog named cache as the root cause here and has not seen a fix work yet, so that verdict stays: a new run would let this incident be resolved, and cache deployed, with no fix check\. Verify the fix, or choose Resolve without the fix check, in the Sherlog panel\. Then investigate again\.$/);
+    assert.equal(state.verdict.answer, 'cache', 'the panel keeps the verdict it shows');
+  };
+  jira = workItems({ 'INC-1': { issuetype: { id: '10', name: 'Task' }, labels: [] } });
+  // nothing on this site acts on the hold (no gate, no deploy guard): investigating again replaces the verdict
+  store.set('run:INC-1', held);
+  store.set('gate:installed', { projectKey: 'OPS', issueTypes: ['10'] }); // Sherlog's gate, on another project
+  store.set('gate-refused:INC-1', 'R0'); // a gate added by hand refused to resolve it on the run before this one
+  assert.equal((await call('start', { kind: 'monitoring' })).phase, 'queued');
+  assert.equal(pushed.length, 1);
+  pushed.length = 0;
+  store.delete('history:INC-1');
+  store.delete('usage/site');
+  // each of these acts on it: the deploy guard set up, Sherlog's gate covering the work item, and a gate added by
+  // hand that has refused to resolve the incident on this verdict
+  for (const [key, value] of [['deploy-guard', { secretAt: 1 }], ['gate:installed', { projectKey: 'INC', issueTypes: ['10'] }], ['gate-refused:INC-1', 'R1']]) {
+    const before = store.get(key);
+    store.set('run:INC-1', held);
+    store.set(key, value);
+    for (const request of [{ kind: 'sample' }, { kind: 'monitoring' }, { kind: 'moriarty' }]) await refusedOn(request);
+    if (before === undefined) store.delete(key); else store.set(key, before);
+  }
+  store.set('deploy-guard', { secretAt: 1 });
+  store.set('signoff:INC-1', { requestId: 'R0', reason: 'given on the run before this one' });
+  await refusedOn({ kind: 'monitoring' });
+  assert.equal(pushed.length, 0);
+  assert.deepEqual(store.get('run:INC-1'), held);
+  assert.equal(store.get('history:INC-1'), undefined);
+  assert.equal(store.get('usage/site'), undefined); // a refusal costs none of the site's share
+
+  store.set('signoff:INC-1', { requestId: 'R1', reason: 'the vendor fixed it on their side' });
+  assert.equal((await call('start', { kind: 'monitoring' })).phase, 'queued');
+  store.set('run:INC-1', { ...held, fixCheck: { cleared: true } });
+  store.delete('signoff:INC-1');
+  assert.equal((await call('start', { kind: 'monitoring' })).phase, 'queued');
+  // Sherlog's demo store is nobody's system: its verdict is replaced freely, as a demo on a work item always was
+  store.set('run:INC-1', { ...held, demo: true });
+  assert.equal((await call('start', { kind: 'sample' })).phase, 'queued');
+  assert.equal(pushed.length, 3);
 });
 
 test('a repeated queue delivery is ignored, and a run replaced by a newer one never writes over it', async () => {
@@ -127,6 +173,14 @@ test("while Atlassian's Claude stays busy the run goes back on the queue, then f
   assert.equal(store.get('run:INC-9').phase, 'failed');
   assert.match(store.get('run:INC-9').error, /rate limit/);
   assert.equal(posted.length, 0);
+  // a run on the demo store stays one while it waits and after it fails: nothing then calls it "your monitoring"
+  store.set('run:INC-8', { phase: 'queued', kind: 'monitoring', demo: true, requestId: 'D', startedAt: 1, updatedAt: Date.now() });
+  const onDemoStore = (retryCount) => ({ body: { issueKey: 'INC-8', cloudId: 'c1', requestId: 'D',
+    request: { kind: 'monitoring', demoStore: true, end: Date.now() / 1000 } }, retryContext: { retryCount } });
+  await index.runJob(onDemoStore(0));
+  assert.deepEqual([store.get('run:INC-8').phase, store.get('run:INC-8').demo], ['queued', true]);
+  await index.runJob(onDemoStore(3));
+  assert.deepEqual([store.get('run:INC-8').phase, store.get('run:INC-8').demo], ['failed', true]);
 });
 
 test('only a Jira admin can change the monitoring settings, and the token is kept as a secret', async () => {
@@ -696,7 +750,7 @@ test('a demo never runs on a real incident, from the panel or Rovo, so its own r
     'INC-1': { issuetype: { name: '[System] Incident' }, labels: [] },
     'INC-2': { issuetype: { name: 'Task' }, labels: ['Incident'] },
   }, async () => ok({ key: 'INC-1', fields: { summary: 'Checkout down' } }));
-  store.set('run:INC-1', { phase: 'done', kind: 'monitoring', updatedAt: 1, verdict: { answer: 'cache', causes: [] } });
+  store.set('run:INC-1', { phase: 'done', kind: 'monitoring', updatedAt: 1, verdict: { answer: 'cache', causes: [] }, fixCheck: { cleared: true } });
   for (const request of [{ kind: 'sample' }, { kind: 'moriarty' }, { kind: 'drill', service: 'payments', fault: 'latency' },
     { kind: 'monitoring', demoStore: true }]) {
     assert.match((await call('start', request, 'INC-1')).refused, /never run on a real incident.*Create a demo incident/, request.kind);
@@ -731,8 +785,8 @@ test('a demo still runs on a Task, and on a demo incident', async () => {
   assert.equal((await call('start', { kind: 'sample' }, 'DEV-1')).phase, 'queued');
   assert.equal((await call('start', { kind: 'moriarty' }, 'OPS-3')).phase, 'queued');
   assert.equal(pushed.length, 2);
-  assert.equal((await call('realIncident', {}, 'DEV-1')).real, false);
-  assert.equal((await call('realIncident', {}, 'OPS-3')).real, false);
+  assert.deepEqual(await call('realIncident', {}, 'DEV-1'), { real: false, practice: false });
+  assert.deepEqual(await call('realIncident', {}, 'OPS-3'), { real: false, practice: true }); // a practice incident Sherlog filed
 });
 
 test('Create a demo incident files it as the person, labelled, and queues its own run from the demo store', async () => {
@@ -925,7 +979,9 @@ test("the resolve gate notes when it last ran, on which work item and what it de
   assert.ok(seen.at >= before && seen.at <= Date.now());
   const entry = store.get('record:INC-3:1');
   assert.deepEqual([entry.type, entry.data], ['resolve-gate', { requestId: UNVERIFIED.requestId, decision: 'refuse', why: refused.errorMessage }]);
+  assert.equal(store.get('gate-refused:INC-3'), UNVERIFIED.requestId, 'the verdict it refused on, so a new run does not replace it');
   assert.deepEqual(await index.fixGate(transition('INC-404')), { result: true });
+  assert.equal(store.get('gate-refused:INC-404'), undefined);
   assert.deepEqual({ ...store.get('gate:seen'), at: undefined }, { issueKey: 'INC-404', at: undefined, result: true });
   assert.equal(store.get('record-heads/INC-404'), undefined, 'a work item Sherlog did not answer from monitoring gets no record');
   const logged = t.mock.method(console, 'error', () => {});
@@ -933,7 +989,7 @@ test("the resolve gate notes when it last ran, on which work item and what it de
   t.mock.method(store, 'set', () => { throw failure; });
   assert.equal((await index.fixGate(transition('INC-3'))).result, false);
   assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['sherlog resolve gate could not note that it ran', failure],
-    ['sherlog record: the resolve-gate entry of INC-3 was not written', failure]]);
+    ['sherlog resolve gate could not note its refusal', failure], ['sherlog record: the resolve-gate entry of INC-3 was not written', failure]]);
 });
 
 test('failing closed, set by a Jira admin, the gate keeps a work item open when its record cannot be read', async (t) => {

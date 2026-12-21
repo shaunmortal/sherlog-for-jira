@@ -1,9 +1,8 @@
 // Every Sherlog run on the site, as the dashboard shows it: how Sherlog has done here, in figures that say what they
 // are out of, and one row per issue. Plain values only, so this is tested without Forge.
 
-import { sureWords } from './calibration.js';
 import { needsFixCheck } from './gate.js';
-import { unproven } from './frontend/verdict-words.js';
+import { sureFor, unproven } from './frontend/verdict-words.js';
 
 const LAB = new Set(['drill', 'moriarty']);
 
@@ -37,6 +36,7 @@ export function slim(key, run) {
     issueKey: key.replace(/^run:/, ''), kind: run.kind, phase: run.phase, service: run.service ?? null,
     metric: root ? rootMetric(run, root) : null,
     fault: run.fault ?? null, demo: !!run.demo, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
+    ...(run.quietLastMinute ? { quietLastMinute: true } : {}), // outside what "how sure" was measured on: its row says so
     verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null, ...(v.nothing ? { nothing: true } : {}),
       causes: top ? [{ service: top.service, confidence: top.confidence ?? null, ...(unproven(run) ? { verified: false } : {}) }] : [] } : null,
     rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
@@ -248,7 +248,7 @@ function verdictText(run) {
   if (run.phase !== 'done') return 'Working…';
   const v = run.verdict || {};
   const top = v.causes?.[0];
-  if (v.answer) return `${v.answer} · ${sureWords(top?.confidence)}`;
+  if (v.answer) return `${v.answer} · ${sureFor(run, top?.confidence)}`;
   if (v.nothing) return 'Nothing stands out';
   return `Handed to a person${top ? ` · first suspect ${top.service}` : ''}`;
 }

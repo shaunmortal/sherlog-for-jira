@@ -91,6 +91,27 @@ test('an address Forge could not give, or a person who is not an admin, are said
   assert.match(page.text(), /^Sherlog could not get the deploy guard's address from Forge just now/m);
 });
 
+test('settings that could not be read are said, with no button that would replace what is kept', async () => {
+  const fails = () => { throw new Error('There was an error invoking the function'); };
+  answer({ ...OPENS, 'intake:get': fails, 'guard:get': fails });
+  let page = await openPage('settings');
+  assert.doesNotMatch(page.text(), /No deploy guard secret yet|No secret yet/, 'unread is not "none made"');
+  assert.deepEqual(page.buttons().filter((b) => /secret/i.test(b)), [], 'no click here can replace a secret in use');
+  assert.deepEqual(page.messages().filter((m) => m.appearance === 'error').map((m) => [m.title, m.text]), [
+    ['The alert intake could not be read', 'Open this page again in a minute. Nothing was changed.'],
+    ['The deploy guard could not be read', 'Open this page again in a minute. Nothing was changed.']]);
+  answer({ ...OPENS, 'settings:get': fails, 'guard:get': { url: URL, secretAt: MADE, failsClosed: true } });
+  page = await openPage('settings');
+  assert.deepEqual(page.buttons(), [], 'no form of defaults to save over what is kept');
+  assert.deepEqual(page.messages(), [{ title: "Sherlog's settings could not be read", appearance: 'error', text: 'Open this page again in a minute. Nothing was changed.' }]);
+  // a call that fails after the page opened is said, and the buttons work again
+  answer({ ...OPENS, 'guard:get': { url: URL, secretAt: MADE, failsClosed: false }, 'settings:test': fails });
+  page = await openPage('settings');
+  await page.click('Test connection');
+  assert.equal(page.messages().at(-1).title, 'The store could not be read');
+  assert.ok(!page.isDisabled('Test connection'));
+});
+
 test('the Forge-only edition has the deploy guard too, last, after its alert intake', async () => {
   answer({ ...OPENS, 'settings:get': { ...SETTINGS, url: '', demo: false, noEgress: true }, 'intake:get': { url: URL, projectKey: 'OPS', secretAt: MADE },
     'guard:get': { url: URL, secretAt: MADE, failsClosed: false } });

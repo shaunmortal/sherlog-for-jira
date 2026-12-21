@@ -182,6 +182,9 @@ test('a verdict handed to a person names its first suspect, and a run where noth
   assert.deepEqual(record.verdictData({ requestId: 'q', kind: 'monitoring', verdict: { causes: [], nothing: { why: 'weak' } } }),
     { requestId: 'q', kind: 'monitoring', answer: null, firstSuspect: null, nothing: true, cited: [], checks: [] });
   assert.equal(record.verdictData({ requestId: 'e', kind: 'monitoring', verdict: { answer: 'checkout', causes: [] } }).band, 'unsure');
+  // the entry holds how sure as the panel said it: no band for a run outside what the bands were measured on
+  assert.equal(record.verdictData({ requestId: 'f', kind: 'monitoring', quietLastMinute: true,
+    verdict: { answer: 'checkout', causes: [{ service: 'checkout', confidence: 0.9 }] } }).band, 'not measured here');
   assert.deepEqual(record.verdictData({ requestId: 'd', kind: 'drill' }), { requestId: 'd', kind: 'drill', answer: null, firstSuspect: null, cited: [], checks: [] });
   assert.equal(record.said('x'.repeat(400)).length, record.MAX_SAID);
   assert.equal(record.said(undefined), '');

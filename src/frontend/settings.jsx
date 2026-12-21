@@ -151,7 +151,7 @@ function App() {
         setSeparate(r.gateSeparateDuties === true);
       }
       setLoaded(r || {});
-    }).catch(() => setLoaded({}));
+    }).catch(() => setLoaded({ unread: true })); // never a form of defaults to save over what is kept
   }, []);
 
   const noEgress = !!loaded?.noEgress; // the Forge-only edition: no store but the demo store, as the server refuses
@@ -226,7 +226,7 @@ function App() {
     if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
-    const r = /** @type {TestAnswer} */ (await invoke('settings:test', payload()));
+    const r = /** @type {TestAnswer} */ (await invoke('settings:test', payload()).catch(() => null));
     setBusy(false);
     if (r?.labels?.length) setLabels(r.labels);
     if (r?.error || !r?.services) {
@@ -248,7 +248,7 @@ function App() {
     if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
-    const r = /** @type {GraphAnswer} */ (await invoke('settings:graph', payload()));
+    const r = /** @type {GraphAnswer} */ (await invoke('settings:graph', payload()).catch(() => null));
     setBusy(false);
     if (!r?.config) {
       setNote({ appearance: r?.why ? 'warning' : 'error', title: 'No call graph found', text: r?.why || r?.error || 'No answer from the store.' });
@@ -266,7 +266,7 @@ function App() {
     if (!valid()) return;
     setBusy(true);
     if (!(await allowed())) return setBusy(false);
-    const r = /** @type {SettingsAnswer} */ (await invoke('settings:save', payload()));
+    const r = /** @type {SettingsAnswer} */ (await invoke('settings:save', payload()).catch(() => null));
     setBusy(false);
     setToken('');
     setLokiToken('');
@@ -284,6 +284,7 @@ function App() {
 
   const labelOptions = [...labels, ...(typed && !labels.includes(typed.trim()) ? [typed.trim()] : [])].map(option);
   if (!loaded) return <Spinner label="Loading Sherlog settings" />;
+  if (loaded.unread) return <SectionMessage appearance="error" title="Sherlog's settings could not be read"><Text>Open this page again in a minute. Nothing was changed.</Text></SectionMessage>;
   return (
     <Stack space="space.300">
       {noEgress ? (

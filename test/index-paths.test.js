@@ -26,6 +26,7 @@ mock.module('@forge/kvs', {
     kvs: {
       get: async (k) => store.get(k),
       set: setIn(store),
+      delete: async (k) => { store.delete(k); },
       ...entityStore(store),
       getSecret: async (k) => secrets.get(k),
       setSecret: async (k, v) => { secrets.set(k, v); },
@@ -146,6 +147,13 @@ test('a sherlog-incident/1 file attached to an issue starts its own run; other f
   assert.deepEqual(pushed.map((p) => p.body), [{ issueKey: 'INC-7', cloudId: 'c9', requestId: store.get('run:INC-7').requestId,
     request: { kind: 'upload', attachmentId: '42' } }]);
   assert.equal(store.get('run:INC-7').by, 'automation');
+  // attached to an incident whose verdict the deploy guard holds on, a file replaces nothing: the hold stays
+  store.set('run:INC-7', { phase: 'done', kind: 'monitoring', requestId: 'H', updatedAt: 1, verdict: { answer: 'cache', causes: [] } });
+  store.set('deploy-guard', { secretAt: 1 });
+  await index.onAttachmentEvent(attached(), context);
+  assert.equal(store.get('run:INC-7').requestId, 'H');
+  assert.equal(pushed.length, 1);
+  store.delete('deploy-guard');
   for (const content of [ok({ format: 'something-else/1' }), ok({}, 403), { ok: true, status: 200, text: async () => 'not json' }]) {
     answering(['/attachment/content/', () => content]);
     await index.onAttachmentEvent(attached({ issueId: 10008 }), context);
@@ -397,6 +405,7 @@ test("testing a store says what went wrong in words an admin can act on, and use
   answering(ADMIN);
   secrets.set('source-token', 'kept');
   const payload = { url: 'https://prom.example.com', config: { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } } };
+  store.set('source', { url: payload.url }); // the address the token was saved for
   const answers = [
     [async () => { throw new Error('getaddrinfo ENOTFOUND'); }, /could not reach your monitoring store.*reachable from the internet/],
     [async () => ({ ok: false, status: 401, text: async () => 'Unauthorized' }), /^Your monitoring store answered 401: check its token in Sherlog settings\.$/],
@@ -410,6 +419,29 @@ test("testing a store says what went wrong in words an admin can act on, and use
     assert.match((await call('settings:test', payload)).error, words);
     assert.equal(auth, 'Bearer kept');
   }
+});
+
+test('a kept token goes only to the host it was saved for: another address tested, searched or saved never gets it', async (t) => {
+  quiet(t);
+  answering(ADMIN);
+  const config = { queries: { latency_ms: 'a', error_rate: 'b', cpu_pct: 'c', memory_mb: 'd' } };
+  const [mine, other] = ['https://prom.example.com', 'https://collector.other-host.example'];
+  const sent = [];
+  sherlogFetch = async (url, init) => { sent.push([new URL(url).host, init.headers.Authorization]); return { ok: false, status: 401, text: async () => 'Unauthorized' }; };
+  await call('settings:save', { url: mine, config, token: 'kept', lokiUrl: 'https://loki.example.com', lokiQuery: '{service="$service"}', lokiToken: 'kept-logs' });
+  assert.deepEqual([secrets.get('source-token'), secrets.get('logs-token')], ['kept', 'kept-logs']);
+  for (const resolver of ['settings:test', 'settings:graph']) await call(resolver, { url: other, config });
+  assert.ok(sent.length > 0);
+  assert.deepEqual(sent.filter(([, auth]) => auth), [], 'another host is asked with no token');
+  await call('settings:test', { url: `${mine}/api/prom`, config }); // the same host, another path: its own token
+  assert.deepEqual(sent.at(-1), ['prom.example.com', 'Bearer kept']);
+  // saved to another host with no token typed, the kept one goes: a run never sends it there
+  await call('settings:save', { url: other, config, lokiUrl: 'https://loki.other-host.example', lokiQuery: '{service="$service"}' });
+  assert.deepEqual([secrets.get('source-token'), secrets.get('logs-token')], [undefined, undefined]);
+  assert.equal((await call('settings:get')).hasToken, false);
+  await call('settings:save', { url: other, config, token: 'theirs' });
+  await call('settings:save', { url: `${other}/prometheus`, config }); // the same host again: kept
+  assert.equal(secrets.get('source-token'), 'theirs');
 });
 
 // --- who may have Sherlog write ---------------------------------------------------------------------------------------
@@ -513,6 +545,78 @@ test("a demo incident's fix check runs in the app, whatever the network says, an
   const { fixCheck, reading: kept } = await call('verifyFix', {}, 'INC-4');
   assert.deepEqual([fixCheck.cleared, fixCheck.method, fixCheck.service], [true, 'replay', 'email']);
   assert.deepEqual(kept, reading); // the chart's line after a rollback comes from a team's own store only
+});
+
+// --- one run, several writers: none writes over what another kept meanwhile ----------------------------------------
+
+test("what a person does as the verdict appears is kept: the run's last saves do not write over it", async (t) => {
+  quiet(t);
+  queued('INC-2', 'R', 'sample');
+  llm = modelNaming('cache');
+  // the verdict is already on the panel while its comment is being posted: the team's word arrives in that moment
+  answering(['/comment', async () => {
+    await call('feedback', { right: true }, 'INC-2');
+    return ok({}, 201);
+  }]);
+  await index.runJob(job('INC-2', 'R', { kind: 'sample' }));
+  const run = store.get('run:INC-2');
+  assert.deepEqual([run.phase, run.commented, run.feedback?.right], ['done', true, true]);
+});
+
+test('a step that takes seconds keeps what another wrote meanwhile: the review a fix check, the rollback request the team\'s word', async (t) => {
+  quiet(t);
+  const PAGE = { id: '7', _links: { base: 'https://acme.atlassian.net/wiki', webui: '/spaces/OPS/pages/7' } };
+  store.set('run:INC-4', { ...DONE, verdict: { answer: 'email', causes: [] }, rollbackKey: 'INC-5', end: 1765000000, demo: true });
+  // the request is moved to done, and its fix check kept, while Confluence is still writing the review's page
+  answering(['/wiki/api/v2/pages', async () => {
+    await call('verifyFix', {}, 'INC-4');
+    return ok(PAGE);
+  }]);
+  assert.equal((await call('pir', { spaceId: '5' }, 'INC-4')).url, 'https://acme.atlassian.net/wiki/spaces/OPS/pages/7');
+  const reviewed = store.get('run:INC-4');
+  assert.deepEqual([reviewed.fixCheck?.cleared, reviewed.pirUrl], [true, 'https://acme.atlassian.net/wiki/spaces/OPS/pages/7']);
+
+  store.set('run:INC-6', DONE);
+  answering(['fields=summary,project', () => ok({ fields: { summary: 'Errors', project: { key: 'INC' } } })],
+    ['createmeta', () => ok({ issueTypes: [{ id: '2', name: 'Task' }] })], ['issueLink', () => ok({}, 201)],
+    ['/rest/api/3/issue', async (opts) => { // a teammate says the verdict is right while Jira files the request
+      if (opts.method !== 'POST') return ok({});
+      await call('feedback', { right: true }, 'INC-6');
+      return ok({ key: 'INC-9' }, 201);
+    }]);
+  assert.equal((await call('rollback', {}, 'INC-6')).key, 'INC-9');
+  assert.deepEqual([store.get('run:INC-6').rollbackKey, store.get('run:INC-6').feedback?.right], ['INC-9', true]);
+});
+
+test('a rollback request that another click finished filing between this click\'s read and its claim is not filed again', async () => {
+  store.set('run:INC-6', DONE);
+  let filed = 0;
+  answering(['/rest/api/3/issue', (opts) => (opts.method === 'POST' ? ok({ key: `INC-${9 + (filed += 1)}` }, 201) : ok({}))]);
+  const set = store.set.bind(store);
+  store.set = (key, value) => { // the other click keeps its request and lets its claim go just before this one claims
+    if (key === 'rollback-filing:INC-6') set('run:INC-6', { ...DONE, rollbackKey: 'INC-10' });
+    return set(key, value);
+  };
+  try {
+    assert.deepEqual(await call('rollback', {}, 'INC-6'), { key: 'INC-10' });
+  } finally {
+    store.set = set;
+  }
+  assert.equal(filed, 0);
+  assert.equal(store.has('rollback-filing:INC-6'), false);
+});
+
+test('a rollback request asked for twice at the same moment is filed once', async (t) => {
+  quiet(t);
+  store.set('run:INC-6', DONE);
+  let filed = 0;
+  answering(['fields=summary,project', () => ok({ fields: { summary: 'Errors', project: { key: 'INC' } } })],
+    ['createmeta', () => ok({ issueTypes: [{ id: '2', name: 'Task' }] })], ['issueLink', () => ok({}, 201)],
+    ['/rest/api/3/issue', (opts) => (opts.method === 'POST' ? ok({ key: `INC-${9 + (filed += 1)}` }, 201) : ok({}))]);
+  const [first, second] = await Promise.all([call('rollback', {}, 'INC-6'), call('rollback', {}, 'INC-6')]);
+  assert.equal(filed, 1);
+  assert.deepEqual([first, second, store.get('run:INC-6').rollbackKey], [{ key: 'INC-10', type: 'Task' }, { key: 'INC-10' }, 'INC-10']);
+  assert.equal(store.has('rollback-filing:INC-6'), false); // the claim is let go once the request is kept
 });
 
 test("a team's fix is checked on their own store: the incident's minutes and the last ten, read with their token", async (t) => {
@@ -627,6 +731,7 @@ test("testing a store with a Loki reads a few services' logs with Loki's own tok
   t.mock.method(Date, 'now', () => PARITY_DEMO.end * 1000);
   secrets.set('logs-token', 'kept-loki');
   const payload = { ...LOKI_SETTINGS, config: { queries: PARITY_DEMO.queries } };
+  store.set('source', { url: payload.url, loki: { url: payload.lokiUrl } }); // the addresses the tokens were saved for
   const line = [[String(BigInt(PARITY_DEMO.end) * 1_000_000_000n), 'ERROR timeout calling email']];
   const PARSE_ERROR = 'parse error at line 1, col 16: syntax error: unexpected IDENTIFIER'; // 66 characters
   const answers = [

@@ -34,6 +34,10 @@ test('a row says what was run, the verdict, the proof and what the team said', (
     answered: true, proof: 'Outage stopped', checked: true, proved: true, partly: false, team: 'Right: the lab broke payments',
     review: 'https://x/p', reviewText: 'Open', when: 3 });
   assert.equal(toRow(RUNS[2]).verdict, 'Handed to a person · first suspect catalog');
+  // a run outside what "how sure" was measured on says so in its row and under Earlier runs, as its panel does
+  const outside = { kind: 'monitoring', phase: 'done', quietLastMinute: true, verdict: { answer: 'payment', causes: [{ service: 'payment', confidence: 0.9 }] } };
+  assert.equal(toRow(slim('run:INC-9', outside)).verdict, 'payment · not measured here');
+  assert.equal(toRow(slim('run:INC-9', { ...outside, quietLastMinute: false })).verdict, 'payment · very likely');
   assert.equal(toRow(RUNS[2]).proof, 'Outage kept going');
   assert.equal(toRow(RUNS[3]).verdict, 'Working…');
   assert.equal(toRow(RUNS[4]).team, 'Corrected: db');

@@ -53,9 +53,10 @@ export const PANEL = {
 
 /** The side glance's states. */
 export const GLANCE = {
-  'glance, root cause': { get: DONE, 'gate:glance': { on: true, project: 'INC' } },
+  'glance, root cause': { get: DONE, 'gate:glance': { on: true, project: 'INC' }, 'signoff:get': { signoff: null, separate: false } },
   'glance, handed to a person': { get: HANDED, 'gate:glance': null },
-  'glance, outside the measured record': { get: { ...FROM_MONITORING, quietLastMinute: true }, 'gate:glance': { on: true, project: 'INC' } },
+  'glance, outside the measured record': { get: { ...FROM_MONITORING, quietLastMinute: true }, 'gate:glance': { on: true, project: 'INC' },
+    'signoff:get': { signoff: null, separate: false } },
 };
 
 const SITE = [

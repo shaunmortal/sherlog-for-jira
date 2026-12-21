@@ -5,7 +5,7 @@ import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { MAX_ATTACHMENT_BYTES } from './auto.js';
 import { cleanFeedback } from './feedback.js';
-import { isRealIncident } from './demo.js';
+import { isPractice, isRealIncident } from './demo.js';
 import { start } from './start.js';
 import { requestRollback, verifyFix } from './fix-check.js';
 import { listSpaces, writeReview } from './review.js';
@@ -48,7 +48,11 @@ export function definePanel(resolver) {
     }
   }));
   // the panel asks here rather than trusting its own context for the work type and labels
-  resolver.define('realIncident', async ({ context }) => ({ real: isRealIncident(await typeAndLabels(issueKeyOf(context))) }));
+  // `practice`: a practice incident Sherlog filed, whose run the panel can start again from the demo store
+  resolver.define('realIncident', async ({ context }) => {
+    const fields = await typeAndLabels(issueKeyOf(context));
+    return { real: isRealIncident(fields), practice: isPractice(fields) };
+  });
   resolver.define('feedback', forEditors('refused', async ({ payload, context }) => {
     const issueKey = issueKeyOf(context);
     const run = await readRun(issueKey);

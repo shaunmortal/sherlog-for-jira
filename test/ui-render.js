@@ -49,6 +49,8 @@ const bridge = {
     }
     if (cmd !== 'invoke') return undefined;
     calls.push({ key: data.functionKey, payload: data.payload });
+    // the settings page's own sections read as "nothing set up yet" in a test about another part of the page
+    if (!(data.functionKey in answers) && data.functionKey in NOT_SET_UP) return structuredClone(NOT_SET_UP[data.functionKey]);
     if (!(data.functionKey in answers)) throw new Error(`the test gave no answer for ${data.functionKey}`);
     const answer = answers[data.functionKey];
     return typeof answer === 'function' ? answer(data.payload) : structuredClone(answer);
@@ -62,6 +64,8 @@ const require = createRequire(import.meta.url);
 const React = require('react');
 const ForgeReconciler = require('@forge/react').default;
 export const h = React.createElement;
+
+const NOT_SET_UP = { 'intake:get': { url: null, projectKey: null, secretAt: null }, 'guard:get': { url: null, secretAt: null, failsClosed: false } };
 
 /** What each resolver answers from now on: a value, or a function of the payload (which may throw). */
 export function answer(table) {

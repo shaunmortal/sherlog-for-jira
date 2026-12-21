@@ -47,8 +47,10 @@ async function fillOlderRuns() {
 
 /** The newest MAX_DASHBOARD_RUNS runs on the site, newest first, slimmed to what the dashboard shows. RUN_TIMES's
     index gives the issues newest first, so whatever the site's size this reads at most 3 pages of it and 12 batch
-    reads of 25 runs (the first read after the update also fills the index once: fillOlderRuns). */
-export async function storedRuns() {
+    reads of 25 runs (the first read after the update also fills the index once: fillOlderRuns). A run storage could
+    not read is logged and left out; with `whole`, that is thrown instead: the deploy guard must not take a run it
+    could not read for no run at all. */
+export async function storedRuns({ whole = false } = {}) {
   await fillOlderRuns();
   const issues = [];
   let cursor;
@@ -62,6 +64,8 @@ export async function storedRuns() {
   // whole pages of PAGE, so at most MAX_DASHBOARD_RUNS
   const read = await Promise.all(slices(issues, BATCH).map((keys) => kvs.batchGet(keys.map((key) => ({ key: runKey(key) })))));
   read.forEach((r) => logFailed('runs not read', r));
+  const unread = read.reduce((n, r) => n + r.failedKeys.length, 0);
+  if (whole && unread) throw new Error(`${unread} ${unread === 1 ? 'run' : 'runs'} could not be read`);
   // a row whose run is gone is skipped; the run's own time orders them, should a row lag behind it
   return read.flatMap((r) => r.successfulKeys).filter((r) => r.value).map((r) => slim(r.key, r.value))
     .sort((a, b) => b.updatedAt - a.updatedAt);

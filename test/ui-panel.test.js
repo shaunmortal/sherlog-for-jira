@@ -455,6 +455,43 @@ test('a person says Sherlog was wrong and names the real cause; the panel then s
   assert.ok(!panel.headings().includes('Was Sherlog right?'));
 });
 
+test('a practice incident whose run failed, or never started, is investigated again from the demo store in one click', async () => {
+  const failed = { ...FAILED, kind: 'monitoring', error: "Atlassian's Claude rate limit was reached; try again in a minute." };
+  for (const get of [failed, null]) {
+    answer({ ...PANEL_OPENS, get, realIncident: { real: false, practice: true }, start: { refused: 'stop here' } });
+    const panel = await openPage('panel');
+    assert.deepEqual(panel.primaries(), ['Investigate the demo outage again']);
+    assert.ok(!panel.text().includes('Connect your monitoring'), 'a practice incident needs no store connected');
+    await panel.click('Investigate the demo outage again');
+    assert.deepEqual(calls.find((c) => c.key === 'start').payload, { kind: 'monitoring', demoStore: true });
+  }
+  answer({ ...PANEL_OPENS, get: failed }); // any other work item is offered its own investigation, never the demo store's
+  assert.ok(!(await openPage('panel')).buttons().includes('Investigate the demo outage again'));
+});
+
+test('a read that failed once is said only until the next one works; a second click on a start sends one', async () => {
+  let reads = 0;
+  answer({ ...PANEL_OPENS, get: () => { reads += 1; if (reads === 2) throw new Error('Function timed out'); return reads < 4 ? RUNNING : DONE; }, spaces: { spaces: [] } });
+  const panel = await openPage('panel');
+  mock.timers.tick(POLL_MS);
+  await settle();
+  assert.match(panel.text(), /^Function timed out$/m);
+  mock.timers.tick(POLL_MS);
+  await settle();
+  assert.doesNotMatch(panel.text(), /Function timed out/, 'the next read worked: nothing is wrong any more');
+  // two clicks before the first start answers: one start
+  let started;
+  answer({ ...PANEL_OPENS, 'source:status': { connected: true, demo: true, auto: true }, start: () => new Promise((resolve) => { started = resolve; }) });
+  const fresh = await openPage('panel');
+  const press = fresh.all('Button').find((b) => textOf(b) === 'Investigate from monitoring').props.onClick;
+  press();
+  press();
+  await settle();
+  assert.equal(calls.filter((c) => c.key === 'start').length, 1);
+  started({ refused: 'stop here' });
+  await settle();
+});
+
 test('on a real incident no demo is offered, only the way to a practice incident', async () => {
   answer({ ...PANEL_OPENS, realIncident: { real: true } });
   const panel = await openPage('panel');

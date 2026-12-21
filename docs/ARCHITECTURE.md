@@ -361,6 +361,16 @@ By default it fails open. The transition goes through for:
 - a run still working, or one that failed;
 - a moment when Sherlog's storage cannot be read, unless it is set to fail closed (below).
 
+**A verdict that holds is not replaced.** The gate and the deploy guard read a work item's newest run only, so a new
+run in its place would let the incident through with no fix check and no sign-off. While a verdict from your own
+monitoring waits on its fix check, starting another run on that work item is refused, whoever asks: the panel, Rovo,
+a telemetry file attached, the alert intake ([`src/start.js`](../src/start.js)). Verify the fix, or sign off, and it
+can be investigated again. This applies where something acts on the hold: the deploy guard is set up, or the gate
+Sherlog added covers the work item. A gate added by hand is in none of Sherlog's settings, so it counts from the
+first time it refuses to resolve the incident on that verdict; before that, a new run can still replace it. On a site
+with neither, a team investigates again freely. A verdict from Sherlog's demo store is always replaced freely: it is
+nobody's system.
+
 **A stricter gate, if you want one.** Two settings in **Sherlog settings**, each off until a Jira admin turns it on
 and clicks **Save**:
 - **Resolve gate: fail closed.** When Sherlog cannot read its record of a work item, its sign-off, or Jira's comment

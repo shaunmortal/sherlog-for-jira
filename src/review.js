@@ -5,7 +5,7 @@ import { kvs } from '@forge/kvs';
 import { toPirAdf } from './report.js';
 import { asSpaces } from './confluence.js';
 import { seenBefore } from './seen-before.js';
-import { json, readRun, runKey } from './shared.js';
+import { json, patchRun, readRun } from './shared.js';
 import { checkedRecord } from './record.js';
 
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
@@ -73,7 +73,7 @@ export async function writeReview(issueKey, spaceId) {
       body: JSON.stringify({ globalId: `sherlog-pir=${made.id}`, object: { url, title: `Post-incident review: ${issueKey}` } }),
     });
     if (!linked.ok) console.error('sherlog pir link failed', linked.status);
-    await kvs.set(runKey(issueKey), { ...run, pirUrl: url });
+    await patchRun(issueKey, run.requestId, { pirUrl: url });
     await kvs.set(LAST_SPACE_KEY, String(spaceId));
     return { url };
   } catch (err) {

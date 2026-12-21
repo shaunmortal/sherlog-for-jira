@@ -35,6 +35,12 @@ async function keysOf(payload) {
   return keys;
 }
 
+const sameHost = (a, b) => !!a && !!b && URL.canParse(a) && URL.canParse(b) && new URL(a).origin === new URL(b).origin;
+
+/** The token kept under `name`, for the store at `url`: only when `keptUrl`, the address it was saved for, is on the
+    same host. A token typed for one host is never sent to another: a store that moved needs its token typed again. */
+const keptToken = async (name, url, keptUrl) => (sameHost(url, keptUrl) ? kvs.getSecret(name) : null);
+
 /** Datadog's settings for the page: never a key, only whether each is kept. */
 async function datadogOf(kept) {
   if (!kept.datadog) return {};
@@ -59,13 +65,15 @@ export function defineSettings(resolver) {
     try {
       const settings = settingsOf(payload);
       const keys = settings.datadog ? await keysOf(payload) : null; // refused before anything is kept
+      const before = await kvs.get(SOURCE_KEY);
       await kvs.set(SOURCE_KEY, settings);
-      if (settings.demo || settings.datadog || payload?.clearToken) await kvs.deleteSecret(TOKEN_KEY);
+      // a store saved on another host with no token typed keeps none: the one kept was the other host's
+      if (settings.demo || settings.datadog || payload?.clearToken || (!payload?.token && !sameHost(settings.url, before?.url))) await kvs.deleteSecret(TOKEN_KEY);
       else if (payload?.token) await kvs.setSecret(TOKEN_KEY, String(payload.token));
       // Datadog's keys are kept while it is the source (each as typed, else as it was), and go with it
       for (const [which, name] of Object.entries(DATADOG_KEY_NAMES)) await (keys ? kvs.setSecret(name, String(keys[which])) : kvs.deleteSecret(name));
       // a Loki taken out takes its token with it
-      if (!settings.loki || payload?.clearLokiToken) await kvs.deleteSecret(LOKI_TOKEN_KEY);
+      if (!settings.loki || payload?.clearLokiToken || (!payload?.lokiToken && !sameHost(settings.loki.url, before?.loki?.url))) await kvs.deleteSecret(LOKI_TOKEN_KEY);
       else if (payload?.lokiToken) await kvs.setSecret(LOKI_TOKEN_KEY, String(payload.lokiToken));
       return { saved: true, demo: settings.demo };
     } catch (err) {
@@ -78,7 +86,8 @@ export function defineSettings(resolver) {
       const settings = settingsOf(payload);
       // Datadog: the services each of its four queries found, and whether an alarm is firing, from its own API
       if (settings.datadog) return await checkDatadog(settings, Date.now() / 1000, datadogGet(await keysOf(payload)));
-      const token = settings.demo ? null : (payload?.token || (await kvs.getSecret(TOKEN_KEY)));
+      const kept = await kvs.get(SOURCE_KEY);
+      const token = settings.demo ? null : (payload?.token || (await keptToken(TOKEN_KEY, settings.url, kept?.url)));
       const [get, now] = [storeGet(token), Date.now() / 1000];
       if (settings.demo) return await checkStore(settings, now, get);
       // the labels on the series the queries read, for the page's service-label picker, also when the queries fail
@@ -89,7 +98,7 @@ export function defineSettings(resolver) {
       const changes = await changeSources(settings.url, now, get);
       if (!settings.loki) return { ...found, labels, changes };
       // the logs of the first few services found, with Loki's own token: whether a run will read them
-      const getLogs = lokiGet(payload?.lokiToken || (await kvs.getSecret(LOKI_TOKEN_KEY)));
+      const getLogs = lokiGet(payload?.lokiToken || (await keptToken(LOKI_TOKEN_KEY, settings.loki.url, kept?.loki?.url)));
       return { ...found, labels, changes, logs: await checkLogs(settings.loki, found.services, now, getLogs, settings.config.rename) };
     } catch (err) {
       return { error: err.message };
@@ -103,7 +112,7 @@ export function defineSettings(resolver) {
       const settings = settingsOf(payload);
       if (settings.demo) return { why: "Sherlog's demo store needs no call graph in settings: each run finds it in the store." };
       if (settings.datadog) return { why: 'Sherlog does not read a call graph from Datadog: type which service calls which in its settings.' };
-      const token = payload?.token || (await kvs.getSecret(TOKEN_KEY));
+      const token = payload?.token || (await keptToken(TOKEN_KEY, settings.url, (await kvs.get(SOURCE_KEY))?.url));
       const { services, found } = await storeGraph(settings, Date.now() / 1000, storeGet(token));
       if (!found?.calls) return { why: graphMissing(found, services) };
       return { config: { ...settings.config, calls: found.calls }, edges: found.edges, services: found.services, metric: found.metric };

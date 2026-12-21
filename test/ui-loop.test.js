@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { useState } from 'react';
-import { DONE, FROM_MONITORING, answer, calls, component, h, mount } from './ui-render.js';
+import { DONE, FROM_MONITORING, answer, calls, component, h, mount, settle } from './ui-render.js';
 import { asSpaces } from '../src/confluence.js';
 
 const { NextStep } = component('next-step');
@@ -46,6 +46,28 @@ test('after a verified answer from monitoring the next step is a rollback reques
   assert.match(step.text(), /^Sherlog also checks by itself when OPS-42 is moved to a done status\./m);
   assert.deepEqual(step.buttons(), ['Verify the fix', HOW_SURE, ...QUIET]);
   assert.deepEqual(step.primaries(), ['Verify the fix']);
+});
+
+test('a step that takes seconds keeps what the person did meanwhile: the rollback filed, their word on the verdict stays', async () => {
+  let filed;
+  answer({ ...NO_SIGNOFF, rollback: () => new Promise((resolve) => { filed = resolve; }) });
+  let change;
+  function Late() {
+    const [run, setRun] = useState(FROM_MONITORING);
+    change = setRun;
+    return h(NextStep, { run, onChange: setRun });
+  }
+  const step = await mount(h(Late));
+  const clicked = step.click('Request a rollback'); // on its way
+  await settle();
+  change((was) => ({ ...was, feedback: { right: true, cause: null } })); // "Yes, that was the cause", saved meanwhile
+  await settle();
+  filed({ key: 'OPS-42', type: 'Change' });
+  await clicked;
+  let kept;
+  change((was) => { kept = was; return was; });
+  await settle();
+  assert.deepEqual([kept.rollbackKey, kept.feedback], ['OPS-42', { right: true, cause: null }]);
 });
 
 test('the quiet actions share one row: skip to the review, and resolve without the fix check, whose form opens under it', async () => {

@@ -170,6 +170,11 @@ test('the glance has one short line on the gate only when it is on, saying wheth
     'gate:glance': { on: true, project: 'INC' } });
   glance = await openPage('glance');
   assert.match(glance.text(), /^Resolve gate on in INC: nothing holds it open\.$/m);
+  // signed off, the gate no longer holds it: the glance says so, and who resolves it where the admin asks for another
+  answer({ get: FROM_MONITORING, 'gate:glance': { on: true, project: 'INC' }, 'signoff:get': { signoff: { requestId: FROM_MONITORING.requestId }, separate: false } });
+  assert.match((await openPage('glance')).text(), /^Resolve gate on in INC: signed off without the fix check, so nothing holds it open\.$/m);
+  answer({ get: FROM_MONITORING, 'gate:glance': { on: true, project: 'INC' }, 'signoff:get': { signoff: { requestId: FROM_MONITORING.requestId }, separate: true } });
+  assert.match((await openPage('glance')).text(), /^Resolve gate on in INC: signed off without the fix check; someone else resolves it\.$/m);
   for (const gate of [{ on: false }, () => { throw new Error('no answer'); }]) {
     answer({ get: FROM_MONITORING, 'gate:glance': gate });
     assert.doesNotMatch((await openPage('glance')).text(), /Resolve gate/);

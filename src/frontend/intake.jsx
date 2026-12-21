@@ -3,7 +3,7 @@ import { Button, Code, CodeBlock, Inline, Label, SectionMessage, Stack, Text, Te
 import { invoke } from '@forge/bridge';
 
 /** What src/intake.js answers: intake:get, then intake:save and intake:secret (the secret, this once).
-    @typedef {{ error?: string, url?: string | null, projectKey?: string | null, secretAt?: number | null, secret?: string }} IntakeAnswer */
+    @typedef {{ error?: string, url?: string | null, projectKey?: string | null, secretAt?: number | null, secret?: string, unread?: boolean }} IntakeAnswer */
 
 // the path of the file Alertmanager reads the secret from, on the team's own machine; no secret is written here
 // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret
@@ -35,7 +35,7 @@ export function AlertIntake({ first }) {
       if (r?.error) setNote({ appearance: 'error', title: 'The alert intake could not be read', text: r.error });
       setKept(r?.error ? {} : r);
       setProject(r?.projectKey ?? '');
-    }).catch(() => setKept({}));
+    }).catch(() => setKept({ unread: true })); // unread is not "none made": nothing here may replace a secret in use
   }, []);
 
   /** Ask the server; its error, or none, as a message. */
@@ -59,6 +59,7 @@ export function AlertIntake({ first }) {
   };
 
   if (!kept) return null;
+  if (kept.unread) return <SectionMessage appearance="error" title="The alert intake could not be read"><Text>Open this page again in a minute. Nothing was changed.</Text></SectionMessage>;
   return (
     <Stack space="space.100">
       <Text>{`${first ? "This edition's way in. " : ''}${ABOUT}`}</Text>

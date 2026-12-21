@@ -2,7 +2,7 @@
 // and the sign-off that lets a person resolve without the fix check.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { MIN_REASON, checkResolve, cleanReason, gateMode, needsFixCheck, signedOff, signoffKey } from './gate.js';
+import { MIN_REASON, checkResolve, cleanReason, gateMode, gateRefusedKey, needsFixCheck, signedOff, signoffKey } from './gate.js';
 import { GATE_SEEN_KEY, SOURCE_KEY, forEditors, issueKeyOf, json, readRun } from './shared.js';
 import { note, said } from './record.js';
 
@@ -35,6 +35,10 @@ export async function fixGate(args) {
   await kvs.set(GATE_SEEN_KEY, { issueKey, at: Date.now(), result: decision.result })
     .catch((err) => console.error('sherlog resolve gate could not note that it ran', err));
   if (run?.kind === 'monitoring' && run.verdict?.answer) {
+    // a gate added by hand is in no setting of Sherlog's: its refusal is how src/start.js knows it holds on this verdict
+    if (!decision.result && run.requestId) {
+      await kvs.set(gateRefusedKey(issueKey), run.requestId).catch((err) => console.error('sherlog resolve gate could not note its refusal', err));
+    }
     await note(issueKey, 'resolve-gate', { requestId: run.requestId, decision: decision.result ? 'pass' : 'refuse',
       why: decision.result ? null : said(decision.errorMessage) });
   }

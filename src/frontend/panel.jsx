@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ForgeReconciler, {
   Button, Heading, Inline, Label, ProgressTracker, SectionMessage, Select, Spinner, Stack, Text,
 } from '@forge/react';
@@ -126,12 +126,18 @@ function Result({ run, onChange }) {
 }
 
 /** The issue's own investigation first: from the team's monitoring, or a telemetry file attached to it. */
-function InvestigateThis({ files, source, onStart }) {
+function InvestigateThis({ files, source, practice, onStart }) {
   const [started, setStarted] = useState(STARTED[0]);
   return (
     <Stack space="space.100">
       <Heading as="h4">Investigate this incident</Heading>
-      {source === null ? null : source.connected ? (
+      {practice ? (
+        // a practice incident's outage is the demo store's: a run that failed or never started is one click from another
+        <Stack space="space.050">
+          <Text>This is a practice incident. Sherlog reads 10 minutes of its demo shop's monitoring, where an outage is in progress, and investigates them: about a minute.</Text>
+          <Button appearance="primary" onClick={() => onStart({ kind: 'monitoring', demoStore: true })}>Investigate the demo outage again</Button>
+        </Stack>
+      ) : source === null ? null : source.connected ? (
         <Stack space="space.050">
           <Text>
             Sherlog reads 10 minutes of {source.demo ? "Sherlog's demo store (a simulated shop with an outage each hour)" : 'your monitoring'}, from 5 minutes before the incident started, and investigates them.
@@ -236,15 +242,19 @@ function App() {
   const [run, setRun] = useState(undefined); // undefined while loading, null when this issue has no run
   const [files, setFiles] = useState([]);
   const [notice, setNotice] = useState(null);
+  const [unread, setUnread] = useState(null); // why the last read failed, until one works
+  const starting = useRef(false);
   const [source, setSource] = useState(null);
   const [history, setHistory] = useState([]);
   const [incident, setIncident] = useState(null); // a real incident: no demos here (null while asking)
+  const [practice, setPractice] = useState(false); // a practice incident Sherlog filed: its outage is the demo store's
   const [readAt, setReadAt] = useState(0); // when the run was last read
   const refresh = () => invoke('get').then((r) => {
     setRun(isRun(r) ? r : null);
     setReadAt(Date.now());
+    setUnread(null);
   }).catch((e) => {
-    setNotice(e.message);
+    setUnread(e.message);
     setRun((was) => (was === undefined ? null : was));
   });
   const refreshHistory = () => invoke('history').then((h) => setHistory(Array.isArray(h) ? h : [])).catch(() => setHistory([]));
@@ -255,7 +265,10 @@ function App() {
     invoke('attachments').then(setFiles).catch(() => setFiles([]));
     invoke('source:status').then((r) => setSource(r || { connected: false })).catch(() => setSource({ connected: false }));
     // unknown counts as not an incident: the server refuses a demo on a real one anyway
-    invoke('realIncident').then((/** @type {{ real: boolean }} */ r) => setIncident(!!r?.real)).catch(() => setIncident(false));
+    invoke('realIncident').then((/** @type {{ real: boolean, practice?: boolean }} */ r) => {
+      setIncident(!!r?.real);
+      setPractice(!!r?.practice);
+    }).catch(() => setIncident(false));
   }, []);
 
   const unfinished = isRun(run) && !['done', 'failed'].includes(run.phase);
@@ -271,12 +284,20 @@ function App() {
   }, [working]);
 
   const onStart = async (request) => {
+    if (starting.current) return; // a second click while the first start is on its way
+    starting.current = true;
     setNotice(null);
-    const state = /** @type {{ refused?: string }} */ (await invoke('start', request));
-    if (state?.refused) setNotice(state.refused);
-    if (isRun(state)) {
-      setRun(state);
-      refreshHistory();
+    try {
+      const state = /** @type {{ refused?: string }} */ (await invoke('start', request));
+      if (state?.refused) setNotice(state.refused);
+      if (isRun(state)) {
+        setRun(state);
+        refreshHistory();
+      }
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      starting.current = false;
     }
   };
 
@@ -284,12 +305,13 @@ function App() {
   return (
     <Stack space="space.200">
       {notice && <SectionMessage appearance="warning"><Text>{notice}</Text></SectionMessage>}
+      {unread && <SectionMessage appearance="warning"><Text>{unread}</Text></SectionMessage>}
       {stalled && <SectionMessage appearance="warning"><Text>The last run stopped without finishing. Start it again below.</Text></SectionMessage>}
       {isRun(run) && !stalled && (working ? <Running run={run} /> : <Result run={run} onChange={setRun} />)}
       {!working && (
         <More collapsed={isRun(run) && run.phase === 'done' && !stalled}
           label={againLabel(incident === false, history.length)}>
-          <InvestigateThis files={files} source={source} onStart={onStart} />
+          <InvestigateThis files={files} source={source} practice={practice} onStart={onStart} />
           {incident === false && <TrySherlog onStart={onStart} />}
           <EarlierRuns runs={history} />
           {incident && <DemoElsewhere />}

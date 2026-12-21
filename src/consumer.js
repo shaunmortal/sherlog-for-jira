@@ -13,6 +13,8 @@ import { note, said, verdictData } from './record.js';
 import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, lokiGet, postInternal, readAttachment, readRun, saveRun, sherlog } from './shared.js';
 
 class Superseded extends Error {}
+// what a person's own steps keep on a finished run: the team's word, the rollback request, the fix check, the review
+const THEIRS = ['feedback', 'rollbackKey', 'fixCheck', 'pirUrl'];
 const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
@@ -57,8 +59,13 @@ export async function runJob(event) {
   console.log('sherlog run started', issueKey, request.kind);
   // a run that a newer one replaced (after it went stale) must never write over the newer one
   const save = async (state) => {
-    if ((await readRun(issueKey))?.requestId !== requestId) throw new Superseded();
-    await saveRun(issueKey, { ...state, requestId, by: current.by, updatedAt: Date.now() });
+    const kept = await readRun(issueKey);
+    if (kept?.requestId !== requestId) throw new Superseded();
+    // the verdict shows on the panel before the run's last saves (the deploy, the comment): what a person did with it
+    // in that moment stays
+    const theirs = Object.fromEntries(THEIRS.filter((field) => kept[field] != null).map((field) => [field, kept[field]]));
+    // a run on the demo store stays one in every state, waiting and failed too: nothing then says "your monitoring"
+    await saveRun(issueKey, { ...theirs, ...(current.demo ? { demo: true } : {}), ...state, requestId, by: current.by, updatedAt: Date.now() });
   };
   let final;
   try {

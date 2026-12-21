@@ -260,7 +260,7 @@ async function incidentProjects() {
 }
 
 /** Whether the gate Sherlog added covers this work item: its project and work type. Jira is asked only in that project. */
-async function gateOn(issueKey) {
+export async function gateOn(issueKey) {
   const kept = await kvs.get(GATE_KEY);
   if (!kept || !issueKey || issueKey.split('-')[0] !== kept.projectKey) return { on: false };
   try {

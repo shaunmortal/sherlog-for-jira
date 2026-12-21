@@ -6,8 +6,10 @@ import { SherlogError } from './sherlog.js';
 import { RUNS_PER_HOUR, countRun } from './limits.js';
 import { slim } from './dashboard.js';
 import { isDemoRun, isRealIncident } from './demo.js';
-import { USAGE_KEY, historyKey, readRun, runKey, saveRun, typeAndLabels } from './shared.js';
+import { GUARD_KEY, USAGE_KEY, historyKey, readRun, runKey, saveRun, typeAndLabels } from './shared.js';
 import { note } from './record.js';
+import { gateRefusedKey, needsFixCheck, signedOff, signoffKey } from './gate.js';
+import { gateOn } from './gate-setup.js';
 
 // The site's count (src/limits.js): one row of the `usage` entity declared in manifest.yml, with a version that goes
 // up by one on each write. Until the row's first write, the count is read from the plain record it was kept in before
@@ -94,12 +96,32 @@ async function archive(issueKey, run) {
 const NOT_ON_INCIDENTS = 'Demos never run on a real incident, so its record stays clean. Try it on a demo incident '
   + 'instead: Create a demo incident, in Apps → Sherlog.';
 
+/** Why a verdict that holds is not replaced. The resolve gate and the deploy guard read the newest run only
+    (src/gate.js needsFixCheck), so a new run in its place, from the panel, Rovo, a file attached or the alert intake,
+    would let the incident through with no fix check and no sign-off. Sherlog's demo store is nobody's system: its
+    verdict is replaced freely. So is any verdict on a site where nothing acts on the hold (`acts`). */
+const held = (service) => `Sherlog named ${service} as the root cause here and has not seen a fix work yet, so that `
+  + `verdict stays: a new run would let this incident be resolved, and ${service} deployed, with no fix check. Verify the `
+  + 'fix, or choose Resolve without the fix check, in the Sherlog panel. Then investigate again.';
+
+/** Whether anything on this site acts on `run`'s hold: the deploy guard is set up, a resolve gate has refused to
+    resolve the work item on this verdict (the only sign of one added by hand), or the gate Sherlog added covers it.
+    With none of them a new run lifts nothing, and a team is free to investigate again. */
+async function acts(issueKey, run) {
+  if ((await kvs.get(GUARD_KEY))?.secretAt) return true;
+  const refusedOn = await kvs.get(gateRefusedKey(issueKey));
+  return (!!refusedOn && refusedOn === run.requestId) || (await gateOn(issueKey)).on;
+}
+
 export async function start(issueKey, cloudId, request, by) {
   const current = await readRun(issueKey);
   if (busy(current)) return { ...current, refused: 'Sherlog is already working on this issue.' };
   const clean = cleanRequest(request);
   // from the panel or Rovo alike: a demo would replace the incident's run and comment about the demo shop on it
   if (isDemoRun(clean) && isRealIncident(await typeAndLabels(issueKey))) return { ...(current ?? {}), refused: NOT_ON_INCIDENTS };
+  if (needsFixCheck(current) && !current.demo && !signedOff(current, await kvs.get(signoffKey(issueKey))) && await acts(issueKey, current)) {
+    return { ...current, refused: held(current.verdict.answer) };
+  }
   if (LOCAL_KINDS.has(clean.kind)) {
     const { refused } = await countSiteRun();
     if (refused) return { ...(current ?? {}), refused };

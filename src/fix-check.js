@@ -13,8 +13,8 @@ import { readAfterWindow } from './auto.js';
 import { graphDeployOf } from './teamwork-graph.js';
 import { note } from './record.js';
 import { LAG_SECONDS } from './datadog.js';
-import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, json, oneLine, postInternal, readAttachment, readRun,
-  runKey } from './shared.js';
+import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, json, oneLine, patchRun, postInternal, readAttachment,
+  readRun, runKey } from './shared.js';
 
 /** File a rollback request for the verified answer, as the person, in the incident's project, linked to it, naming
     the production deploy and pull request Teamwork Graph shows them on site `cloudId`, when it shows one. */
@@ -22,6 +22,35 @@ export async function requestRollback(issueKey, cloudId) {
   const run = await readRun(issueKey);
   if (run?.rollbackKey) return { key: run.rollbackKey };
   if (!canRequestRollback(run)) return { error: 'Only a finished, verified answer from telemetry can be proposed for a rollback.' };
+  // several people open an incident in its first minutes, and each sees the button: the filing is claimed in one
+  // storage step that hands back the claim it replaced, so one of them files the request and the others get the same one
+  const claimed = await kvs.set(filingKey(issueKey), { requestId: run.requestId, at: Date.now() }, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
+  if (claimed?.value && claimed.value.requestId === run.requestId && Date.now() - claimed.value.at < FILING_MS) return filedByAnother(issueKey);
+  try {
+    // the other click may have kept its request, and let its claim go, between this click's read and its claim
+    const filed = (await readRun(issueKey))?.rollbackKey;
+    return filed ? { key: filed } : await fileRollback(issueKey, cloudId, run);
+  } finally {
+    await kvs.delete(filingKey(issueKey)).catch((err) => console.error('sherlog rollback claim not released', issueKey, err));
+  }
+}
+
+const filingKey = (issueKey) => `rollback-filing:${issueKey}`;
+const FILING_MS = 30 * 1000; // a claim left by a filing that died (a resolver has 25 s) is not one any more
+const FILING_WAIT_MS = 500;
+const FILING_WAITS = 16;
+
+/** The request another person's click is filing at this moment, once it is kept on the run; else that it is under way. */
+async function filedByAnother(issueKey) {
+  for (let waits = 0; waits < FILING_WAITS; waits += 1) {
+    await new Promise((resolve) => { setTimeout(resolve, FILING_WAIT_MS); });
+    const key = (await readRun(issueKey))?.rollbackKey;
+    if (key) return { key };
+  }
+  return { error: 'A rollback request for this incident is being filed right now. Open the incident again in a moment to see it.' };
+}
+
+async function fileRollback(issueKey, cloudId, run) {
   const user = api.asUser();
   const found = await user.requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project`, { headers: json });
   if (!found.ok) return { error: `Jira answered ${found.status} for ${issueKey}.` };
@@ -50,7 +79,7 @@ export async function requestRollback(issueKey, cloudId) {
     body: JSON.stringify({ type: { name: 'Relates' }, inwardIssue: { key }, outwardIssue: { key: issueKey } }),
   });
   if (!linked.ok) console.error('sherlog rollback link failed', linked.status);
-  await kvs.set(runKey(issueKey), { ...run, rollbackKey: key });
+  await patchRun(issueKey, run.requestId, { rollbackKey: key });
   // the way back from the request to its incident, for the fix check that runs by itself when the request is done;
   // a request without it is still found through its summary (onIssueUpdated), so failing to keep it fails nothing
   await kvs.set(rollbackRecordKey(key), { issueKey }).catch((err) => console.error('sherlog rollback record not kept', key, err));

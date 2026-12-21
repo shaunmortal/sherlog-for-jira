@@ -3,7 +3,7 @@ import { Button, Code, CodeBlock, Inline, Label, SectionMessage, Stack, Text, To
 import { invoke } from '@forge/bridge';
 
 /** What src/deploy-guard.js answers: guard:get, then guard:secret (the secret, this once) and guard:mode.
-    @typedef {{ error?: string, url?: string | null, secretAt?: number | null, failsClosed?: boolean, secret?: string }} GuardAnswer */
+    @typedef {{ error?: string, url?: string | null, secretAt?: number | null, failsClosed?: boolean, secret?: string, unread?: boolean }} GuardAnswer */
 
 // the composite action this repository ships (.github/actions/sherlog-deploy-guard); a team can pin a commit SHA instead
 const ACTION = 'shaunmortal/sherlog-for-jira/.github/actions/sherlog-deploy-guard@main';
@@ -38,7 +38,7 @@ export function DeployGuard() {
     invoke('guard:get').then((/** @type {GuardAnswer} */ r) => {
       if (r?.error) setNote({ appearance: 'error', title: 'The deploy guard could not be read', text: r.error });
       setKept(r?.error ? {} : r);
-    }).catch(() => setKept({}));
+    }).catch(() => setKept({ unread: true })); // unread is not "none made": nothing here may replace a secret in use
   }, []);
 
   /** Ask the server; its error, or none, as a message. */
@@ -64,6 +64,7 @@ export function DeployGuard() {
   };
 
   if (!kept) return null;
+  if (kept.unread) return <SectionMessage appearance="error" title="The deploy guard could not be read"><Text>Open this page again in a minute. Nothing was changed.</Text></SectionMessage>;
   return (
     <Stack space="space.100">
       <Text>{ABOUT}</Text>

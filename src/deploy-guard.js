@@ -30,12 +30,11 @@ import { SERVICE_NAME } from './engine/incident.js';
 import { needsFixCheck, signedOff, signoffKey } from './gate.js';
 import { addressOf, counted, rotateSecret, sentSecret } from './intake.js';
 import { SherlogError } from './sherlog.js';
-import { isAdmin, json, readRun } from './shared.js';
+import { GUARD_KEY, isAdmin, json, readRun } from './shared.js';
 import { note } from './record.js';
 
 export const GUARD_MODULE = 'sherlog-deploy-guard';
-/** {secretAt, failsClosed}: when the secret was made, and whether the guard holds a deploy it could not check. */
-export const GUARD_KEY = 'deploy-guard';
+export { GUARD_KEY };
 // the name the secret is kept under in Forge's secret storage, not the secret itself, which is made at random in settings
 // nosemgrep: ajinabraham.njsscan.generic.hardcoded_secrets.node_secret
 export const GUARD_SECRET = 'deploy-guard-secret'; // a Forge secret, never sent back to a page
@@ -107,7 +106,7 @@ async function openOf(keys) {
 /** The open incidents whose run holds a deploy of `service`, newest first (`held`), and every incident whose answer
     from monitoring names it (`answering`). */
 async function waitingOn(service) {
-  const runs = await storedRuns();
+  const runs = await storedRuns({ whole: true });
   const named = runs.filter((r) => holds(r, service)).map((r) => r.issueKey);
   const open = await openOf(named);
   const read = await Promise.all(named.filter((key) => open.has(key))
