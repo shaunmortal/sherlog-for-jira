@@ -24,6 +24,8 @@ site.
 
 ## Without installing: the browser demo
 
+Open **<https://sherlog-for-jira-demo.vercel.app>**. To run the same page from this repository:
+
 ```bash
 npm ci && node demo/build.mjs && python3 -m http.server 8000 -d demo/dist   # then open http://localhost:8000
 ```
