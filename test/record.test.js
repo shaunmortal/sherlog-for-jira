@@ -129,11 +129,17 @@ test('each decisive step of a demo incident is an entry: started, the verdict, t
   assert.deepEqual(entries[0].data, { kind: 'monitoring', by: 'person', requestId: run.requestId });
   assert.deepEqual(entries[1].data, { requestId: run.requestId, kind: 'monitoring', answer: 'email', band: 'very likely', cited: ['c1'],
     checks: [{ check: 'Evidence checked by code', passed: true }, { check: 'Explains both abnormal services', passed: true }] });
-  assert.deepEqual(entries[2].data, { requestId: run.requestId, change: 'OPS-3', workType: 'Task', service: 'email',
+  // the request's entry holds what fixed will look like, signed before the rollback: each reading abnormal then, its limit
+  const { expects, ...requested } = entries[2].data;
+  assert.deepEqual(requested, { requestId: run.requestId, change: 'OPS-3', workType: 'Task', service: 'email',
     deploy: { replicaset: 'email-xljqzn26qq', namespace: 'shop', at: DEMO.end - 410 } });
+  assert.deepEqual(expects.map((r) => [r.service, r.metric, r.limit > r.healthy && r.now > r.limit]), [['email', 'error_rate', true], ['checkout', 'error_rate', true]]);
+  assert.deepEqual(store.get('run:OPS-2').expected, expects, 'kept on the run as it was signed');
   const fix = entries[3].data;
+  // and the fix check's entry says how many of them came back
   assert.deepEqual({ ...fix, read: undefined }, { requestId: run.requestId, result: 'cleared', service: 'email', method: 'replay',
-    stillAbnormal: [], auto: null, read: undefined });
+    stillAbnormal: [], auto: null, read: undefined, held: { back: 2, of: 2 } });
+  assert.deepEqual(store.get('run:OPS-2').fixCheck.expected.map((r) => [r.service, r.limit, r.back]), expects.map((r) => [r.service, r.limit, true]));
   assert.equal(fix.read.incidentEnd, DEMO.end);
   assert.ok(Math.abs(fix.read.afterEnd - Date.now() / 1000) < 5, 'when the window after the rollback ends: now');
   // linked and signed: each entry's prev is the hash of the one before, under the one key the site keeps

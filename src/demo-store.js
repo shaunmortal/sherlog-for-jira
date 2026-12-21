@@ -84,7 +84,7 @@ export function demoGet(at, rolledBack = null) {
     the app's own store check (verifyStoreFix) reads the outage as it was, then the same 10 minutes replayed with the
     service rolled back. It says stopped or went on, never that only the symptoms stopped: the root's rollback replays
     the outage without its fault, and any other service's leaves it as it was. */
-export async function verifyDemoFix(end, service) {
-  const found = await verifyStoreFix({ url: DEMO_URL, demo: true }, end, end, demoGet(end), 0, null, service, demoGet(end, service));
+export async function verifyDemoFix(end, service, expected = null) {
+  const found = await verifyStoreFix({ url: DEMO_URL, demo: true }, end, end, demoGet(end), 0, null, service, demoGet(end, service), expected);
   return { ...found, method: 'replay' };
 }

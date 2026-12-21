@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toAdf, toText, whyNot, headline, title, toPirAdf, toRollbackAdf, fixLine } from '../src/report.js';
+import { toAdf, toText, whyNot, headline, title, toPirAdf, toRollbackAdf, fixLine, expectedLine } from '../src/report.js';
 import { OUTSIDE_RECORD } from '../src/calibration.js';
 
 const DONE = {
@@ -164,6 +164,47 @@ test("a fix check whose symptoms stopped says so and names what is still abnorma
   // without `partly` the same readings are a fix that did not clear
   assert.equal(fixLine({ ...fixCheck, partly: undefined }),
     'After the team rolled back payment, still abnormal: cache memory, cache CPU. The fix did not clear it.');
+});
+
+test('what fixed will look like: written into the rollback request, then scored in the fix check, with the numbers', () => {
+  const expected = [{ service: 'payment', metric: 'error_rate', healthy: 0.00208, now: 0.375, limit: 0.0091 },
+    { service: 'checkout', metric: 'error_rate', healthy: 0.0138, now: 0.125, limit: 0.0233 },
+    { service: 'checkout', metric: 'latency_ms', healthy: 120, now: 480, limit: 191 },
+    { service: 'cart', metric: 'queue_depth', healthy: 4, now: 90, limit: 12 }];
+  assert.equal(expectedLine(expected), 'Signed before the rollback, what fixed will look like: payment error rate under 0.91%; checkout error rate under 2.33%; '
+    + 'checkout latency under 191 ms; and 1 more.');
+  assert.equal(expectedLine(expected.slice(0, 1)), 'Signed before the rollback, what fixed will look like: payment error rate under 0.91%.');
+  assert.equal(expectedLine([]), null);
+  assert.equal(expectedLine(undefined), null);
+  // the request: each reading with its limit, where it is now and where it was when healthy
+  const run = { ...DONE, kind: 'monitoring', rollback: null };
+  const request = texts(toRollbackAdf(run, { key: 'INC-1', summary: 'Checkout slow' }, null, expected)).join('');
+  assert.ok(request.includes("What fixed will look like: written now, before the rollback, and signed in Sherlog's record of INC-1. These 4 readings are "
+    + 'abnormal now and must come back under their limits; the fix check is scored against this list, and still judges every other reading.'), request);
+  assert.ok(request.includes('payment error rate: under 0.91% (now 37.5%, about 0.208% when healthy)'), request);
+  assert.ok(request.includes('cart queue_depth: under 12 (now 90, about 4 when healthy)'), request);
+  const one = texts(toRollbackAdf(run, { key: 'INC-1', summary: 'Checkout slow' }, null, expected.slice(0, 1))).join('');
+  assert.ok(one.includes('This reading is abnormal now and must come back under its limit;'), one);
+  const full = Array.from({ length: 8 }, () => expected[0]);
+  assert.ok(texts(toRollbackAdf(run, { key: 'INC-1', summary: 's' }, null, full)).join('').includes('These 8 readings are the most abnormal now and must'));
+  for (const none of [null, []]) assert.ok(!texts(toRollbackAdf(run, { key: 'INC-1', summary: 's' }, null, none)).join('').includes('What fixed will look like'));
+  // the fix check, scored against them: said after what the check found, and before what a failed rollback showed
+  const held = (back) => expected.map((r, i) => ({ service: r.service, metric: r.metric, limit: r.limit, now: back[i] ? r.healthy : r.now, back: back[i] }));
+  const fix = { cleared: true, service: 'payment', method: 'monitoring', stillAbnormal: [] };
+  assert.equal(fixLine({ ...fix, expected: held([true, true, true, true]) }), 'After the team rolled back payment, every reading is back to normal: the fix worked. '
+    + 'Signed before the rollback: 4 readings had to come back under their limits, and 4 of 4 did (payment error rate is 0.208%, limit 0.91%; '
+    + 'checkout error rate is 1.38%, limit 2.33%; checkout latency is 120 ms, limit 191 ms; and 1 more).');
+  assert.equal(fixLine({ cleared: false, service: 'payment', method: 'monitoring', stillAbnormal: ['payment error_rate'], next: { back: false, next: null },
+    expected: [{ ...held([false])[0] }] }), 'After the team rolled back payment, still abnormal: payment error rate. The fix did not clear it. '
+    + 'Signed before the rollback: 1 reading had to come back under its limit, and 0 of 1 did (payment error rate is 37.5%, limit 0.91%). '
+    + 'What the rollback showed: payment is still abnormal, and nothing it calls is slow or failing. Check that the rollback took effect; if it did, '
+    + 'the fault is not in what was rolled back.');
+  assert.match(fixLine({ ...fix, method: 'replay', expected: [{ service: 'payment', metric: 'error_rate', limit: 0.0091, now: null, back: false }] }),
+    /and it stopped\. Signed before the rollback: 1 reading had to come back under its limit, and 0 of 1 did \(payment error rate has no data now, limit 0\.91%\)\. On your own store,/);
+  // Rovo and the review say it too
+  const checked = { ...run, rollbackKey: 'OPS-2', fixCheck: { ...fix, expected: held([true, true, true, true]) } };
+  assert.ok(toText(checked).includes('and 4 of 4 did (payment error rate is 0.208%, limit 0.91%;'));
+  assert.ok(texts(toPirAdf(checked, { key: 'INC-1', summary: 'Checkout slow' })).join('').includes('and 4 of 4 did (payment error rate is 0.208%, limit 0.91%;'));
 });
 
 test('the report says where the investigation ran: inside Atlassian for the team\'s telemetry, the lab for a drill', () => {

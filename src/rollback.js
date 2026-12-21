@@ -4,6 +4,10 @@
 // the lab already rolled its answer back for real; the sample is a recorded shop, nothing of the team's to roll back
 const NOT_THEIRS = new Set(['drill', 'moriarty', 'sample']);
 
+/** How many readings are written down, before the rollback, as what fixed will look like: the most abnormal ones
+    (src/run.js expectedOf). A person approving a rollback reads a short list; the fix check still judges every reading. */
+export const EXPECTED_KEPT = 8;
+
 /** Whether this run's answer can be proposed for a rollback: a finished, verified answer from telemetry, once. */
 export function canRequestRollback(run) {
   return run?.phase === 'done' && !!run.verdict?.answer && !NOT_THEIRS.has(run.kind) && !run.rollbackKey;

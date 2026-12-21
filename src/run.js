@@ -9,13 +9,14 @@ import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
 import { fetchDocument } from './engine/prometheus.js';
 import { fmean } from './engine/pynum.js';
 import { EVIDENCE_Z } from './engine/tools.js';
-import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
+import { firstLookOf, outlineAfter, readingOf, rounded } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
 import { readLogsWhole } from './loki.js';
 import { LAG_SECONDS, datadogDocument, deployOfDatadog, readDatadog, readDatadogSeries, settled } from './datadog.js';
 import { REQUESTS, nothingStandsOut, quietLastMinute } from './nothing-stands-out.js';
 import { fromCreation, onsetOf } from './onset.js';
+import { EXPECTED_KEPT } from './rollback.js';
 import { windowEnd } from './settings.js';
 
 export const POLL_MS = 2000;
@@ -326,20 +327,53 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
     comes back as `after`, for the chart's second line. `service`, the one rolled back, lets a check that does not
     clear say the outage's symptoms stopped (symptomsStopped). `getNow` reads the last 10 minutes, the same store as
     `get` unless told otherwise (the demo store's replay, src/demo-store.js). */
-export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, service = null, getNow = get) {
+export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, reading = null, service = null, getNow = get, expected = null) {
   const before = baselineOf(await readStore(store, end, get), onsetGuard);
   // Datadog's newest points arrive late: its last 10 minutes are those that ended LAG_SECONDS ago
   const after = await readStore(store, store.datadog ? now - LAG_SECONDS : now, getNow);
-  return fixFound(before, incidentOf(after), reading, 'monitoring', service);
+  return fixFound(before, incidentOf(after), reading, 'monitoring', service, expected);
+}
+
+/** What "fixed" will look like, written before the rollback (src/fix-check.js keeps it with the rollback request and
+    signs it in the record): every reading abnormal in the incident's last minute, the most abnormal first, each with
+    its healthy level, its level now, and the limit it must come back under. The limit is the fix check's own
+    (stillAbnormal): EVIDENCE_Z standard deviations above the healthy minutes. At most EXPECTED_KEPT are kept: the fix
+    check itself still judges every reading, written down or not. */
+export function expectedOf(before) {
+  return stillAbnormal(before, before).map((r) => {
+    const [service, metric] = r.split(' ');
+    const [mean, std] = before.stats.get(`${service}|${metric}`);
+    const now = fmean(before.series[service][metric].slice(-RECENT_TICKS));
+    return { service, metric, healthy: mean, now, limit: mean + EVIDENCE_Z * std };
+  }).sort((a, b) => over(b) - over(a)).slice(0, EXPECTED_KEPT)
+    // kept as every other number of the telemetry is (src/evidence.js): 3 significant digits, and scored as written
+    .map((r) => ({ ...r, healthy: rounded(r.healthy), now: rounded(r.now), limit: rounded(r.limit) }));
+}
+/** How far over its limit a reading is, in the limit's own distance from healthy: the order of its z. */
+const over = ({ healthy, now, limit }) => (now - healthy) / (limit - healthy);
+
+/** The same, from the incident's 10 minutes read again from the store, as the fix check will read them. */
+export const expectedFromStore = async (store, end, get, onsetGuard = 0) => expectedOf(baselineOf(await readStore(store, end, get), onsetGuard));
+
+/** The same, from the file an incident was investigated from. */
+export const expectedFromFile = (doc) => expectedOf(baselineOf(doc, 0));
+
+/** Each reading written down before the rollback against its last minute now: `back` when it is under the limit
+    written then. A reading with no data now has not come back. */
+function heldOf(expected, after) {
+  return expected.map(({ service, metric, limit }) => {
+    const now = after.measured[service]?.includes(metric) ? rounded(fmean(after.series[service][metric].slice(-RECENT_TICKS))) : null;
+    return { service, metric, limit, now, back: now !== null && now < limit };
+  });
 }
 
 /** The same check on two sherlog-incident/1 documents instead of two reads of a store: the incident's own 10 minutes
     (the file its run investigated, read as it was: with no onset guard) and the 10 after the rollback
     (src/fix-check.js verifyAttachedFix). The file after is read first, so a malformed one is refused before the
     incident's is judged. */
-export function verifyFileFix(beforeDoc, afterDoc, reading = null, service = null) {
+export function verifyFileFix(beforeDoc, afterDoc, reading = null, service = null, expected = null) {
   const after = incidentOf(afterDoc);
-  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload', service);
+  return fixFound(baselineOf(beforeDoc, 0), after, reading, 'upload', service, expected);
 }
 
 /** The incident's 10 minutes as the engine reads them, refused when their end is not abnormal against their start. */
@@ -353,14 +387,17 @@ function baselineOf(doc, onsetGuard) {
 }
 
 /** Every reading's last minute after the rollback against the incident's healthy baseline; `method` names the source.
-    `partly`: not cleared, but the outage's symptoms stopped (symptomsStopped), which is said and never verifies. */
-function fixFound(before, after, reading, method, service) {
+    `partly`: not cleared, but the outage's symptoms stopped (symptomsStopped), which is said and never verifies.
+    `expected`, what was written down before the rollback (expectedOf), comes back scored reading by reading: said
+    beside the verdict above, which it never changes. */
+function fixFound(before, after, reading, method, service, expected = null) {
   const still = stillAbnormal(before, after);
   const outline = outlineAfter(after, reading);
   const partly = symptomsStopped(before, still, service);
   const next = still.length && !partly ? lookNext(before, after, still, service) : null;
   return { cleared: !still.length, ...(partly ? { partly: true } : {}), still_abnormal: still,
-    method, ...(outline ? { after: outline } : {}), ...(next ? { next } : {}) };
+    method, ...(outline ? { after: outline } : {}), ...(next ? { next } : {}),
+    ...(expected?.length ? { expected: heldOf(expected, after) } : {}) };
 }
 
 /** A rollback that did not stop the outage is an experiment with a result: where it says to look next, from what is

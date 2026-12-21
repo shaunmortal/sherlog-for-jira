@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Inline, Label, Link, SectionMessage, Select, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { fixLine } from '../report.js';
+import { expectedLine, fixLine } from '../report.js';
 import { FirstLook } from './evidence.jsx';
 import { SignOff } from './signoff.jsx';
 import { DecisionLine, HowSure, VerdictChecks } from './verdict.jsx';
@@ -51,7 +51,7 @@ function Anyway({ run, onChange }) {
 /** File the rollback through the team's own change process. */
 function RequestRollback({ run, onChange }) {
   const { busy, note, call } = useCall(run, onChange, 'The request could not be filed. Try again in a minute.');
-  const request = () => call('rollback', undefined, (r) => (r.key ? { rollbackKey: r.key } : null));
+  const request = () => call('rollback', undefined, (r) => (r.key ? { rollbackKey: r.key, ...(r.expected ? { expected: r.expected } : {}) } : null));
   return (
     <Stack space="space.100">
       <DecisionLine run={run}>
@@ -135,6 +135,7 @@ function DoneSoFar({ run }) {
     <>
       {run.pirUrl && <Link href={run.pirUrl} openNewTab>Open the post-incident review in Confluence</Link>}
       {run.rollbackKey && <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>}
+      {run.rollbackKey && !run.fixCheck && run.expected?.length > 0 && <Text size="small">{expectedLine(run.expected)}</Text>}
       {run.fixCheck && (
         <SectionMessage {...fixMessage(run.fixCheck)}>
           <Text>{fixLine(run.fixCheck)}</Text>

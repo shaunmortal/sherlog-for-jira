@@ -47,8 +47,11 @@ const WORDS = {
   'investigation-started': (d) => `Investigation started from ${FROM[d.kind] ?? d.kind}, by ${BY[d.by] ?? d.by}`,
   verdict: verdictWords,
   'investigation-failed': (d) => `Investigation failed: ${d.error}`,
-  'rollback-requested': (d) => `Rollback of ${d.service} requested: ${d.change}${changeWords(d.deploy)}`,
-  'fix-check': (d) => `Fix check: ${FIX[d.result]}${list(d.stillAbnormal)}`, // a check that cleared has none still abnormal
+  // `expects`: the readings written down then that must come back under their limits (src/run.js expectedOf)
+  'rollback-requested': (d) => `Rollback of ${d.service} requested: ${d.change}${changeWords(d.deploy)}`
+    + `${d.expects?.length ? `; what fixed will look like written down: ${d.expects.length} reading${d.expects.length === 1 ? '' : 's'} to come back` : ''}`,
+  // a check that cleared has none still abnormal; `held`: how many of the readings written down came back
+  'fix-check': (d) => `Fix check: ${FIX[d.result]}${list(d.stillAbnormal)}${d.held ? `; ${d.held.back} of ${d.held.of} written down came back` : ''}`,
   signoff: (d) => `Signed off without the fix check by ${d.by ?? 'someone'}: ${d.reason}`,
   'resolve-gate': (d) => `Resolve gate: ${d.decision === 'pass' ? 'let it be resolved' : 'kept it open'}`,
   'deploy-guard': (d) => (d.decision === 'held' ? `Deploy guard: held a deploy of ${d.service}${d.commit ? ` (commit ${d.commit})` : ''}`

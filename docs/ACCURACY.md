@@ -320,6 +320,19 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
     abnormal had its own latency or errors up in the incident, or reports neither.
   - The rule was set with these records in view, not held out. The engine of record's own rollback check forgives
     any CPU or memory still up once latency and errors end; this one asks more, for windows like those 19.
+- **What fixed will look like, written before the rollback.** When a rollback is requested, Sherlog writes down the
+  readings abnormal then (the most abnormal, at most 8), each with where it is, where it was when healthy and the
+  limit it must come back under: the fix check's own, 3 standard deviations above the healthy minutes. The list goes
+  into the rollback request, for the person who approves it, and into the signed record, so it cannot be moved once
+  the result is known. The fix check then says how many came back, with each number against its limit. It changes no
+  verdict: the check still judges every reading, written down or not. Scored on the same windows
+  ([`eval/expected.mjs`](../eval/expected.mjs), checked in [`test/eval-expected.test.js`](../test/eval-expected.test.js)):
+  after the 29 real rollbacks of the culprit, every reading written down came back in 19 (84 of 101 readings); after
+  the 10 of a wrong service, in none (11 of 51 readings, and no reading at all in 6). On RE2 with nothing fixed, every
+  one came back in 0 of the 241 outages whose fault was still on, and in 3 of the other 11, whose fault had faded: the
+  check cleared none of them, held by readings that were not on the list. In the demo store's replay: 4 of 4, and 0
+  of 40. After 10 of the 29 real fixes some reading written down stayed up: a decoy's CPU or memory in 9, another
+  service's memory in 1. And 61 of the 252 lists held 8 readings, so more may have been abnormal than were written.
 - **When it says not stopped: what the rollback showed.** A rollback that did not stop the outage is an experiment
   with a result, and plain code reads it (no AI, never a second verdict) from what is still abnormal against the
   incident's healthy baseline. If the service rolled back reads normal now, the cause is elsewhere or it was only part

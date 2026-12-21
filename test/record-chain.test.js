@@ -238,6 +238,13 @@ test('each kind of entry reads as one line in words', () => {
   assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: { replicaset: 'checkout-7d9f', namespace: null } }).split(' · ')[2],
     'Rollback of checkout requested: OPS-44, for ReplicaSet checkout-7d9f');
   assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: null }).split(' · ')[2], 'Rollback of checkout requested: OPS-44');
+  // what fixed will look like, written down with the request, and how many of those readings came back at the fix check
+  const reading = { service: 'checkout', metric: 'error_rate', healthy: 0.01, now: 0.3, limit: 0.02 };
+  assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: null, expects: [reading, reading] }).split(' · ')[2],
+    'Rollback of checkout requested: OPS-44; what fixed will look like written down: 2 readings to come back');
+  assert.equal(line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy: null, expects: [reading] }).split(' · ')[2],
+    'Rollback of checkout requested: OPS-44; what fixed will look like written down: 1 reading to come back');
+  assert.equal(line('fix-check', { result: 'cleared', stillAbnormal: [], held: { back: 2, of: 2 } }).split(' · ')[2], 'Fix check: the outage stopped; 2 of 2 written down came back');
   // the change named can be an Argo CD sync, a Flux revision or a Helm release revision, not only a ReplicaSet
   const of = (deploy) => line('rollback-requested', { change: 'OPS-44', service: 'checkout', deploy }).split(' · ')[2];
   assert.equal(of({ kind: 'replicaset', replicaset: 'checkout-7d9f', namespace: 'shop' }),

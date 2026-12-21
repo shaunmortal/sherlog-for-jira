@@ -22,7 +22,7 @@ Claude agent, published methods and Atlassian's own Incident Command Center: [Ho
 
 1. **It names the service that broke**, and the deploy to roll back. Plain code checks every reading it cites.
 2. **It says why not the others**, or that it is not sure, and hands the incident to a person.
-3. **It files the rollback request.** It never changes your systems.
+3. **It files the rollback request**, and signs, before the rollback, what fixed will look like. It never changes your systems.
 4. **It checks the fix** by reading the monitoring again. If the outage goes on, it says what the rollback showed and where to look next.
 
 It investigates on Atlassian-hosted Claude, and reads Prometheus-compatible stores or Datadog, with Grafana Loki for logs.
@@ -71,9 +71,9 @@ first suspect. Investigations of the team's own data run **inside Atlassian, on 
    deploy to roll back and its pull request, and drafts of a ticket note and a customer update: in the panel, an
    internal comment and Rovo. **Seen before** lists earlier incidents on the site with the same root cause, and where a failed rollback pointed.
 4. **The team's word.** **Was Sherlog right?** Yes, or no and the real cause.
-5. **Rollback request.** A Change linked to the incident, naming the deploy. Sherlog changes nothing in your systems.
+5. **Rollback request.** A Change linked to the incident, naming the deploy, with what fixed will look like: each abnormal reading and the limit it must come back under, signed in the record before the rollback ([measured](docs/ACCURACY.md#does-the-fix-is-verified-mean-it)). Sherlog changes nothing in your systems.
 6. **Fix check.** When the request is marked done, or on **Verify the fix**, Sherlog reads the monitoring again and says
-   whether the outage stopped. If not, the rollback is read as an experiment: what it showed, and where to look next (the culprit after [10 of 10 real wrong rollbacks](docs/ACCURACY.md#does-the-fix-is-verified-mean-it), less often on benchmark recordings).
+   whether the outage stopped, and how many of the signed readings came back. If not, the rollback is read as an experiment: what it showed, and where to look next (the culprit after [10 of 10 real wrong rollbacks](docs/ACCURACY.md#does-the-fix-is-verified-mean-it), less often on benchmark recordings).
 7. **Review.** A post-incident review in the Confluence space you pick, linked from the incident.
 
 - **Deploy guard (optional).** Hold the culprit's redeploy until the fix is verified: GitHub Actions or Bitbucket
@@ -238,14 +238,14 @@ monitoring waits on its fix check, unless a person signs off with a reason. It i
 
 ## Tests and CI
 
-**1,436 tests written by hand** (1,212 unit and integration, 136 rendered UI, 88 properties), **beside 3,136 recorded
-cases** each checked against the Python engine of record. `npm test` runs all 4,572 with no login: 4,570 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
+**1,443 tests written by hand** (1,218 unit and integration, 137 rendered UI, 88 properties), **beside 3,136 recorded
+cases** each checked against the Python engine of record. `npm test` runs all 4,579 with no login: 4,577 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
 values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
-| Unit and integration | 1,212 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads (the deploy named from kube-state-metrics, Argo CD, Flux and Helm, in the store's own answer shapes), the Datadog reads (its answers in the shape its API documents) and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake and the deploy guard as Forge hands a web trigger its requests, the deploy guard's GitHub Actions step against a server on the machine, the hourly sweep over Forge's storage, as it pages and batches, and the incident record: its chain and signatures, each kind of tampering, appends at the same moment, the verify script on an export, and the browser demo's server side on every bundled outage |
-| Rendered UI | 136 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, how the outage spread, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the dashboard gadget's figures, its incidents waiting on a fix check and its edit view's project, the settings page's "nothing stands out", resolve gate, Loki and Datadog fields, the kinds of change Test connection found, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, the deploy guard's address, secret, fail-closed switch and steps to paste, the incident record's line, check and export and the site's public key, and the Forge-only edition's panel and settings page |
+| Unit and integration | 1,218 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads (the deploy named from kube-state-metrics, Argo CD, Flux and Helm, in the store's own answer shapes), the Datadog reads (its answers in the shape its API documents) and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake and the deploy guard as Forge hands a web trigger its requests, the deploy guard's GitHub Actions step against a server on the machine, the hourly sweep over Forge's storage, as it pages and batches, and the incident record: its chain and signatures, each kind of tampering, appends at the same moment, the verify script on an export, and the browser demo's server side on every bundled outage |
+| Rendered UI | 137 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, how the outage spread, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the dashboard gadget's figures, its incidents waiting on a fix check and its edit view's project, the settings page's "nothing stands out", resolve gate, Loki and Datadog fields, the kinds of change Test connection found, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, the deploy guard's address, secret, fail-closed switch and steps to paste, the incident record's line, check and export and the site's public key, and the Forge-only edition's panel and settings page |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 88 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
 
@@ -286,7 +286,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,572 tests, no login
+npm test                                            # 4,579 tests, no login
 npx playwright install chromium && npm run test:e2e # the browser checks: axe-core, light and dark, 320 px
 forge login
 forge register                                      # gives this copy its own app id

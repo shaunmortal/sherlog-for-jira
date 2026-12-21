@@ -81,6 +81,25 @@ test('the quiet actions share one row: skip to the review, and resolve without t
   assert.equal(step.headings().at(-1), 'Resolve without the fix check');
 });
 
+test('once the rollback is requested, the panel says what fixed will look like, as signed; after the fix check, the check says how it went', async () => {
+  const expected = [{ service: 'payment', metric: 'error_rate', healthy: 0.00208, now: 0.375, limit: 0.0091 },
+    { service: 'checkout', metric: 'error_rate', healthy: 0.0138, now: 0.125, limit: 0.0233 }];
+  const SIGNED = 'Signed before the rollback, what fixed will look like: payment error rate under 0.91%; checkout error rate under 2.33%.';
+  answer({ ...NO_SIGNOFF, rollback: { key: 'OPS-42', type: 'Change', expected } });
+  const step = await show(NextStep, FROM_MONITORING);
+  assert.ok(!step.text().includes('what fixed will look like'));
+  await step.click('Request a rollback'); // the reply carries what was written down
+  assert.ok(step.text().split('\n').includes(SIGNED), step.text());
+  const kept = await show(NextStep, { ...REQUESTED, expected }); // and so does the run, when the panel is opened later
+  assert.ok(kept.text().split('\n').includes(SIGNED));
+  const none = await show(NextStep, REQUESTED); // a request filed before this, or whose readings could not be read
+  assert.ok(!none.text().includes('what fixed will look like'));
+  // after the check its own line says how each reading went, so the promise is not said twice
+  const checked = await show(NextStep, { ...REQUESTED, expected, fixCheck: { ...fixCheck(true), expected: expected.map((r) => ({ ...r, now: r.healthy, back: true })) } });
+  assert.ok(!checked.text().includes(SIGNED));
+  assert.match(checked.text(), /Signed before the rollback: 2 readings had to come back under their limits, and 2 of 2 did \(payment error rate is 0\.208%, limit 0\.91%; checkout error rate is 1\.38%, limit 2\.33%\)\./);
+});
+
 test('a demo incident offers to replay a wrong rollback, and shows what the fix check says of it; a real one does not', async () => {
   const REPLAY = 'Demo: replay a wrong rollback';
   const whatIf = { cleared: false, service: 'checkout', method: 'replay', stillAbnormal: ['checkout error_rate', 'payment error_rate'],

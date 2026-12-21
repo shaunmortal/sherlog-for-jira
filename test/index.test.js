@@ -1158,9 +1158,17 @@ test('a demo incident says its call graph was found and which deploy to roll bac
   assert.ok(comments[0].includes(deployed) && comments[0].includes(graph));
   const rovo = await index.getVerdict({ issueKey: 'OPS-2' });
   assert.ok(rovo.includes(deployed) && rovo.includes(graph));
-  assert.equal((await call('rollback', {}, 'OPS-2')).key, 'OPS-3');
+  const requested = await call('rollback', {}, 'OPS-2');
+  assert.equal(requested.key, 'OPS-3');
   assert.ok(filed[0].includes(deployed));
-  assert.equal((await call('verifyFix', {}, 'OPS-2')).fixCheck.cleared, true);
+  // what fixed will look like, written from the demo store's own 10 minutes: in the request, back to the panel, on the run
+  assert.deepEqual(requested.expected.map((r) => `${r.service} ${r.metric}`), ['email error_rate', 'checkout error_rate']);
+  assert.deepEqual(store.get('run:OPS-2').expected, requested.expected);
+  assert.ok(filed[0].includes('What fixed will look like: ') && filed[0].includes('These 2 readings are abnormal now'), filed[0]);
+  const { fixCheck } = await call('verifyFix', {}, 'OPS-2');
+  assert.equal(fixCheck.cleared, true);
+  assert.deepEqual(fixCheck.expected.map((r) => [r.service, r.back]), [['email', true], ['checkout', true]]);
+  assert.match(comments.at(-1), /and it stopped\. Signed before the rollback: 2 readings had to come back under their limits, and 2 of 2 did \(email error rate is [\d.]+%, limit [\d.]+%; checkout error rate is [\d.]+%, limit [\d.]+%\)\. On your own store,/);
   assert.deepEqual(asked, []);
 });
 

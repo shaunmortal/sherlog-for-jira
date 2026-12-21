@@ -4,11 +4,11 @@
 // (onAttachmentEvent there).
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { verifyFileFix, verifyStoreFix } from './run.js';
+import { expectedFromFile, expectedFromStore, verifyFileFix, verifyStoreFix } from './run.js';
 import { fixLine, toRollbackAdf } from './report.js';
 import { canRequestRollback, pickWorkType, rollbackRecordKey } from './rollback.js';
 import { withAfter } from './evidence.js';
-import { verifyDemoFix } from './demo-store.js';
+import { demoGet, verifyDemoFix } from './demo-store.js';
 import { readAfterWindow } from './auto.js';
 import { graphDeployOf } from './teamwork-graph.js';
 import { note } from './record.js';
@@ -30,6 +30,22 @@ export async function requestRollback(issueKey, cloudId) {
     'A rollback request for this incident is being filed right now. Open the incident again in a moment to see it.');
 }
 
+/** What fixed will look like for this run, written before its rollback (src/run.js expectedOf), from the incident's
+    own 10 minutes read again: the store's, the demo store's, or the file it was investigated from. Null when they
+    cannot be read: the request is filed without it, and the fix check judges as it always did. */
+async function expectedFor(run) {
+  try {
+    if (run.kind === 'upload') return run.attachmentId ? expectedFromFile(await readAttachment(run.attachmentId)) : null;
+    if (run.kind !== 'monitoring' || run.end == null) return null;
+    const connected = run.demo ? DEMO_STORE : await connectedStore();
+    if (!connected) return null;
+    return await expectedFromStore(connected.store, run.end, run.demo ? demoGet(run.end) : getOf(connected), run.onset?.guard);
+  } catch (err) {
+    console.error('sherlog expected readings not written', err);
+    return null;
+  }
+}
+
 async function fileRollback(issueKey, cloudId, run) {
   const user = api.asUser();
   const found = await user.requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary,project`, { headers: json });
@@ -39,11 +55,12 @@ async function fileRollback(issueKey, cloudId, run) {
   const meta = await user.requestJira(route`/rest/api/3/issue/createmeta/${project}/issuetypes`, { headers: json });
   const types = meta.ok ? ((await meta.json()).issueTypes || []) : [];
   const graph = await graphDeployOf(run, cloudId, user);
+  const expected = await expectedFor(run);
   const fileAs = async (type) => user.requestJira(route`/rest/api/3/issue`, {
     method: 'POST', headers: json,
     body: JSON.stringify({ fields: { project: { key: project }, issuetype: { id: type.id },
       summary: `${run.demo ? '[Demo store] ' : ''}Roll back ${run.verdict.answer}: root cause of ${issueKey} (Sherlog)`.slice(0, 255),
-      description: toRollbackAdf(run, { key: issueKey, summary: (fields.summary || '').trim() }, graph) } }),
+      description: toRollbackAdf(run, { key: issueKey, summary: (fields.summary || '').trim() }, graph, expected) } }),
   });
   let type = pickWorkType(types);
   if (!type) return { error: `You cannot create work items in ${project}, so the request could not be filed.` };
@@ -59,7 +76,7 @@ async function fileRollback(issueKey, cloudId, run) {
     body: JSON.stringify({ type: { name: 'Relates' }, inwardIssue: { key }, outwardIssue: { key: issueKey } }),
   });
   if (!linked.ok) console.error('sherlog rollback link failed', linked.status);
-  await patchRun(issueKey, run.requestId, { rollbackKey: key });
+  await patchRun(issueKey, run.requestId, { rollbackKey: key, ...(expected?.length ? { expected } : {}) });
   // the way back from the request to its incident, for the fix check that runs by itself when the request is done;
   // a request without it is still found through its summary (onIssueUpdated), so failing to keep it fails nothing
   await kvs.set(rollbackRecordKey(key), { issueKey }).catch((err) => console.error('sherlog rollback record not kept', key, err));
@@ -70,8 +87,10 @@ async function fileRollback(issueKey, cloudId, run) {
   const deploy = seen?.at != null ? { replicaset: seen.replicaset ?? null, namespace: seen.namespace ?? null, at: seen.at,
     ...(seen.kind && seen.kind !== 'replicaset' ? Object.fromEntries(['kind', 'app', 'object', 'name', 'revision', 'release', 'version']
       .filter((field) => seen[field] != null).map((field) => [field, seen[field]])) : {}) } : null;
-  await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy });
-  return { key, type: type.name };
+  // what fixed will look like goes into the signed record now, before the rollback: the fix check is scored against it
+  await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy,
+    ...(expected?.length ? { expects: expected } : {}) });
+  return { key, type: type.name, ...(expected?.length ? { expected } : {}) };
 }
 
 /** After the team's rollback: ask Sherlog whether the outage stopped, keep the answer, and say so on the incident and
@@ -90,8 +109,8 @@ export async function verifyFix(issueKey, auto = null) {
   const { store } = connected;
   // the demo store has no "now" of its own: its outage is replayed with the service rolled back, in the app
   const now = Date.now() / 1000;
-  const found = store.demo ? await verifyDemoFix(end, run.verdict.answer)
-    : await verifyStoreFix(store, end, now, getOf(connected), run.onset?.guard, run.reading, run.verdict.answer);
+  const found = store.demo ? await verifyDemoFix(end, run.verdict.answer, run.expected)
+    : await verifyStoreFix(store, end, now, getOf(connected), run.onset?.guard, run.reading, run.verdict.answer, undefined, run.expected);
   // when each window read ends, in unix seconds: the incident's, and the one after the rollback (Datadog's, a minute
   // ago: src/run.js verifyStoreFix)
   const afterEnd = Math.round(store.datadog ? now - LAG_SECONDS : now);
@@ -124,7 +143,9 @@ async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, 
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, ...(found.partly ? { partly: true } : {}), service: run.verdict.answer,
     method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}),
     // what a rollback that did not stop the outage showed, and where to look next (src/run.js lookNext)
-    ...(found.next ? { next: found.next } : {}) };
+    ...(found.next ? { next: found.next } : {}),
+    // the readings written down before the rollback, each against its limit now (src/run.js expectedOf)
+    ...(found.expected ? { expected: found.expected } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
@@ -135,7 +156,8 @@ async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, 
   await kvs.set(runKey(issueKey), checked);
   await indexVerdict(issueKey, checked);
   await note(issueKey, 'fix-check', { requestId: run.requestId, result: fixCheck.cleared ? 'cleared' : fixCheck.partly ? 'partly' : 'still going',
-    service: fixCheck.service, method: fixCheck.method, stillAbnormal: fixCheck.stillAbnormal, auto, read, ...(fixCheck.next ? { next: fixCheck.next } : {}) });
+    service: fixCheck.service, method: fixCheck.method, stillAbnormal: fixCheck.stillAbnormal, auto, read, ...(fixCheck.next ? { next: fixCheck.next } : {}),
+    ...(fixCheck.expected ? { held: { back: fixCheck.expected.filter((r) => r.back).length, of: fixCheck.expected.length } } : {}) });
   const body = oneLine(`${fixLine(fixCheck)}${auto && !fixCheck.cleared ? SETTLING : ''}`);
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));
@@ -180,7 +202,7 @@ export async function verifyAttachedFix(attachedTo, attachmentId, doc) {
   if (JSON.stringify(before?.series) === JSON.stringify(after.doc.series)) {
     return { error: "This file holds the incident's own 10 minutes again, not the 10 minutes after the rollback." };
   }
-  const found = verifyFileFix(before, after.doc, run.reading, run.verdict.answer);
+  const found = verifyFileFix(before, after.doc, run.reading, run.verdict.answer, run.expected);
   // two deliveries in the same instant: the file is claimed in one storage step that hands back what it replaced
   const replaced = await kvs.set(afterFileKey(attachmentId), { issueKey: incident }, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
   if (replaced?.value) return { repeat: true };

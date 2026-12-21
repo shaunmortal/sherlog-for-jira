@@ -38,7 +38,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { SherlogError } from '../src/sherlog.js';
-import { verifyStoreFix } from '../src/run.js';
+import { expectedFromStore, verifyStoreFix } from '../src/run.js';
 import { verifyDemoFix } from '../src/demo-store.js';
 import { BASELINE_TICKS, SERVICES, WINDOW_TICKS } from '../src/engine/incident.js';
 import { fmean, pstdev } from '../src/engine/pynum.js';
@@ -79,8 +79,12 @@ async function verdict(checking) {
 
 /** The app's fix check on a team store that holds `before` for the incident's 10 minutes and `after` for the last 10,
     `service` rolled back. */
-export const fixOf = (before, after, from, service = null) => verifyStoreFix({ url: 'https://prom.example', config: { queries: QUERIES, calls: before.calls } },
-  END, END, storeOf(before, from), 0, null, service, storeOf(after, from));
+export const fixOf = (before, after, from, service = null, expected = null) => verifyStoreFix(teamStore(before),
+  END, END, storeOf(before, from), 0, null, service, storeOf(after, from), expected);
+const teamStore = (before) => ({ url: 'https://prom.example', config: { queries: QUERIES, calls: before.calls } });
+
+/** What fixed will look like, written from `before` as the app writes it when a rollback is requested. */
+export const writtenOf = (before, from) => expectedFromStore(teamStore(before), END, storeOf(before, from));
 const check = (before, after, from, service = null) => verdict(fixOf(before, after, from, service));
 
 // --- RCAEval RE2 ------------------------------------------------------------------------------------------------

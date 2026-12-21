@@ -141,7 +141,11 @@ test('the 10 minutes after the rollback, attached to a pushed incident, verify t
   assert.deepEqual(withoutMethod(file.run.fixCheck), withoutMethod(fromStore.run.fixCheck));
   assert.deepEqual(file.said.map((c) => [c.on, c.as, c.internal]), [['INC-4', 'app', true], ['INC-5', 'app', true]]);
   assert.deepEqual(file.said.map((c) => c.text), fromStore.said.map((c) => c.text));
-  assert.equal(file.said[0].text, 'After the team rolled back email, every reading is back to normal: the fix worked.');
+  // then the readings written down and signed when the rollback was requested, each against its limit now
+  assert.equal(file.said[0].text, 'After the team rolled back email, every reading is back to normal: the fix worked.'
+    + ' Signed before the rollback: 2 readings had to come back under their limits, and 2 of 2 did (email error rate is 0.125%, limit 3.13%; '
+    + 'checkout error rate is 1.33%, limit 6.54%).');
+  assert.deepEqual(file.run.fixCheck.expected.map((r) => [r.service, r.metric, r.back]), [['email', 'error_rate', true], ['checkout', 'error_rate', true]]);
   assert.deepEqual([file.proof, fromStore.proof], ['fix_verified', 'fix_verified']);
   assert.deepEqual(file.run.reading, fromStore.run.reading, "the charted reading's outline after the rollback, the same");
   assert.equal(file.run.reading.after.length, 24);
@@ -160,7 +164,10 @@ test('the 10 minutes after a rollback that did not stop the outage say the fix d
   assert.deepEqual(file.said.map((c) => c.on), ['INC-4', 'INC-5']);
   assert.deepEqual(file.said.map((c) => c.text), fromStore.said.map((c) => c.text));
   // email, the cause, was rolled back and is still failing: no other service is named
-  assert.match(file.said[0].text, /^After the team rolled back email, still abnormal: .+\. The fix did not clear it\. What the rollback showed: email is still abnormal, and nothing it calls is slow or failing\. Check that the rollback took effect; if it did, the fault is not in what was rolled back\.$/);
+  assert.equal(file.said[0].text, 'After the team rolled back email, still abnormal: checkout error rate, email error rate. The fix did not clear it. '
+    + 'Signed before the rollback: 2 readings had to come back under their limits, and 0 of 2 did (email error rate is 35%, limit 3.13%; '
+    + 'checkout error rate is 27.5%, limit 6.54%). What the rollback showed: email is still abnormal, and nothing it calls is slow or failing. '
+    + 'Check that the rollback took effect; if it did, the fault is not in what was rolled back.');
   assert.deepEqual(file.run.fixCheck.next, { back: false, next: null });
   assert.deepEqual([file.proof, fromStore.proof], ['fix_failed', 'fix_failed']);
   assert.deepEqual(file.run.reading, fromStore.run.reading);
@@ -174,7 +181,8 @@ test("after a rollback that stopped the outage's symptoms, with cache's memory s
   assert.deepEqual(withoutMethod(file.run.fixCheck), withoutMethod(fromStore.run.fixCheck));
   assert.deepEqual([file.run.fixCheck.cleared, file.run.fixCheck.partly, file.run.fixCheck.stillAbnormal], [false, true, ['cache memory']]);
   const said = "After the team rolled back email, the outage's symptoms stopped and email is back to normal: no latency or "
-    + 'error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving.';
+    + 'error rate is abnormal. Still abnormal elsewhere: cache memory. Check those before resolving. Signed before the rollback: 2 readings had to '
+    + 'come back under their limits, and 2 of 2 did (email error rate is 0.125%, limit 3.13%; checkout error rate is 1.33%, limit 6.54%).';
   assert.deepEqual(file.said.map((c) => [c.on, c.text]), [['INC-4', said], ['INC-5', said]]);
   assert.deepEqual(fromStore.said.map((c) => [c.on, c.text]), [['INC-6', said], ['INC-7', said]]);
   assert.deepEqual([file.proof, fromStore.proof], ['symptoms_stopped', 'symptoms_stopped']);

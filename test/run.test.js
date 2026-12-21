@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStore, lookNext, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { checkStore, expectedFromFile, lookNext, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 import { beganAt } from '../src/deploys.js';
@@ -452,6 +452,45 @@ test("a fix check whose symptoms stopped says so, and never clears: only another
 // --- a rollback that did not stop the outage: what it showed, and where to look next (lookNext) ---------------------
 
 const STILL_FAILING = docOf(['pay error_rate', 'api error_rate']); // pay's errors still reach api; cache has settled
+
+test('what fixed will look like is written from the incident alone, and the fix check is scored against it as written', () => {
+  const name = (r) => `${r.service} ${r.metric}`;
+  const expected = expectedFromFile(INCIDENT);
+  // each reading abnormal at the incident's end: where it is, where it was when healthy, and the limit between them
+  assert.deepEqual(expected.map(name).sort(), ['api error_rate', 'cache memory_mb', 'pay error_rate']);
+  for (const r of expected) assert.ok(r.healthy < r.limit && r.limit < r.now, JSON.stringify(r));
+  assert.deepEqual(expected.map((r) => [r.healthy, r.now]).sort(), [[0.02, 0.6], [0.02, 0.6], [300, 900]].sort());
+  // after pay's rollback its errors and api's came back, and cache's memory did not
+  const found = verifyFileFix(INCIDENT, docOf(['cache memory_mb']), null, 'pay', expected);
+  assert.deepEqual(found.expected.map((r) => [name(r), r.now, r.back]).sort(),
+    [['api error_rate', 0.02, true], ['cache memory_mb', 900, false], ['pay error_rate', 0.02, true]]);
+  assert.deepEqual(found.expected.map((r) => r.limit), expected.map((r) => r.limit), 'the limits written down, not ones read again');
+  // nothing fixed: none came back; and a reading that reports nothing now has not come back either
+  assert.deepEqual(verifyFileFix(INCIDENT, INCIDENT, null, 'pay', expected).expected.map((r) => r.back), [false, false, false]);
+  const all = Object.keys(HEALTHY);
+  const silent = verifyFileFix(docOf(['pay error_rate'], { api: all, pay: all, cache: all }),
+    docOf([], { api: all, pay: ['latency_ms', 'cpu_pct', 'memory_mb'], cache: all }), null, 'pay', [{ service: 'pay', metric: 'error_rate', limit: 0.1 }]);
+  assert.deepEqual(silent.expected, [{ service: 'pay', metric: 'error_rate', limit: 0.1, now: null, back: false }]);
+  // what the check itself finds never moves with what was written: a limit set absurdly high scores as back, and clears nothing
+  const loose = verifyFileFix(INCIDENT, STILL_FAILING, null, 'pay', [{ service: 'pay', metric: 'error_rate', limit: 5 }]);
+  assert.deepEqual([loose.expected[0].back, loose.cleared, loose.still_abnormal], [true, false, ['api error_rate', 'pay error_rate']]);
+  // with nothing written down, nothing is scored
+  assert.equal('expected' in verifyFileFix(INCIDENT, INCIDENT, null, 'pay'), false);
+  assert.equal('expected' in verifyFileFix(INCIDENT, INCIDENT, null, 'pay', []), false);
+});
+
+test('at most eight readings are written down, the most abnormal first; an incident with nothing abnormal at its end has none to write', () => {
+  const services = ['a', 'b', 'c'];
+  const wide = { format: 'sherlog-incident/1', tick_seconds: 5, calls: { a: [], b: [], c: [] },
+    series: Object.fromEntries(services.map((s, i) => [s, Object.fromEntries(Object.keys(HEALTHY).map((m) => [m,
+      Array.from({ length: 120 }, (_, t) => HEALTHY[m] * (t >= 90 ? 2 + i : 1) + (t % 2 ? 0.01 : 0) * HEALTHY[m])]))])) };
+  const expected = expectedFromFile(wide);
+  assert.equal(expected.length, 8); // 12 readings are abnormal
+  const over = (r) => (r.now - r.healthy) / (r.limit - r.healthy); // how far past its limit, in the limit's own distance from healthy
+  assert.equal(expected[0].service, 'c', 'c moved furthest from healthy');
+  assert.deepEqual(expected.map(over), expected.map(over).sort((x, y) => y - x));
+  assert.throws(() => expectedFromFile(docOf([])), /no healthy baseline to judge the fix by/);
+});
 
 test('the wrong service rolled back and still abnormal: the service it calls that is still failing is where to look next', () => {
   assert.deepEqual(verifyFileFix(INCIDENT, STILL_FAILING, null, 'api'), { cleared: false, still_abnormal: ['api error_rate', 'pay error_rate'],

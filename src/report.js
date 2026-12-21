@@ -10,9 +10,10 @@ import { logsLine } from './loki.js';
 import { warning } from './engine/shield.js';
 import { entryLine } from './record-words.js';
 import {
-  ANYWAY_NOTE, QUIET_RECORD, RULES_FIRST, UNPROVEN, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, rulesInstead,
+  ANYWAY_NOTE, QUIET_RECORD, RULES_FIRST, UNPROVEN, duelWords, explainsWords, firstLookLines, handoverWhy, level, metricsInWords, outsideRecord, quietWhy, readOf, readingName, rulesInstead,
   sawOf, sentence, sureFor, truthWords, unproven,
 } from './frontend/verdict-words.js';
+import { EXPECTED_KEPT } from './rollback.js';
 
 /** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
 
@@ -87,21 +88,46 @@ function rollbackLine(rb) {
     move to a done status started it, with nobody pressing "Verify the fix". */
 export const fixLine = (fix) => (fix ? `${fix.auto ? `Checked by itself when ${fix.auto} was resolved. ` : ''}${fixFound(fix)}` : null);
 
-/** After the team's rollback, did the outage stop? */
+/** After the team's rollback, did the outage stop? Then the readings written down before it, scored (heldLine). */
 function fixFound(fix) {
+  const held = heldLine(fix);
   if (fix.method === 'replay') {
     return fix.cleared
-      ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped. On your own store, this check reads the store again after your rollback.`
-      : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.${rollbackShowed(fix)}`;
+      ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped.${held} On your own store, this check reads the store again after your rollback.`
+      : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.${held}${rollbackShowed(fix)}`;
   }
   const still = metricsInWords((fix.stillAbnormal || []).join(', '));
-  if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.`;
+  if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.${held}`;
   // not a verified fix: the resolve gate still waits (src/run.js symptomsStopped)
   if (fix.partly) {
     return `After the team rolled back ${fix.service}, the outage's symptoms stopped and ${fix.service} is back to normal: no `
-      + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.`;
+      + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.${held}`;
   }
-  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.${rollbackShowed(fix)}`;
+  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.${held}${rollbackShowed(fix)}`;
+}
+
+const EXPECTED_NAMED = 3; // readings named in a sentence, before "and 2 more"
+const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const andMore = (all, named) => (all.length > named.length ? `; and ${all.length - named.length} more` : '');
+
+/** What fixed will look like, as written down and signed when the rollback was requested (`run.expected`, src/run.js
+    expectedOf): "payment error rate under 0.9%; checkout error rate under 2.3%". */
+export function expectedLine(expected) {
+  if (!expected?.length) return null;
+  const named = expected.slice(0, EXPECTED_NAMED).map((r) => `${readingName(r)} under ${level(r.metric, r.limit)}`);
+  return `Signed before the rollback, what fixed will look like: ${named.join('; ')}${andMore(expected, named)}.`;
+}
+
+/** The readings written down before the rollback against what they read after it (`fix.expected`): how many came back
+    under their limits, the first few with their numbers. The check's verdict above is never changed by it. */
+function heldLine(fix) {
+  const all = fix.expected;
+  if (!all?.length) return '';
+  const back = all.filter((r) => r.back).length;
+  const named = all.slice(0, EXPECTED_NAMED)
+    .map((r) => `${readingName(r)} ${r.now === null ? 'has no data now' : `is ${level(r.metric, r.now)}`}, limit ${level(r.metric, r.limit)}`);
+  return ` Signed before the rollback: ${plural(all.length, 'reading')} had to come back under ${all.length === 1 ? 'its limit' : 'their limits'}, `
+    + `and ${back} of ${all.length} did (${named.join('; ')}${andMore(all, named)}).`;
 }
 
 /** A rollback that did not stop the outage is an experiment with a result: what it showed, and where to look next
@@ -316,7 +342,7 @@ export function toPirAdf(state, issue, seen = null, record = null) {
 /** A rollback request for the team's change process (Jira ADF): what to roll back, why, what was ruled out, and
     that a person decides. Sherlog files it; it changes nothing itself. `graph`, the production deploy and pull request
     Teamwork Graph showed the person filing it (src/teamwork-graph.js), with their links. */
-export function toRollbackAdf(state, issue, graph = null) {
+export function toRollbackAdf(state, issue, graph = null, expected = null) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
   const undo = changeToUndo(state); // the change named for the answer, by its kind and revision, when it is sure
@@ -333,6 +359,14 @@ export function toRollbackAdf(state, issue, graph = null) {
   if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
   const whyNot = Object.entries(v.why_not || {});
   if (whyNot.length) content.push(para(strong('Ruled out')), ruledOut(whyNot));
+  // written now, before the rollback, and signed in the record: the fix check is scored against this list
+  if (expected?.length) {
+    content.push(para(strong('What fixed will look like: '), text(`written now, before the rollback, and signed in Sherlog's record of ${issue.key}. `
+      + `${expected.length === 1 ? 'This reading is' : `These ${expected.length} readings are`} ${expected.length >= EXPECTED_KEPT ? 'the most ' : ''}abnormal now and must come back under `
+      + `${expected.length === 1 ? 'its limit' : 'their limits'}; the fix check is scored against this list, and still judges every other reading.`)),
+    bullets(expected.map((r) => [code(r.service), text(` ${readingName(r).slice(r.service.length + 1)}: under ${level(r.metric, r.limit)} `
+      + `(now ${level(r.metric, r.now)}, about ${level(r.metric, r.healthy)} when healthy)`)])));
+  }
   if (state.demo) {
     content.unshift(panel('note', para(strong('Demo: '), text("this request comes from Sherlog's demo monitoring store, a simulated shop. "
       + 'Nothing on your systems needs rolling back; marking it done shows how Sherlog checks a fix.'))));

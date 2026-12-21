@@ -146,7 +146,7 @@ so the investigation, the checks and the fix check are the same ([`src/datadog.j
   ended a minute ago. Datadog's monitors are not read: a new incident's 10 minutes end when it was created, and the
   panel says so. A run gives up on Datadog when its four queries take over 2 minutes.
 - **Cost and rate limits.** Sherlog only reads: it sends Datadog no metric, event or host. A run makes 5 queries
-  (the four, then the versions query if there is one), a fix check 8, Test connection 4. Datadog rate-limits its query API per
+  (the four, then the versions query if there is one), a rollback request 4, a fix check 8, Test connection 4. Datadog rate-limits its query API per
   organization and states the limit in each answer's `X-RateLimit-*` headers rather than publishing one; Sherlog
   does not retry a 429, it says when the limit resets.
 

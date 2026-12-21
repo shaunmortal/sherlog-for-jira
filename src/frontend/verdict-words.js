@@ -361,10 +361,13 @@ const SHOWN_DIGITS = 3;
 const shown = (metric, value) => Number((value * (SHOWN[metric]?.times || 1)).toPrecision(SHOWN_DIGITS));
 
 /** A level with its unit where Sherlog knows it: "625 MB", "31%", "250". */
-function level(metric, value) {
+export function level(metric, value) {
   const unit = SHOWN[metric]?.unit;
   return `${shown(metric, value)}${unit === '%' ? '%' : unit ? ` ${unit}` : ''}`;
 }
+
+/** A reading by its name: "payment error rate". */
+export const readingName = (r) => `${r.service} ${metricWord(r.metric)}`;
 
 /** The first look's suspects, one line each: "1. recommend: memory about 625 MB, normally 380 MB". */
 const TIER_SHOWN = 4; // boxes in one column of the picture, before "and 2 more"
