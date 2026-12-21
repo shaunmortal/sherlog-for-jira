@@ -24,7 +24,7 @@
 //   service removed nothing of the outage. A hard outage keeps a decoy on elsewhere (a batch job or a cache warm-up).
 //   The 10 s between two rollbacks, after a rolled-back decoy was restored, were not recorded; they fall outside the
 //   minute the check judges.
-// - Sherlog's demo store, simulated: its six outages, each rolled back at every one of the shop's 11 services through
+// - Sherlog's demo store, simulated: its four outages, each rolled back at every one of the shop's 11 services through
 //   the app's own replay (verifyDemoFix). Rolling back the root replays the outage without its fault; any other
 //   service leaves the outage exactly as it was, so those can only be not stopped.
 //
@@ -181,9 +181,9 @@ function labFixture(dir) {
 /** Every demo outage rolled back at every service, through the app's own replay. */
 export async function demoRecords() {
   const rows = [];
-  for (const [k, { root }] of DEMO.outages.entries()) {
+  for (const [k, { hour, root }] of DEMO.outages.entries()) {
     for (const service of SERVICES) {
-      const at = k * HOUR_SECONDS + HOUR_SECONDS / 2;
+      const at = hour * HOUR_SECONDS + HOUR_SECONDS / 2;
       rows.push({ case_id: `demo-${k + 1}`, rolled_back: service, root, stopped: service === root, ...(await verdict(verifyDemoFix(at, service))) });
     }
   }

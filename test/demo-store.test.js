@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { demoGet, demoTruth, verifyDemoFix } from '../src/demo-store.js';
 import { readStore } from '../src/run.js';
+import { blastRadius } from '../src/engine/checks.js';
 import { CALLS, SERVICES, readDoc } from '../src/engine/incident.js';
 import { findGraph } from '../src/callgraph.js';
 import { beganAt, deployLine, deployOf, deployQuery } from '../src/deploys.js';
@@ -13,7 +14,7 @@ import { DEMO } from './store-fakes.js';
 
 const STORE = { url: DEMO_URL, demo: true };
 const HOUR = 3600;
-const FIRST_HOUR = 490272; // the six bundled hours: 2025-12-06, 00:00 to 05:00 UTC
+const FIRST_HOUR = 490272; // 2025-12-06, 00:00 UTC: this hour and the next five are one round of the outages
 const MOMENTS = Array.from({ length: 6 }, (_, i) => (FIRST_HOUR + i) * HOUR + 1234.567); // a moment inside each hour
 const numbers = (answer) => answer.data.result.map((r) => [r.metric, r.values.map(([t, v]) => [Number(t), Number(v)])]);
 const rangeUrl = (query, start, end) => `${DEMO_URL}/api/v1/query_range?${new URLSearchParams({ query, start, end, step: '5s' })}`;
@@ -34,7 +35,7 @@ test('at the moment the engine recorded, the bundled store answers as its demo s
   ]);
 });
 
-test('each of the six hours has its own outage, in progress at the moment asked about, and the next six repeat them', async () => {
+test('each hour has an outage in progress that spread to other services, never the last hour\'s, and six hours later it repeats', async () => {
   const roots = [];
   for (const at of MOMENTS) {
     const inc = readDoc(await readStore(STORE, at, demoGet(at)));
@@ -42,9 +43,14 @@ test('each of the six hours has its own outage, in progress at the moment asked 
     assert.notEqual(inc.alarm, null, `${root} ${fault}`);
     assert.ok(SERVICES.includes(root) && ['latency', 'errors', 'cpu', 'memory'].includes(fault));
     assert.deepEqual(demoTruth(at + 6 * HOUR), { root, fault });
+    // a practice incident shows the cause told apart from what depends on it, so there must be something that does
+    const { abnormal, explained } = blastRadius(inc, root);
+    assert.ok(explained.length > 1, `${root}'s outage reached no other service`);
+    assert.deepEqual(explained, abnormal);
+    assert.notEqual(demoTruth(at + HOUR).root, root);
     roots.push(root);
   }
-  assert.equal(new Set(roots).size, 6);
+  assert.deepEqual(roots, ['cache', 'payment', 'cache', 'payment', 'recommend', 'email']);
 });
 
 test('rolling back the root stops every demo outage; rolling back any other service never does', async () => {

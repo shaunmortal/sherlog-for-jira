@@ -190,7 +190,7 @@ the first look and costs no model call; the resolve gate treats it as a hand-ove
   stops a run, the panel and comment also say to investigate again with the time it started.
 - **Limits.** Designed and checked on RE2 alone. On RE3's 81 outages (code-level faults, as the app reads them) it
   stops 14, with no truth in this repository to say how many were right; on the simulator's 176 outages, the
-  demo store's shop, 3; on the demo store's six outages and the sample, none. The held-out quiet windows' telemetry
+  demo store's shop, 3; on the demo store's outages and the sample, none. The held-out quiet windows' telemetry
   is not committed (its size): of these records, theirs are the only ones CI cannot recompute.
 
 ## A guard on "very likely": measured, and not shipped
@@ -258,7 +258,7 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
 |---|---:|---:|
 | RCAEval RE2, real recordings, nothing fixed: each outage 3 minutes on | **0 of 241** | none recorded |
 | A real running system: real rollbacks of a wrong service, and of the culprit | **0 of 10** | 11 of 29 |
-| Sherlog's demo store, simulated: each outage rolled back at each service | 0 of 60 | 0 of 6 |
+| Sherlog's demo store, simulated: each outage rolled back at each service | 0 of 40 | 0 of 4 |
 
 - **RE2** has no recovery to check: its recordings end 12 minutes after each fault began, and no fault that clearly
   showed ended before that. So each of the 252 outages was checked again on the 10 minutes ending 3 minutes after
@@ -298,7 +298,7 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
     any CPU or memory still up once latency and errors end; this one asks more, for windows like those 19.
 - **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
   without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
-  the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 60 holds by construction.
+  the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 40 holds by construction.
 
 ## Check every number here, in this repository, with no API key
 

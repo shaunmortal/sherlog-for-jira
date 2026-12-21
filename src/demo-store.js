@@ -1,7 +1,7 @@
-// Sherlog's demo store, bundled in the app: six hours of the engine's own demo outages (demoprom.py), written by
+// Sherlog's demo store, bundled in the app: four hours of the engine's own demo outages (demoprom.py), written by
 // scripts/import-demo-store.py into src/samples/demo-outages.js. A demo incident is read, told its truth and has its
 // fix checked here, inside Atlassian, as the engine's demo store answers them, with no request to any host.
-// Each hour has its own outage (the six take turns), always in progress at the moment asked about: its last tick at
+// Each hour has an outage (they take TURNS), always in progress at the moment asked about: its last tick at
 // `at`. As a team's store does, it answers query_range for its four metrics and two instant queries: who calls whom
 // (a service-graph metric) and when each service's ReplicaSets were created (kube-state-metrics).
 import DATA from './samples/demo-outages.js';
@@ -12,7 +12,10 @@ import { DEMO_URL } from './settings.js';
 const HOUR_SECONDS = 3600;
 const LAST = WINDOW_TICKS - 1;
 
-const outageAt = (at) => DATA.outages[Math.floor(at / HOUR_SECONDS) % DATA.outages.length];
+// Which bundled outage each hour serves, counted from 00:00 UTC: never the last hour's, and each reaches other services
+const TURNS = [0, 1, 0, 1, 2, 3];
+
+const outageAt = (at) => DATA.outages[TURNS[Math.floor(at / HOUR_SECONDS) % TURNS.length]];
 
 /** What the demo broke for the outage at `at`: shown after an investigation, never to the agent. */
 export function demoTruth(at) {

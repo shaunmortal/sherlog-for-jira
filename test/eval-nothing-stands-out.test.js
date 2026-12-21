@@ -63,7 +63,7 @@ test('no alarm, nothing to say: the run already ends there', () => {
   assert.equal(nothingStandsOut(inc), null);
 });
 
-test("the demo store's six outages and the sample always stand out, so a demo never ends there, nor is said outside its record", async () => {
+test("the demo store's outages and the sample always stand out, so a demo never ends there, nor is said outside its record", async () => {
   for (let hour = 0; hour < 6; hour += 1) {
     const at = 1_765_000_000 + hour * 3600;
     const inc = readDoc(await fetchDocument({ url: DEMO_URL, queries: DEMO_QUERIES, simulated: true }, at, demoGet(at)));
