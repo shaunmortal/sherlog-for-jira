@@ -364,8 +364,12 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   rollback that stops the outage is not of the service Sherlog named, Sherlog says so of itself: that fix check counts
   its answer as wrong, in the panel, the review and **Accuracy here**. On the demo store, simulated: after each of the
   40 wrong rollbacks, the rollback of the service it pointed at then stopped the outage in 40 of 40, which holds by
-  construction once it points at the root. On a real system the chain is as good as where the check points (the
-  figures above): it is not measured end to end on a real running system.
+  construction once it points at the root. On a real running system the chain is on record in the lab's 10 outages
+  where a wrong service was rolled back first: the check pointed at the culprit in 10 of 10, and in 9 the culprit was
+  then rolled back for real (one recording ends before it). After those 9 the check said verified in 2; in 5 it said
+  the symptoms had stopped, with only the memory or CPU of the lab's decoy still up; in 2 it said neither (the decoy's
+  memory in one, every service's CPU in the other). The lab made those rollbacks in its own fixed order, the culprit
+  last: no click in the app chose them, and 10 outages are few.
 - **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
   without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
   the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 40 holds by construction.

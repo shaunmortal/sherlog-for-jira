@@ -22,7 +22,7 @@ import { fixture, records } from './recorded.mjs';
 import { fold, load } from './score.mjs';
 
 const HOUR_SECONDS = 3600;
-const row = (id, rolledBack, cause, found) => ({ case_id: id, rolled_back: rolledBack, cause, cleared: found.cleared, next: found.next ?? null });
+const row = (id, rolledBack, cause, found) => ({ case_id: id, rolled_back: rolledBack, cause, cleared: found.cleared, partly: !!found.partly, next: found.next ?? null });
 
 /** Every real rollback in the lab, each checked on the 10 minutes ending 2 minutes after it. */
 export async function labRows(outages = fixture(LAB_FIXTURE)) {
@@ -32,6 +32,27 @@ export async function labRows(outages = fixture(LAB_FIXTURE)) {
     for (const { service, end } of outage.tests) rows.push(row(id, service, outage.culprit, await fixOf(cut(WINDOW_TICKS - 1), cut(end), LAB_FROM, service)));
   }
   return rows;
+}
+
+/** The chain on the lab's real rollbacks (labRows): the outages where a service that was not the culprit was rolled
+    back first, for real. `pointed`: the check after it named the culprit; `made`: the culprit was then rolled back for
+    real, on the same recording; of those, `cleared`: the check said the outage had stopped, `partly`: it said the
+    symptoms had stopped with a reading still up, `held`: neither. The lab made the rollbacks in its own fixed order,
+    the culprit last: no click in the app chose them. */
+export function labChains(rows) {
+  const outages = new Map();
+  for (const r of rows) outages.set(r.case_id, [...(outages.get(r.case_id) ?? []), r]);
+  const chains = { wrong: 0, pointed: 0, made: 0, cleared: 0, partly: 0, held: 0 };
+  for (const [first, ...later] of outages.values()) {
+    if (first.rolled_back === first.cause) continue;
+    chains.wrong += 1;
+    if (first.next?.next === first.cause) chains.pointed += 1;
+    const fix = later.find((r) => r.rolled_back === r.cause);
+    if (!fix) continue;
+    chains.made += 1;
+    chains[fix.cleared ? 'cleared' : fix.partly ? 'partly' : 'held'] += 1;
+  }
+  return chains;
 }
 
 /** Every demo outage with every service rolled back, through the app's own replay. */
@@ -94,6 +115,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`${name}: of ${wrong.of} rollbacks of a service that was not the cause, it pointed at the cause in ${wrong.cause}, at another service in `
       + `${wrong.another}, at none in ${wrong.none}; of ${right.of} of the cause itself that did not clear, it named another service in ${right.another}`);
   }
+  const real = labChains(await labRows());
+  console.log(`lab, the chain: of ${real.wrong} outages with a wrong service rolled back first, the check pointed at the culprit in ${real.pointed}; the culprit was then rolled back in `
+    + `${real.made}: the check said stopped after ${real.cleared}, symptoms stopped after ${real.partly}, neither after ${real.held}`);
   const chains = await demoChains();
   console.log(`demo store, the chain: of ${chains.wrong} wrong rollbacks, the check pointed somewhere in ${chains.pointed}, and the next rollback stopped the outage in ${chains.stopped}`);
 }

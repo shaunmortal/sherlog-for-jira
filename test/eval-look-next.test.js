@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { demoChains, demoRows, figures, labRows, re2Rows } from '../eval/look-next.mjs';
+import { demoChains, demoRows, figures, labChains, labRows, re2Rows } from '../eval/look-next.mjs';
 
 const docs = ['README.md', 'docs/ACCURACY.md'].map((path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' ')).join(' ');
 const says = (text) => assert.ok(docs.includes(text), `the README or docs/ACCURACY.md should say "${text}"`);
@@ -14,6 +14,12 @@ test('after a real rollback of a wrong service, the fix check points at the culp
   says(`after the ${lab.wrong.of} real rollbacks of a wrong service, it pointed at the culprit in ${lab.wrong.cause} of ${lab.wrong.of}`);
   says(`[${lab.wrong.cause} of ${lab.wrong.of} real wrong rollbacks]`);
   says(`after ${lab.right.another} of the ${lab.right.of} real fixes the check did not clear, it named the service whose memory was still up`);
+  // the chain on the same real recordings: a wrong service rolled back first, then the culprit
+  const real = labChains(await labRows());
+  assert.deepEqual(real, { wrong: 10, pointed: 10, made: 9, cleared: 2, partly: 5, held: 2 });
+  says(`the lab's ${real.wrong} outages where a wrong service was rolled back first: the check pointed at the culprit in ${real.pointed} of ${real.wrong}, and in ${real.made} the culprit was then rolled back for real`);
+  says(`After those ${real.made} the check said verified in ${real.cleared}; in ${real.partly} it said the symptoms had stopped, with only the memory or CPU of the lab's decoy still up; in ${real.held} it said neither`);
+  says(`rolled back next, for real, in ${real.made} of those ${real.wrong}: the check said verified after ${real.cleared} and symptoms stopped after ${real.partly}`);
   const demo = figures(await demoRows());
   assert.deepEqual(demo, { wrong: { of: 40, cause: 40, another: 0, none: 0 }, right: { of: 0, another: 0 } });
   says(`at the root in ${demo.wrong.cause} of ${demo.wrong.of}`);
