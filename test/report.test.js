@@ -71,6 +71,14 @@ test('a verdict outside its measured record quotes no record: the comment, Rovo 
   const handed = { ...quiet, verdict: { ...quiet.verdict, answer: null, escalation: 'confidence 70% is below 80%',
     causes: [{ ...quiet.verdict.causes[0], confidence: 0.7 }] } };
   assert.equal(headline(handed), 'Handed to a person: the model was under 80% sure, so Sherlog names no cause. Look at payments first: unsure (the model said 70%).');
+  // careful on this site (src/careful.js): a hand-over the higher bar made says why the bar is higher; any other says nothing of it
+  const careful = { since: 'INC-9', right: 1, need: 3 };
+  const raised = { ...handed, careful, verdict: { ...handed.verdict, escalation: 'confidence 82% is below 85%', causes: [{ ...handed.verdict.causes[0], confidence: 0.82 }] } };
+  const why = 'Handed to a person: the model was under 85% sure, so Sherlog names no cause. It asks for 85%, not 80%, on this site since its answer '
+    + 'on INC-9 was judged wrong, until 3 of its answers here are judged right (1 so far).';
+  assert.ok(headline(raised).startsWith(`${why} Look at payments first: `), headline(raised));
+  assert.ok(texts(toAdf(raised)).join('').includes(why));
+  assert.equal(headline({ ...handed, careful }), headline(handed));
   assert.equal(toText(handed).split('\n').filter((l) => l === OUTSIDE_RECORD).length, 1);
   const nothing = { ...quiet, verdict: { causes: [], nothing: { why: 'calm', service: 'db', metric: 'memory', z: 20 } } };
   assert.ok(!toText(nothing).includes(OUTSIDE_RECORD)); // no suspect named, so no record to quote

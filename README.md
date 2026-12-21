@@ -21,7 +21,7 @@ The gap in the first column alone could be chance (p = 0.064); the second column
 Claude agent, published methods and Atlassian's own Incident Command Center: [How it compares](#how-it-compares).
 
 1. **It names the service that broke**, and the deploy to roll back. Plain code checks every reading it cites.
-2. **It says why not the others**, or that it is not sure, and hands the incident to a person.
+2. **It says why not the others**, or that it is not sure, and hands the incident to a person. Once an answer of its own is judged wrong on your site, it [raises its own bar there](docs/ACCURACY.md#when-sherlog-answers-and-when-it-hands-over).
 3. **It files the rollback request**, and signs, before the rollback, what fixed will look like. It never changes your systems.
 4. **It checks the fix** by reading the monitoring again. If the outage goes on, it says what the rollback showed and where to look next, and one click requests that rollback.
 

@@ -2,6 +2,7 @@
 // are out of, and one row per issue. Plain values only, so this is tested without Forge.
 
 import { needsFixCheck } from './gate.js';
+import { OWN_KINDS, RIGHT_TO_RELAX, carefulNote } from './careful.js';
 import { sureFor, unproven } from './frontend/verdict-words.js';
 
 const LAB = new Set(['drill', 'moriarty']);
@@ -45,6 +46,7 @@ export function slim(key, run) {
     fixCheck: run.fixCheck ?? null,
     ...(run.tried?.length ? { tried: run.tried.map(({ service }) => ({ service })) } : {}), // earlier rollbacks that did not stop it
     rollbackRequested: !!run.rollbackKey, // that the team asked for it, not the request's key
+    ...(run.wrongBefore ? { wrongBefore: run.wrongBefore } : {}), // an answer judged wrong that this run replaced (start.js)
   };
 }
 
@@ -68,6 +70,28 @@ function byFix(run) {
   const root = rootOf(run);
   if ((run.tried ?? []).some((t) => t.service === root) || (fix && !fix.cleared && !fix.partly && !fix.named)) return false;
   return fix?.cleared ? !fix.named : null;
+}
+
+/** An answer Sherlog named by itself from the team's telemetry; one handed to a person is nobody's answer to judge. */
+const isOwn = (run) => !run.demo && OWN_KINDS.includes(run.kind) && !!run.verdict?.answer;
+
+/** The time of a wrong answer of Sherlog's own that `run` (slimmed) leaves behind when a newer run takes its place on
+    the work item: its own when it was judged wrong, else the one it was carrying. The newer run keeps it as
+    `wrongBefore` (src/start.js), so investigating that incident again does not make the site forget the answer. A
+    right answer replaced the same way is not carried: that only keeps Sherlog careful for longer. */
+export const wrongLeftBy = (run) => (isOwn(run) && judgementOf(run)?.right === false ? run.updatedAt : run.wrongBefore) ?? null;
+
+/** Whether Sherlog is being careful on this site (src/careful.js): {since, right, need} when the newest of its own
+    answers judged wrong (on `since`) has fewer than RIGHT_TO_RELAX judged right after it, else null. Each is timed by
+    its run's last save, which the judgement itself is. */
+export function carefulOf(runs) {
+  const judged = runs.flatMap((run) => {
+    const own = isOwn(run) ? judgementOf(run) : null;
+    return [...(own ? [{ at: run.updatedAt, right: own.right, issueKey: run.issueKey }] : []),
+      ...(run.wrongBefore ? [{ at: run.wrongBefore, right: false, issueKey: run.issueKey }] : [])];
+  }).sort((a, b) => b.at - a.at);
+  const wrong = judged.findIndex((j) => !j.right); // newest first, so as many were judged right since
+  return wrong >= 0 && wrong < RIGHT_TO_RELAX ? { since: judged[wrong].issueKey, right: wrong, need: RIGHT_TO_RELAX } : null;
 }
 
 /** Totals over finished runs; each count comes with what it is out of. */
@@ -95,6 +119,7 @@ export function summarize(runs) {
     judgedRight: judged.filter((j) => j.right).length,
     judgedBy: { team: judgedBy('team'), fix: judgedBy('fix'), rollback: judgedBy('rollback') },
     rollbacksRequested: done.filter((r) => r.rollbackRequested).length,
+    careful: carefulOf(runs),
   };
 }
 
@@ -183,7 +208,8 @@ function speedTile(runs) {
 const handOverTile = (t) => ({ label: 'Handed to a person', value: `${t.handedOver} of ${t.finished}`,
   brief: `Named the cause on its own in ${t.answered}`,
   detail: `Sherlog named the cause on its own in ${t.answered}${t.nothingStoodOut ? `; nothing stood out in ${t.nothingStoodOut}` : ''}. `
-    + 'It hands over when under 80% sure, or when its evidence fails the check.' });
+    + (t.careful ? `${carefulNote(t.careful)} It also hands over when its evidence fails the check.`
+      : 'It hands over when under 80% sure, or when its evidence fails the check.') });
 
 function fixTile(t) {
   const label = 'Fixes verified';

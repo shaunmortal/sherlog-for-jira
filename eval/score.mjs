@@ -1,6 +1,7 @@
 // Every accuracy figure the README and docs/ACCURACY.md state, recomputed from the committed records in eval/records (no telemetry, no
 // model calls). A case counts as right when the method's first suspect is one of its true causes.
 import { existsSync, readFileSync } from 'node:fs';
+import { CAREFUL_BAR } from '../src/careful.js';
 
 const DIR = new URL('./records/', import.meta.url);
 export const load = (name) => readFileSync(new URL(name, DIR), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -67,6 +68,20 @@ function appPath(rows, truth) {
     ruleWrong: rows.length - ac1(rows, truth, rule).right,
     vsRule: paired(rows, rows.map((r) => ({ case_id: r.case_id, top: rule(r) })), truth),
   };
+}
+
+/** What the higher bar of src/careful.js does on the 252 outages on the app's own path: the answers Sherlog gave on its
+    own and how many were wrong, and of those the ones the model was at least CAREFUL_BAR sure of (`kept`: what it would
+    still answer while careful, the rest going to a person with the first suspect). From metrics with the call graph,
+    and with Loki's logs. A filter on the recorded verdicts: no outage was run again. */
+export function barFigures(truth = truthOf(folded(load('re2-truth.jsonl')))) {
+  const wrong = (rows) => rows.filter((r) => !truth.get(r.case_id).has(r.answer)).length;
+  const split = (rows) => {
+    const answered = rows.filter((r) => r.answer);
+    const kept = answered.filter((r) => r.confidence >= CAREFUL_BAR);
+    return { answered: answered.length, wrong: wrong(answered), kept: kept.length, keptWrong: wrong(kept) };
+  };
+  return { metrics: split(folded(load('re2-app-path.jsonl')).filter((r) => r.graph === true)), logs: split(folded(load('re2-app-path-logs.jsonl'))) };
 }
 
 /** What each run cost at the models' list prices (USD), as the engine of record metered it. */

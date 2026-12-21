@@ -68,7 +68,7 @@ mock.module('@forge/api', {
 });
 
 const index = await import('../src/index.js');
-const { REPLACED } = await import('../src/shared.js');
+const { REPLACED, saveRun } = await import('../src/shared.js');
 const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, context: { cloudId: 'c1', extension: { issue: { key: issue } } } });
 const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 const quiet = (t) => { t.mock.method(console, 'error', () => {}); t.mock.method(console, 'log', () => {}); };
@@ -94,9 +94,9 @@ function answering(...routes) {
 const uses = (...tools) => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '',
   tool_calls: tools.map(([name, args], i) => ({ id: `u${i}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) } }] });
 /** A model that reads one metric of `service`, then names it the cause, citing that call. */
-function modelNaming(service, metric = 'latency_ms') {
+function modelNaming(service, metric = 'latency_ms', confidence = 0.9) {
   const script = [uses(['get_metric', { service, metric }]), uses(['submit_ranking', { ticket_note: 'n', customer_update: 'u',
-    causes: [{ service, fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }] }])];
+    causes: [{ service, fault_type: 'latency', reason: 'r', confidence, evidence: ['c1'] }] }])];
   return async () => script.shift();
 }
 
@@ -129,6 +129,29 @@ test('an attached file is investigated inside Atlassian; one Jira will not give,
   };
   const done = await runOn(ok(SAMPLE));
   assert.deepEqual([done.phase, done.kind, done.verdict.answer, done.commented], ['done', 'upload', 'cache', true]);
+  // an answer of Sherlog's own on this site was judged wrong: the next run from the team's telemetry is held to 85%
+  await saveRun('INC-4', { ...DONE, feedback: { right: false, cause: 'db' } });
+  const careful = async (confidence) => {
+    queued('INC-5', 'U', 'upload');
+    answering(['/attachment/content/42', () => ok(SAMPLE)], ['/comment', () => ok({}, 201)]);
+    llm = modelNaming('cache', 'latency_ms', confidence);
+    await index.runJob(job('INC-5', 'U', { kind: 'upload', attachmentId: '42' }));
+    return store.get('run:INC-5');
+  };
+  const held = await careful(0.82);
+  assert.deepEqual([held.verdict.answer, held.verdict.escalation, held.careful], [undefined, 'confidence 82% is below 85%', { since: 'INC-4', right: 0, need: 3 }]);
+  assert.equal((await careful(0.9)).verdict.answer, 'cache');
+  // investigating the incident it got wrong again does not make the site forget: the newer run carries the time of that answer
+  const judgedAt = store.get('run:INC-4').updatedAt;
+  answering(ADMIN, ['/comment', () => ok({}, 201)]);
+  const again = await call('start', { kind: 'sample' }, 'INC-4');
+  assert.deepEqual([again.phase, store.get('run:INC-4').wrongBefore], ['queued', judgedAt]);
+  llm = modelNaming('cache');
+  await index.runJob(job('INC-4', again.requestId, { kind: 'sample' }));
+  assert.deepEqual([store.get('run:INC-4').phase, store.get('run:INC-4').wrongBefore], ['done', judgedAt]);
+  assert.deepEqual((await careful(0.82)).careful, { since: 'INC-4', right: 0, need: 3 });
+  store.delete('run:INC-4');
+  assert.deepEqual([(await careful(0.82)).verdict.answer, store.get('run:INC-5').careful], ['cache', undefined]); // and at its usual bar it stands
   const refused = await runOn(ok({}, 404));
   assert.deepEqual([refused.phase, refused.error], ['failed', 'Could not read the attachment (Jira answered 404).']);
   const garbled = await runOn({ ok: true, status: 200, text: async () => '<html>not json</html>' });

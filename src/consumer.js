@@ -7,6 +7,8 @@ import { runDrill, runLocal, runStore } from './run.js';
 import { LlmUnavailable, modelsFrom } from './engine/agent.js';
 import SAMPLE from './samples/checkout-outage.js';
 import { toAdf } from './report.js';
+import { carefulOf } from './dashboard.js';
+import { storedRuns } from './dashboard-page.js';
 import { demoGet, demoTruth } from './demo-store.js';
 import { LOCAL_KINDS } from './start.js';
 import { note, said, verdictData } from './record.js';
@@ -17,6 +19,13 @@ class Superseded extends Error {}
 const THEIRS = ['feedback', 'rollbackKey', 'rollbackOf', 'tried', 'expected', 'expectedEntry', 'fixCheck', 'pirUrl'];
 const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
+
+/** Whether Sherlog is being careful on this site (src/careful.js), from how its answers here were judged. A failure
+    to read them is logged and never fails the run: it then runs at its usual bar. */
+const carefulNow = () => storedRuns().then(carefulOf).catch((err) => {
+  console.error('sherlog could not read how its answers were judged', err);
+  return null;
+});
 
 /** An internal comment (never shown to JSM customers) with the verdict and its proof. */
 async function addComment(issueKey, state) {
@@ -65,7 +74,8 @@ export async function runJob(event) {
     // in that moment stays
     const theirs = Object.fromEntries(THEIRS.filter((field) => kept[field] != null).map((field) => [field, kept[field]]));
     // a run on the demo store stays one in every state, waiting and failed too: nothing then says "your monitoring"
-    await saveRun(issueKey, { ...theirs, ...(current.demo ? { demo: true } : {}), ...state, requestId, by: current.by, updatedAt: Date.now() });
+    await saveRun(issueKey, { ...theirs, ...(current.demo ? { demo: true } : {}), ...(current.wrongBefore ? { wrongBefore: current.wrongBefore } : {}),
+      ...state, requestId, by: current.by, updatedAt: Date.now() });
   };
   let final;
   try {
@@ -76,11 +86,13 @@ export async function runJob(event) {
       // the demo store is bundled in the app: read, and its truth told, at the run's moment with no request to any host
       const get = store.demo ? demoGet(request.end) : getOf(connected);
       // started by automation from monitoring: a new incident, so its start is found from the store's alerts
-      final = await runStore(store, request.end, await claude(), get, demoTruth, save, clock, current.by === 'automation', !!request.anyway, lokiGet(lokiToken));
+      final = await runStore(store, request.end, await claude(), get, demoTruth, save, clock, current.by === 'automation', !!request.anyway, lokiGet(lokiToken),
+        store.demo ? null : await carefulNow());
     } else if (LOCAL_KINDS.has(request.kind)) {
       const doc = request.kind === 'sample' ? structuredClone(SAMPLE) : await readAttachment(request.attachmentId);
       // the file investigated is named on the run: a fix check from a file read after the rollback reads it again
-      final = await runLocal(doc, await claude(), save, clock, request.kind, request.kind === 'upload' ? { attachmentId: request.attachmentId } : {});
+      final = await runLocal(doc, await claude(), save, clock, request.kind, request.kind === 'upload' ? { attachmentId: request.attachmentId } : {},
+        request.kind === 'upload' ? { careful: await carefulNow() } : {});
     } else {
       final = await runDrill(sherlog(cloudId), { service: request.service, fault: request.fault, moriarty: request.kind === 'moriarty' }, save, clock);
     }

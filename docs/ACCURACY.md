@@ -136,6 +136,21 @@ the call to Claude Opus is lost with no status (a dropped connection) through tw
 goes to a person with its suspects and checked evidence, saying the stronger model could not be reached; only a run
 with no verdict at all says "investigation failed".
 
+**A higher bar after a wrong answer.** Once one of Sherlog's own answers on a site is judged wrong there, by the
+team's word or by the fix check after their rollback, it names a cause on its own only when the model is at least
+85% sure, until 3 of the answers it still gives there are judged right. An answer under that goes to a person with
+its first suspect, and says why the bar is higher ([`src/careful.js`](../src/careful.js)); it is not sent to the
+stronger model for a second try, so the figures below describe what ships. Investigating that incident again does
+not clear it. Only runs from the team's own
+monitoring or files count, and only they are held to it: never a demo, a drill or the sample outage. What that bar
+does is measured on the recorded verdicts: on the 252 outages from metrics, Sherlog answered 212 on its own and 6 were wrong; the model was at least 85% sure of 163 of those, and 1 was wrong.
+So the higher bar would have kept 5 of the 6 wrong answers from being given alone, and sent 49 more incidents to a
+person, 44 of them with the right first suspect. With Loki's logs: 213 answered and 6 wrong, against 157 and 1.
+The 85% is the band the panel already calls "very likely"; nothing was tuned to these figures, and no outage was
+run again for them. Not measured: whether a wrong answer on a site predicts another on the same site, since no team
+has run Sherlog long enough to tell. And a fix check that holds back after a real fix counts as a wrong answer
+here, until the team says the answer was right.
+
 ## When there is nothing to find
 
 Every case above is an outage whose cause is a service Sherlog can see. Two

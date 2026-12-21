@@ -12,6 +12,7 @@ import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf, rounded } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
+import { raiseBar } from './careful.js';
 import { readLogsWhole } from './loki.js';
 import { LAG_SECONDS, datadogDocument, deployOfDatadog, readDatadog, readDatadogSeries, settled } from './datadog.js';
 import { REQUESTS, nothingStandsOut, quietLastMinute } from './nothing-stands-out.js';
@@ -245,7 +246,7 @@ function deployFor(store, verdict, began, end, get) {
     request to investigate anyway, which such a run then keeps. A run whose last minute read shows no service's
     latency or error rate abnormal is marked `quietLastMinute` from its start: what "how sure" has meant was measured
     on outages that show there, so its verdict says it is outside that record (src/calibration.js OUTSIDE_RECORD). */
-export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet = false, anyway = false } = {}) {
+export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet = false, anyway = false, careful = null } = {}) {
   const inc = incidentOf(doc, extra.onset?.guard, extra.logs?.from);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
   const nothing = quiet ? nothingStandsOut(inc) : null;
@@ -253,7 +254,7 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
   // on the finished run beside the verdict that agreed with it or overruled it (what is kept: src/evidence.js)
   /** @type {Record<string, any>} the run as it is saved: fields are added as it goes */
   let state = { kind, phase: 'investigating', ...extra, firstLook: firstLookOf(inc), ...(quietLastMinute(inc) ? { quietLastMinute: true } : {}),
-    ...(nothing && anyway ? { anyway } : {}) };
+    ...(nothing && anyway ? { anyway } : {}), ...(careful ? { careful } : {}) };
   if (nothing && !anyway) {
     state = { ...state, phase: 'done', verdict: { causes: [], nothing } };
     await save(state);
@@ -281,7 +282,9 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
     return ask(request);
   };
   // chat.models: the Claude models consumer.js chose from Forge LLMs' list (modelsFrom); the pinned ones without it
-  const events = await investigateAuto(inc, timed, (e) => { seen = [...seen, e]; }, chat.models).catch((err) => { throw stopped ?? err; });
+  // `careful`: an answer of Sherlog's own was judged wrong on this site, so it asks more of itself here (src/careful.js)
+  const events = await investigateAuto(inc, timed, (e) => { seen = [...seen, e]; }, chat.models, careful ? raiseBar : undefined)
+    .catch((err) => { throw stopped ?? err; });
   const verdict = summarizeVerdict(events.find((e) => e.type === 'verdict'));
   const reading = readingOf(inc, verdict?.answer); // the root cause's worst reading, outlined for the chart
   state = { ...state, phase: 'done', verdict, handoffs: handoffsOf(events), trail: trailOf(events), ...(reading ? { reading } : {}) };
@@ -299,7 +302,7 @@ export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet
     a Loki in settings (never the demo store's), its log lines are read too, through `getLogs` (withLogs). Datadog
     (src/datadog.js) is read once its points for the 10 minutes are in; its monitors are not read, nor a call graph
     looked for: it has the one its settings give, or none. */
-export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false, getLogs = get) {
+export async function runStore(store, end, chat, get, truthOf, save, clock, findOnset = false, anyway = false, getLogs = get, careful = null) {
   // the demo store has no alerts
   const onset = findOnset && !store.demo ? (store.datadog ? fromCreation(end, 'datadog') : await onsetOf(store.url, end, get)) : null;
   const readEnd = onset ? windowEnd((end - onset.at) / 60, end) ?? end : end;
@@ -309,7 +312,7 @@ export async function runStore(store, end, chat, get, truthOf, save, clock, find
   const logs = await withLogs(store.demo ? {} : store, found ? withGraph(read, found.calls) : read, onset?.guard, readEnd, getLogs, clock);
   const doc = logs.doc;
   let state = await runLocal(doc, chat, save, clock, 'monitoring', { demo: !!store.demo, end: readEnd, ...(onset ? { onset } : {}),
-    ...(found ? { graph: foundSummary(found) } : {}), ...(logs.said ? { logs: logs.said } : {}) }, { quiet: store.nothingStandsOut === true, anyway });
+    ...(found ? { graph: foundSummary(found) } : {}), ...(logs.said ? { logs: logs.said } : {}) }, { quiet: store.nothingStandsOut === true, anyway, careful: store.demo ? null : careful });
   // when the outage began is kept: the panel asks Teamwork Graph, as the person, about deploys before it (src/teamwork-graph.js)
   const began = beganAt(incidentOf(doc, onset?.guard).alarm, readEnd);
   const deploy = await deployFor(store, state.verdict, began, readEnd, get);

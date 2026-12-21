@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarize, toRow, slim, propertyOf, judgementOf, wilson, median, durationWords, verdictTimes, repeatCulprits, culpritLine,
+import { summarize, toRow, slim, propertyOf, judgementOf, carefulOf, wrongLeftBy, wilson, median, durationWords, verdictTimes, repeatCulprits, culpritLine,
   valueTiles, practiceLine, countLine, worldOf } from '../src/dashboard.js';
 
 const RUNS = [
@@ -22,10 +22,11 @@ test('the totals count only finished runs, and say what each number is out of', 
     finished: 4, running: 1, answered: 3, handedOver: 1, nothingStoodOut: 0,
     fixChecked: 0, fixVerified: 0, fixDemo: 0, fixPartly: 0, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
     judged: 4, judgedRight: 2, judgedBy: { team: 2, fix: 0, rollback: 2 }, rollbacksRequested: 0,
+    careful: { since: 'INC-5', right: 0, need: 3 }, // the team said its answer from their file was wrong
   });
   assert.deepEqual(summarize([]), {
     finished: 0, running: 0, answered: 0, handedOver: 0, nothingStoodOut: 0, fixChecked: 0, fixVerified: 0, fixDemo: 0, fixPartly: 0, duel: null,
-    truthKnown: 0, truthRight: 0, judged: 0, judgedRight: 0, judgedBy: { team: 0, fix: 0, rollback: 0 }, rollbacksRequested: 0,
+    truthKnown: 0, truthRight: 0, judged: 0, judgedRight: 0, judgedBy: { team: 0, fix: 0, rollback: 0 }, rollbacksRequested: 0, careful: null,
   });
 });
 
@@ -257,6 +258,27 @@ test('hand-overs: how many verdicts went to a person, against those Sherlog name
   const quiet = [...runs, team('A-4', { verdict: { answer: null, causes: [], nothing: true } })];
   assert.deepEqual(tilesOf(quiet)['Handed to a person'], ['1 of 4',
     'Sherlog named the cause on its own in 2; nothing stood out in 1. It hands over when under 80% sure, or when its evidence fails the check.']);
+  // careful (src/careful.js): the newest of its own answers judged wrong has fewer than 3 judged right after it
+  const wrong = team('A-5', { updatedAt: HOUR, feedback: { right: false } });
+  const rightAt = (n) => team(`B-${n}`, { updatedAt: HOUR + n, fixCheck: { cleared: true } });
+  assert.equal(carefulOf([team('A-1'), rightAt(1)]), null);
+  assert.deepEqual(carefulOf([wrong]), { since: 'A-5', right: 0, need: 3 });
+  assert.deepEqual(carefulOf([rightAt(2), team('A-1'), wrong, rightAt(1)]), { since: 'A-5', right: 2, need: 3 }); // unjudged ones count for nothing
+  assert.equal(carefulOf([wrong, rightAt(1), rightAt(2), rightAt(3)]), null); // three judged right since: its usual bar again
+  assert.deepEqual(carefulOf([wrong, rightAt(1), rightAt(2), rightAt(3), team('A-7', { updatedAt: 2 * HOUR, fixCheck: { cleared: false } })]),
+    { since: 'A-7', right: 0, need: 3 }); // and a fix check that found the outage still going starts it again
+  // investigated again, the run that replaced a wrong answer carries its time (`wrongBefore`, start.js): still counted, and still slimmed
+  const again = team('A-5', { updatedAt: 3 * HOUR, wrongBefore: HOUR });
+  assert.deepEqual([wrongLeftBy(wrong), wrongLeftBy(again), wrongLeftBy(rightAt(1)), wrongLeftBy({ ...wrong, demo: true })], [HOUR, HOUR, null, null]);
+  assert.deepEqual(carefulOf([again, rightAt(1)]), { since: 'A-5', right: 1, need: 3 });
+  assert.equal(carefulOf([again, rightAt(1), rightAt(2), rightAt(3)]), null);
+  assert.equal(slim('run:A-5', { kind: 'monitoring', phase: 'queued', wrongBefore: HOUR }).wrongBefore, HOUR);
+  // a demo, the sample outage, or a hand-over whose first suspect was wrong, is no answer of its own from the team's telemetry
+  assert.equal(carefulOf([{ ...wrong, demo: true }, { ...wrong, kind: 'sample' },
+    team('A-6', { verdict: { answer: null, causes: [{ service: 'cart' }] }, feedback: { right: false } })]), null);
+  assert.deepEqual(tilesOf([...runs, wrong])['Handed to a person'], ['1 of 4', 'Sherlog named the cause on its own in 3. For now it hands over when under 85% sure, '
+    + 'not 80%: its answer on A-5 was judged wrong, and it stays careful until 3 of its answers here are judged right (0 so far). '
+    + 'It also hands over when its evidence fails the check.']);
 });
 
 test('fixes verified after the team\'s rollback, and the rollbacks requested through Sherlog', () => {

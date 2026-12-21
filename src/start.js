@@ -4,7 +4,7 @@ import { kvs, Filter, FilterConditions } from '@forge/kvs';
 import { Queue } from '@forge/events';
 import { SherlogError } from './sherlog.js';
 import { RUNS_PER_HOUR, countRun } from './limits.js';
-import { slim } from './dashboard.js';
+import { slim, wrongLeftBy } from './dashboard.js';
 import { isDemoRun, isRealIncident } from './demo.js';
 import { GUARD_KEY, USAGE_KEY, historyKey, readRun, runKey, saveRun, typeAndLabels } from './shared.js';
 import { note } from './record.js';
@@ -131,8 +131,10 @@ export async function start(issueKey, cloudId, request, by) {
   // time (the concurrency key), and the consumer's requestId check lets only the run kept in storage go on
   await archive(issueKey, current);
   const requestId = crypto.randomUUID();
+  // an answer of Sherlog's own judged wrong here is not forgotten because the incident is investigated again (careful.js)
+  const wrongBefore = current ? wrongLeftBy(slim(runKey(issueKey), current)) : null;
   const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now(),
-    ...(clean.demoStore ? { demo: true } : {}) };
+    ...(clean.demoStore ? { demo: true } : {}), ...(wrongBefore ? { wrongBefore } : {}) };
   await saveRun(issueKey, queued);
   try {
     await queue.push({ body: { issueKey, cloudId, requestId, request: clean }, concurrency: { key: issueKey, limit: 1 } });

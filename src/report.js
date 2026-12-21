@@ -74,7 +74,7 @@ export function headline(state) {
   if (v.answer) return `Root cause: ${v.answer}${answerWords(state)}`;
   if (v.nothing) return `Nothing stands out: ${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`;
   const first = startWith(state);
-  return `Handed to a person: ${handoverWhy(v.escalation)}.${first ? ` Look at ${first.service} first: ${first.why}.` : ''}`;
+  return `Handed to a person: ${handoverWhy(v.escalation, state.careful)}.${first ? ` Look at ${first.service} first: ${first.why}.` : ''}`;
 }
 
 function rollbackLine(rb) {
@@ -248,7 +248,7 @@ export function toAdf(state) {
         + 'Sherlog read, investigate again there with the time it started.')));
   } else {
     const first = startWith(state);
-    content.push(panel('warning', para(strong('Handed to a person: '), text(`${handoverWhy(v.escalation)}.`)),
+    content.push(panel('warning', para(strong('Handed to a person: '), text(`${handoverWhy(v.escalation, state.careful)}.`)),
       ...(first ? [para(text('Look at '), code(first.service), text(` first: ${first.why}.`))] : [])));
   }
   if (outsideRecord(state)) content.push(panel('warning', para(text(OUTSIDE_RECORD))));

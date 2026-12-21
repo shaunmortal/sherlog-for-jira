@@ -2,7 +2,7 @@
 // and the sign-off that lets a person resolve without the fix check.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { MIN_REASON, checkResolve, cleanReason, gateMode, gateNotedKey, gateRefusedKey, needsFixCheck, signedOff, signoffKey } from './gate.js';
+import { MIN_REASON, checkResolve, cleanReason, gateMode, gateRefusedKey, needsFixCheck, signedOff, signoffKey } from './gate.js';
 import { GATE_SEEN_KEY, SOURCE_KEY, forShownRun, issueKeyOf, json, readRun } from './shared.js';
 import { note, said } from './record.js';
 
@@ -15,6 +15,9 @@ async function signerOf(issueKey, commentId) {
   if (!res.ok) throw new Error(`Jira answered ${res.status} for the sign-off's comment`);
   return (await res.json())?.author?.accountId ?? null;
 }
+
+/** The gate's last decision kept in the incident's record, so the same one is not kept again. */
+const gateNotedKey = (issueKey) => `gate-noted:${issueKey}`;
 
 /** Jira's validator: app storage only, never the issue property, which anyone who can edit the issue can change.
     Jira says who is resolving (`user.accountId`). Each run is noted for the settings page's "seen working", and its

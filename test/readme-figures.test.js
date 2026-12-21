@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CAP_BAR, CAP_VARIANTS, capFigures, figures, load, outsideFigures, STABILITY_RUNS } from '../eval/score.mjs';
+import { CAP_BAR, CAP_VARIANTS, barFigures, capFigures, figures, load, outsideFigures, STABILITY_RUNS } from '../eval/score.mjs';
 import { BANDS, METRICS_ONLY, OUTSIDE_RECORD, QUIET_WINDOWS } from '../src/calibration.js';
 import { MEASURED } from '../src/nothing-stands-out.js';
 import { measuredCost, plan as aiPlan } from '../eval/nothing-stands-out-ai.mjs';
@@ -74,6 +74,13 @@ test('the README figures for the app\'s own monitoring path are what its records
   says(`With the call graph it answered ${graph.answered} on its own and ${graph.rightWhenAnswered} were right (the rule was right on ${graph.ruleWhenAnswered} of those ${graph.answered}); without, it answered ${noGraph.answered} and ${noGraph.rightWhenAnswered} were right (the rule ${noGraph.ruleWhenAnswered})`);
   const { high, mid } = f.re2.appPathBands;
   says(`right ${high[0]} times in ${high[1]} at "very likely" and ${mid[0]} in ${mid[1]} at "likely"`);
+  // the higher bar after a wrong answer (src/careful.js): what it would have kept, from the same records
+  const { metrics: m, logs: l } = barFigures();
+  assert.deepEqual([m.answered, m.wrong], [graph.answered, graph.wrongAlone]);
+  says(`Sherlog answered ${m.answered} on its own and ${m.wrong} were wrong; the model was at least 85% sure of ${m.kept} of those, and ${m.keptWrong} was wrong.`);
+  says(`kept ${m.wrong - m.keptWrong} of the ${m.wrong} wrong answers from being given alone, and sent ${m.answered - m.kept} more incidents to a person, `
+    + `${m.answered - m.kept - (m.wrong - m.keptWrong)} of them with the right first suspect`);
+  says(`With Loki's logs: ${l.answered} answered and ${l.wrong} wrong, against ${l.kept} and ${l.keptWrong}.`);
 });
 
 test("the README figures for the app's path with Loki's logs are what its records give", () => {

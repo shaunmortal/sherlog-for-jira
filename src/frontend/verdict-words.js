@@ -3,6 +3,7 @@
 // this is tested without Forge.
 
 import { sureWords } from '../calibration.js';
+import { carefulWhy, raised } from '../careful.js';
 import { deployedWhen } from '../deploys.js';
 import { CALM_Z, MEASURED, WEAK_Z } from '../nothing-stands-out.js';
 import { canRequestRollback } from '../rollback.js';
@@ -154,7 +155,10 @@ const HANDOVER = [ // the engine's reasons (escalation in src/engine/tools.js)
 ];
 
 /** Why Sherlog handed the incident to a person, in plain words and lower-case, to follow "Handed to a person:". */
-export const handoverWhy = (escalation) => reword(HANDOVER, String(escalation || 'no verified answer'));
+export function handoverWhy(escalation, careful = null) {
+  const why = reword(HANDOVER, String(escalation || 'no verified answer'));
+  return careful && raised(escalation) ? `${why}. ${carefulWhy(careful)}` : why;
+}
 
 // --- nothing stands out (src/nothing-stands-out.js): the alarm fired, but its readings look like a quiet window's ---
 
@@ -202,7 +206,7 @@ export function decisionOf(run) {
   const rules = rulesInstead(run);
   const first = rules ? ` Look at ${rules} first: ${RULES_FIRST}.` : top ? ` Look at ${top.service} first${deployed(top.service)}.` : '';
   return { cause: 'Handed to a person', sure: top ? `${top.service}: ${words}` : null, words,
-    why: `${sentence(handoverWhy(v.escalation))}.${first}` };
+    why: `${sentence(handoverWhy(v.escalation, run.careful))}.${first}` };
 }
 
 /** "get_metric(payments, latency_ms)" as its name and arguments. */

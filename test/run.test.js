@@ -117,9 +117,9 @@ const parity = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', 
 const SAMPLE = parity.incidents.sample.doc;
 const DEMO = parity.stores['demo-store'];
 const toolCall = (name, args) => ({ id: `t${name}`, type: 'function', function: { name, arguments: JSON.stringify(args) } });
-const answering = (service, metric = 'latency_ms') => {
+const answering = (service, metric = 'latency_ms', confidence = 0.9) => {
   const script = [[toolCall('get_metric', { service, metric })],
-    [toolCall('submit_ranking', { causes: [{ service, fault_type: 'latency', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
+    [toolCall('submit_ranking', { causes: [{ service, fault_type: 'latency', reason: 'r', confidence, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
   return async () => ({ choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] });
 };
 const recorded = (store) => async (url) => store.answers[new URL(url).searchParams.get('query')];
@@ -141,6 +141,18 @@ test('a file is investigated inside Atlassian: progress, then a verdict with its
   assert.equal(final.verdict.answer, 'cache');
   assert.equal(final.verdict.causes[0].fault, 'latency');
   assert.deepEqual(final.trail.map((t) => t.id), ['c0', 'c1']);
+  // careful on this site (src/careful.js): an answer the model was under 85% sure of goes to a person with its first
+  // suspect, as any hand-over does; one at 85% or more stands, and so does the same answer at Sherlog's usual bar
+  const careful = { since: 'INC-9', right: 1, need: 3 };
+  const none = async () => {};
+  const held = await runLocal(structuredClone(SAMPLE), answering('cache', 'latency_ms', 0.82), none, clock(), 'upload', {}, { careful });
+  assert.deepEqual([held.verdict.answer, held.verdict.escalation, held.verdict.causes[0].service, held.careful],
+    [undefined, 'confidence 82% is below 85%', 'cache', careful]); // no answer, as on any hand-over
+  assert.deepEqual([held.verdict.why_not, held.verdict.spread, held.verdict.blast], [undefined, undefined, undefined]);
+  assert.ok(final.verdict.blast, 'an answer gets those checks');
+  assert.equal((await runLocal(structuredClone(SAMPLE), answering('cache'), none, clock(), 'upload', {}, { careful })).verdict.answer, 'cache');
+  const usual = await runLocal(structuredClone(SAMPLE), answering('cache', 'latency_ms', 0.82), none, clock(), 'upload');
+  assert.deepEqual([usual.verdict.answer, usual.careful], ['cache', undefined]);
 });
 
 test("a run uses the models the chat carries (consumer.js chooses them from Forge LLMs' list)", async () => {

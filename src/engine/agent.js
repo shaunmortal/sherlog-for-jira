@@ -153,9 +153,12 @@ const failed = (verdict) => verdict.escalation?.startsWith(FAILED);
     person, its suspects and checked evidence kept, never its answer on its own: `unreached` names the model. Only
     with no verdict at all does the run say the investigation failed. The engine of record's auto route has no such
     branch; parity holds, as it compares the tools, checks, verdicts and hand-over rule, and no replayed run fails.
+    `review` sees the finished verdict before those checks and may hand it to a person (the app's higher bar on a site,
+    src/careful.js); the engine of record has no such step, and with none given the verdict is as the route left it.
     @param {(event: object) => void} [onEvent]
-    @param {{ cheap: string, strong: string }} [models] modelsFrom's choice */
-export async function investigateAuto(inc, chat, onEvent = () => {}, models = { cheap: CHEAP, strong: STRONG }) {
+    @param {{ cheap: string, strong: string }} [models] modelsFrom's choice
+    @param {(verdict: any) => any} [review] */
+export async function investigateAuto(inc, chat, onEvent = () => {}, models = { cheap: CHEAP, strong: STRONG }, review = (v) => v) {
   const { cheap, strong } = models;
   const events = [];
   const emit = (event) => {
@@ -176,6 +179,7 @@ export async function investigateAuto(inc, chat, onEvent = () => {}, models = { 
       ? { ...first, answer: null, escalation: UNREACHED, route: [cheap, strong], unreached: strong }
       : { ...second, route: [cheap, strong], first_usage: first.usage };
   }
+  verdict = review(verdict);
   // log lines written to steer the investigation, taken out before it began (shield.js)
   const checked = { update_flags: updateFlags(verdict.customer_update, inc.services), tampering: report(inc.logs) };
   if (verdict.answer) {
