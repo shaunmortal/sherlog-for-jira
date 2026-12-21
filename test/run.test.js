@@ -505,6 +505,23 @@ test("with a Loki in settings, a run reads each service's warning and error line
   assert.doesNotMatch(JSON.stringify(final), /out of memory|heap/); // what is kept quotes no log line of its own
 });
 
+test("lines from a Loki answer that begins after the healthy minutes are no evidence: the run says so, and a suspect they alone support goes to a person", async () => {
+  // db's newest 500 lines begin in tick 70: its healthy minutes were not read, so its two errors cannot be held to them
+  const chatter = Array.from({ length: 498 }, (_, i) => [ns(70 + Math.floor(i / 50)), `DEBUG db: checkpoint ${i}`]);
+  const lines = { db: [[ns(83), 'ERROR db: out of memory'], [ns(82), 'WARN db: heap at 95%'], ...chatter] };
+  const turns = () => [[toolCall('get_logs', { service: 'db' })],
+    [toolCall('submit_ranking', { causes: [{ service: 'db', fault_type: 'memory', reason: 'r', confidence: 0.9, evidence: ['c1'] }], ticket_note: 'n', customer_update: 'u' })]];
+  let script = [];
+  const chat = async () => { // each model in turn reads db's log and names db on it alone
+    if (!script.length) script = turns();
+    return { choices: [{ finish_reason: 'tool_use', message: { role: 'assistant', content: '', tool_calls: script.shift() } }] };
+  };
+  const final = await runStore({ ...small, loki: LOKI }, END, chat, answersFrom(SMALL, END), null, async () => {}, clock(), false, false, lokiAnswering(lines));
+  assert.deepEqual(final.logs, { read: true, lines: 2, services: 1, cut: ['db'], from: { db: 71 }, unbased: ['db'] });
+  assert.deepEqual([final.verdict.answer ?? null, final.verdict.causes[0].service, final.verdict.causes[0].verified], [null, 'db', false]);
+  assert.match(final.trail.find((c) => c.call === 'get_logs(db)').saw, /^2 WARN\/ERROR and 0 INFO lines/); // Claude still read them
+});
+
 test('a Loki that fails leaves the run on the metrics, and the run says the logs were not read, and why', async (t) => {
   quietLog(t);
   const store = { ...small, loki: LOKI };

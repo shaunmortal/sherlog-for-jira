@@ -180,7 +180,9 @@ so the investigation, the checks and the fix check are the same ([`src/datadog.j
   is read. At most 500 lines a service and 1,000 in all, each cut to 500 characters; read this way, the 252 RE2
   outages hold at most 373 a service and 612 in all. When Loki's answer for a service comes back full with fewer
   warnings and errors in it than the logs tool shows (12), the verdict says so: the older lines were not read, and a
-  level filter in the LogQL brings them back. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
+  level filter in the LogQL brings them back. A log counts as evidence only against the service's healthy minutes
+  (two warnings after them, at over twice the healthy rate), so a full answer is held to the healthy minutes that
+  were read; when its 500 lines begin after them, the verdict says they are not counted as evidence. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
   Cloud needs none). The demo store has no logs.
 
 ## Store not reachable from the internet?

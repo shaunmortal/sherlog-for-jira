@@ -127,8 +127,9 @@ between that text and a verdict ([`src/engine/shield.js`](../src/engine/shield.j
 - **When lines count.** A logs call shows a service abnormal only against its own healthy minutes, as a metric is
   judged: two warnings or errors about it among the lines shown, written after the healthy minutes, and more often
   since then than twice its everyday rate. A service that warns all day is not shown abnormal by warning
-  ([measured on 252 real outages](ACCURACY.md#from-your-monitoring-with-lokis-logs)). The rows below were measured
-  before this rule.
+  ([measured on 252 real outages](ACCURACY.md#from-your-monitoring-with-lokis-logs)). Read from Loki, an answer that
+  came back full is held to the healthy minutes that were read, and with none read its lines show nothing: the
+  verdict says so. The rows below were measured before this rule.
 
 **Measured** (the engine of record's records; the port is held to it by the parity fixtures):
 

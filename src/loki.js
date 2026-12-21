@@ -102,8 +102,9 @@ const levelOfLine = (labels, text) => {
     as the store's settings do. Throws on the first query that fails, or once reading takes over LOGS_BUDGET_MS. */
 export const readLogs = async (...args) => (await readLogsWhole(...args)).lines;
 
-/** `readLogs`'s lines, and `cut`: the services whose answer came back full (Loki held more lines than its limit let
-    through, and the older ones were not read) with fewer warnings and errors in it than the logs tool shows, so an
+/** `readLogs`'s lines, and of the services whose answer came back full (Loki held more lines than its limit let
+    through, and the older ones were not read): `from`, the first tick each one's lines are whole from, the tick after
+    its oldest line; and `cut`, those with fewer warnings and errors in the answer than the logs tool shows, so an
     older one would have been shown. */
 export async function readLogsWhole(loki, services, end, now, get, { clock = Date, rename = {} } = {}) {
   const start = BigInt(Math.round((end - (WINDOW_TICKS - 1) * TICK_SECONDS) * 1000)) * 1_000_000n; // tick 0's time
@@ -111,6 +112,7 @@ export async function readLogsWhole(loki, services, end, now, get, { clock = Dat
   const began = clock.now();
   let lines = [];
   let cut = [];
+  let from = {};
   for (const [read, service] of services.entries()) {
     if (clock.now() - began > LOGS_BUDGET_MS) {
       throw new Error(`Loki took over ${LOGS_BUDGET_MS / 60_000} minutes for the first ${read} of ${services.length} services, so it was given up on.`);
@@ -121,10 +123,14 @@ export async function readLogsWhole(loki, services, end, now, get, { clock = Dat
       const text = flat(e.line);
       return { ns: e.ns, service, level: levelOfLine(e.labels, text), text };
     }).filter((l) => l.text && l.level !== 'INFO').toSorted(byTime).slice(-PER_SERVICE_LINES);
-    if (entries.length >= PER_SERVICE_LINES && mine.length < SHOWN_BY_THE_TOOL) cut = [...cut, service];
+    if (entries.length >= PER_SERVICE_LINES) {
+      const oldest = entries.reduce((ns, e) => (e.ns < ns ? e.ns : ns), entries[0].ns);
+      from = { ...from, [service]: Math.max(0, Number((oldest - start) / TICK_NS) + 1) };
+      if (mine.length < SHOWN_BY_THE_TOOL) cut = [...cut, service];
+    }
     lines = [...lines, ...mine];
   }
-  return { cut, lines: lines.toSorted(byTime).slice(-MAX_LINES).map(({ ns, service, level, text }) => ({ tick: Number((ns - start) / TICK_NS), service, level, text })) };
+  return { cut, from, lines: lines.toSorted(byTime).slice(-MAX_LINES).map(({ ns, service, level, text }) => ({ tick: Number((ns - start) / TICK_NS), service, level, text })) };
 }
 
 /** For the settings page's Test connection: the lines of the last 10 minutes of the first TEST_SERVICES services,
@@ -145,10 +151,14 @@ const services = (n) => `${n} ${n === 1 ? 'service' : 'services'}`;
 export function logsLine(logs) {
   if (!logs) return null;
   if (!logs.read) return `not read, so this verdict rests on the metrics alone. ${logs.why}`;
-  const cut = logs.cut?.length ? ` It gave only the newest ${PER_SERVICE_LINES} lines of ${logs.cut[0]}`
-    + `${logs.cut.length > 1 ? ` and ${services(logs.cut.length - 1).replace(' ', ' more ')}` : ''}, so older ones were not read and an error `
-    + 'there would not show: narrow the LogQL, with a level filter, to read them.' : '';
-  if (!logs.lines) return `read from Loki, with no warning or error line ${cut ? 'in what it gave.' : 'from any service up to just after the alarm.'}${cut}`;
+  const named = (list) => `${list[0]}${list.length > 1 ? ` and ${services(list.length - 1).replace(' ', ' more ')}` : ''}`;
+  const narrow = ': narrow the LogQL, with a level filter, to read them.';
+  const cut = logs.cut?.length ? ` It gave only the newest ${PER_SERVICE_LINES} lines of ${named(logs.cut)}, so older ones were not read and an error `
+    + `there would not show${narrow}` : '';
+  // a log is evidence only against healthy minutes that were read (src/engine/tools.js logsShow)
+  const unbased = logs.unbased?.length ? ` Its newest ${PER_SERVICE_LINES} lines of ${named(logs.unbased)} begin after the healthy minutes, so they `
+    + `are not counted as evidence${cut ? '.' : narrow}` : '';
+  if (!logs.lines) return `read from Loki, with no warning or error line ${cut ? 'in what it gave.' : 'from any service up to just after the alarm.'}${cut}${unbased}`;
   const lines = logs.lines === 1 ? '1 warning or error line' : `${logs.lines} warning and error lines`;
-  return `${lines} from ${services(logs.services)}, read from Loki up to just after the alarm, for Claude beside the metrics.${cut}`;
+  return `${lines} from ${services(logs.services)}, read from Loki up to just after the alarm, for Claude beside the metrics.${cut}${unbased}`;
 }

@@ -139,9 +139,9 @@ export async function runDrill(client, { service, fault, moriarty = false, model
 export const DEMO_QUERIES = Object.fromEntries(METRICS.map((m) => [m, `sherlog_demo_${m}`]));
 const ABNORMAL_SHOWN = 3;
 
-function incidentOf(doc, onsetGuard = 0) {
+function incidentOf(doc, onsetGuard = 0, logsFrom = {}) {
   try {
-    return readDoc(doc, onsetGuard);
+    return readDoc(doc, onsetGuard, logsFrom);
   } catch (err) {
     throw new SherlogError(`The telemetry was refused: ${err.message}`);
   }
@@ -215,8 +215,11 @@ export async function withLogs(store, doc, guard, end, get, clock) {
   const inc = store.loki ? incidentOf(doc, guard) : null;
   if (!inc || inc.alarm === null) return { doc };
   try {
-    const { lines: logs, cut } = await readLogsWhole(store.loki, inc.services, end, inc.now, get, { clock, rename: store.config?.rename });
-    return { doc: { ...doc, logs }, said: { read: true, lines: logs.length, services: new Set(logs.map((l) => l.service)).size, ...(cut.length ? { cut } : {}) } };
+    const { lines: logs, cut, from } = await readLogsWhole(store.loki, inc.services, end, inc.now, get, { clock, rename: store.config?.rename });
+    // an answer that came back full: the engine holds that service's lines to the healthy minutes that were read
+    const unbased = Object.keys(from).filter((s) => from[s] >= inc.baselineEnd);
+    return { doc: { ...doc, logs }, said: { read: true, lines: logs.length, services: new Set(logs.map((l) => l.service)).size,
+      ...(cut.length ? { cut } : {}), ...(Object.keys(from).length ? { from } : {}), ...(unbased.length ? { unbased } : {}) } };
   } catch (err) {
     console.log('sherlog logs not read, so the run goes on with the metrics alone', err?.message ?? err);
     return { doc, said: { read: false, why: String(err?.message ?? err) } };
@@ -241,7 +244,7 @@ function deployFor(store, verdict, began, end, get) {
     latency or error rate abnormal is marked `quietLastMinute` from its start: what "how sure" has meant was measured
     on outages that show there, so its verdict says it is outside that record (src/calibration.js OUTSIDE_RECORD). */
 export async function runLocal(doc, chat, save, clock, kind, extra = {}, { quiet = false, anyway = false } = {}) {
-  const inc = incidentOf(doc, extra.onset?.guard);
+  const inc = incidentOf(doc, extra.onset?.guard, extra.logs?.from);
   if (inc.alarm === null) throw new SherlogError('No alarm fired in this telemetry, so there is nothing to investigate.');
   const nothing = quiet ? nothingStandsOut(inc) : null;
   // the no-AI first look is saved with the first progress, so the panel shows it while Claude works, and it stays

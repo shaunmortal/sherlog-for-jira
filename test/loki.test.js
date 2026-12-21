@@ -112,6 +112,19 @@ test("a service whose answer came back full is named: Loki held more, and the ol
     `7 warning and error lines from 2 services, read from Loki up to just after the alarm, for Claude beside the metrics. It gave only the newest ${PER_SERVICE_LINES} lines of payment and 2 more services, so older ones were not read and an error there would not show: narrow the LogQL, with a level filter, to read them.`);
 });
 
+test("a full answer says from which tick the service's lines are whole: the tick after its oldest line", async () => {
+  // payment's newest 500 lines begin in tick 60, so tick 60 may hold more than was read; cart's answer is whole
+  const chatty = Array.from({ length: PER_SERVICE_LINES }, (_, i) => [at(60 + Math.floor(i / 50), i % 50), `level=info msg="request done" n=${i}`]);
+  const by = { payment: [{ stream: {}, values: chatty }], cart: [{ stream: {}, values: [[at(64), 'ERROR rpc payment.Charge failed']] }] };
+  assert.deepEqual((await readLogsWhole(LOKI, ['payment', 'cart'], END, 70, loki(by))).from, { payment: 61 });
+  assert.deepEqual((await readLogsWhole(LOKI, ['cart'], END, 70, loki(by))).from, {});
+  // the run says whose lines begin after the healthy minutes: a log is evidence only against healthy minutes that were read
+  assert.equal(logsLine({ read: true, lines: 30, services: 2, unbased: ['payment'] }),
+    `30 warning and error lines from 2 services, read from Loki up to just after the alarm, for Claude beside the metrics. Its newest ${PER_SERVICE_LINES} lines of payment begin after the healthy minutes, so they are not counted as evidence: narrow the LogQL, with a level filter, to read them.`);
+  assert.equal(logsLine({ read: true, lines: 2, services: 1, cut: ['payment'], unbased: ['payment', 'cart'] }),
+    `2 warning and error lines from 1 service, read from Loki up to just after the alarm, for Claude beside the metrics. It gave only the newest ${PER_SERVICE_LINES} lines of payment, so older ones were not read and an error there would not show: narrow the LogQL, with a level filter, to read them. Its newest ${PER_SERVICE_LINES} lines of payment and 1 more service begin after the healthy minutes, so they are not counted as evidence.`);
+});
+
 test("lines outside the 10 minutes, or after the cut-off, are left out even when Loki sends them", async () => {
   const values = [[String(BigInt(TICK0_MS) * 1_000_000n - 1n), 'error before'], [at(0), 'error first'], [at(64, 4999), 'error last'],
     [at(65), 'error after the cut-off']];

@@ -42,10 +42,11 @@ export class Incident {
   /** `calls` null is the shop's graph; `metrics` the document's own metric names, else the shop's four.
       `onsetGuard` (sim.py's ONSET_GUARD): the last ticks before the stated start kept out of the healthy baseline,
       for a start known to be late; the alarm is still sought from the stated start. */
-  constructor({ series, logs = [], calls = null, metrics = METRICS, onsetGuard = 0 }) {
+  constructor({ series, logs = [], calls = null, metrics = METRICS, onsetGuard = 0, logsFrom = {} }) {
     this.root = null; // the truth of an upload is unknown
     this.series = series;
     this.logs = logs;
+    this.logsFrom = logsFrom; // service -> the first tick its log lines are whole from, where a store's answer was cut
     this.calls = calls;
     this.metrics = metrics;
     this.selfMeasured = false;
@@ -187,7 +188,7 @@ function logLine(e, names, allowed) {
   return { tick: e.tick, service: e.service, level: e.level, text, about: about(e.service, text, names, allowed[e.service]) };
 }
 
-export function readDoc(doc, onsetGuard = 0) {
+export function readDoc(doc, onsetGuard = 0, logsFrom = {}) {
   if (!isObject(doc)) fail('the telemetry must be a JSON object');
   const extra = Object.keys(doc).find((k) => !DOC_KEYS.includes(k));
   if (extra) fail(`unexpected field ${shown(extra)}`);
@@ -253,5 +254,6 @@ export function readDoc(doc, onsetGuard = 0) {
     calls,
     metrics: metrics ?? METRICS,
     onsetGuard,
+    logsFrom,
   });
 }

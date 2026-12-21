@@ -7,7 +7,7 @@
   "mutate": [
     "src/gate.js",
     "src/engine/checks.js",
-    "src/engine/tools.js:187-242",
+    "src/engine/tools.js:190-245",
     "src/onset.js",
     "src/limits.js",
     "src/calibration.js",

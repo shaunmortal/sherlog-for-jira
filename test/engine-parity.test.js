@@ -138,3 +138,24 @@ test('a service named like something every object has is counted like any other'
     logs: [3, 61, 62].map((tick) => ({ tick, service: 'constructor', level: 'WARN', text: 'pool exhausted' })) };
   assert.deepEqual([...runTool(readDoc(doc), 'get_logs', { service: 'constructor' }, 'c1').shows], ['constructor']);
 });
+
+// The app's own reading (no part of the engine of record, whose documents are whole): Loki's answer can be cut.
+test("read from a store whose answer was cut, a log is held to the healthy minutes that were read; with none read it shows nothing", () => {
+  const doc = (ticks) => ({ format: 'sherlog-incident/1', tick_seconds: 5, calls: { api: ['db'], db: [] }, metrics: ['qps'],
+    series: { api: { qps: Array(120).fill(100) }, db: { qps: Array.from({ length: 120 }, (_, t) => (t < 60 ? 100 : 900)) } },
+    logs: ticks.map((tick) => ({ tick, service: 'db', level: 'WARN', text: 'pool at 60% capacity' })) });
+  const shows = (from, ticks) => [...runTool(readDoc(doc(ticks), 0, from), 'get_logs', { service: 'db' }, 'c1').shows];
+  const { baselineEnd: end, now } = readDoc(doc([]));
+  assert.deepEqual([end, now], [60, 66]);
+
+  const steady = [5, 15, 25, 35, 45, 55, 60, 61, 62]; // one warning every 10 ticks, then three in the outage's 7
+  assert.deepEqual(shows({}, steady), ['db']);
+  assert.deepEqual(shows({ db: 50 }, steady), ['db']); // against the 10 healthy ticks read, and the one warning in them
+  assert.deepEqual(shows({ api: 60 }, steady), ['db']); // another service's answer was cut, not this one's
+  assert.deepEqual(shows({ db: 60 }, steady), []); // no healthy minute was read: nothing to hold the lines to
+  assert.deepEqual(shows({ db: 63 }, steady), []);
+  // warnings that grew thick in the last healthy ticks: a rise against the whole hour, everyday against what was read
+  const late = [10, 52, 54, 56, 58, 60, 61, 62];
+  assert.deepEqual(shows({}, late), ['db']);
+  assert.deepEqual(shows({ db: 50 }, late), []);
+});
