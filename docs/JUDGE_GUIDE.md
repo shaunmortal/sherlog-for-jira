@@ -60,7 +60,7 @@ asks, to the character, what Claude was asked then ([`test/demo.test.js`](../tes
 <table>
 <tr>
 <td width="50%"><img src="screenshots/demo.png" alt="Try Sherlog on a demo: investigate a sample outage, or break Sherlog's real eight-service system (service payments, fault errors) with Break it for real or Summon Moriarty, and under them what Moriarty is: a second AI agent that breaks Sherlog's lab on purpose, to test whether Sherlog finds the cause"></td>
-<td width="50%"><img src="screenshots/rovo.png" alt="Rovo chat with the Sherlog agent on the published app: root cause checkout, memory rising from about 259 MB to 507 MB since 10 seconds before the incident, a deploy of checkout 4 minutes before the outage began, and under Verification: on the demo store, Sherlog replayed the outage with checkout rolled back, and the outage stopped"></td>
+<td width="50%"><img src="screenshots/rovo.png" alt="Rovo chat with the Sherlog agent on the published app. Asked Why not cart?, it answers for INC-15: Sherlog ruled out cart because it calls cache, so its latency could come from cache rather than from cart itself"></td>
 </tr>
 <tr>
 <td align="center"><sub>Demos run on Sherlog's own systems, not yours</sub></td>
@@ -70,8 +70,8 @@ asks, to the character, what Claude was asked then ([`test/demo.test.js`](../tes
 
 <table>
 <tr>
-<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-9: the evidence in one line under the verdict, 2 of the 10 read-only calls cited for checkout and show it abnormal; the review step, its picker asking for a Confluence space and saying why the button waits; Evidence checked by code, Explains the only abnormal service, Fix verified; the deploy line; The fix is verified, Sherlog replayed the outage on the demo store with checkout rolled back and it stopped, and on your own store this check reads the store again after your rollback"></td>
-<td width="50%"><img src="screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-2: summary, root cause and evidence"></td>
+<td width="50%"><img src="screenshots/fix-verified.png" alt="The panel after the rollback request INC-16 and the fix check: with cache rolled back, all 3 services are back to normal and their boxes are green; the review step with a Confluence space picked and the button Write the review; Evidence checked by code, Explains all 3 abnormal services, Fix verified; The fix is verified: on the demo store Sherlog replayed the outage with cache rolled back and it stopped, and on your own store this check reads the store again after your rollback"></td>
+<td width="50%"><img src="screenshots/confluence-review.png" alt="The post-incident review Sherlog wrote in Confluence for INC-15: summary, root cause and evidence, the fix, checked, and what was ruled out"></td>
 </tr>
 <tr>
 <td align="center"><sub>Rollback requested, fix verified: the one button moves on to the review</sub></td>
@@ -79,7 +79,7 @@ asks, to the character, what Claude was asked then ([`test/demo.test.js`](../tes
 </tr>
 <tr>
 <td width="50%"><img src="screenshots/verdict-why.png" alt="The Why tab: why checkout, a chart of checkout memory over the 10 minutes Sherlog read with the point just after the alarm marked, and a caption that agrees with it: about 260 MB when healthy, 507 MB just after the alarm, about 1870 MB by the end"></td>
-<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: one line that sums up the ten read-only calls Sherlog made, 2 cited for checkout show it abnormal, 2 cited for payment show it abnormal, and 3 showed checkout's latency, checkout's error rate and payment's error rate not abnormal; then each call, what it read and what it showed, with the calls plain code checked marked for checkout or payment"></td>
+<td width="50%"><img src="screenshots/evidence.png" alt="The Evidence tab: one line that sums up the twelve read-only calls Sherlog made, 2 cited for cache show it abnormal, 1 cited for cart shows it abnormal, and 3 showed cache's CPU, cache's error rate and db's latency not abnormal; then each call, what it read and what it showed, with the calls plain code checked marked for cache or cart"></td>
 </tr>
 <tr>
 <td align="center"><sub>Why: the root cause's worst reading, and whether Claude agreed with the no-AI first look</sub></td>
