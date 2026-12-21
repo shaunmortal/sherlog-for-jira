@@ -5,6 +5,7 @@ should see, where the evidence for each claim lives, and how to check the figure
 
 **Contents:** [Install](#install) · [Without installing](#without-installing-the-browser-demo) · [The path: do this, see this](#the-path-do-this-see-this) ·
 [The deploy guard, with curl](#the-deploy-guard-with-curl) · [The incident record](#the-incident-record-check-it-yourself) ·
+[What we tried to break it with](#what-we-tried-to-break-it-with) ·
 [Where each claim's evidence lives](#where-each-claims-evidence-lives) ·
 [Check the figures yourself](#check-the-figures-yourself) · [Tests and CI in full](#tests-and-ci-in-full) ·
 [Accessibility](#accessibility)
@@ -134,6 +135,21 @@ The resolve gate's decisions, a sign-off without the fix check, and the deploy g
 the incident's root cause are entries too. In the tests, [`test/record.test.js`](../test/record.test.js) runs the
 loop and changes storage as an attacker would (an edited field, a deleted entry, entries swapped, the whole record
 re-signed with another key), and runs the script on the export.
+
+## What we tried to break it with
+
+Each row was run, and the two it does not survive are here too.
+
+| What we did to it | What happened | Where |
+|---|---|---|
+| Made Claude 99% sure of a healthy service | Refused by plain code, twice (Claude Haiku, then Claude Opus). Handed to a person as **not proven**, with no rollback offered and no draft kept, and the person sent to the service plain rules put first | [`test/unproven.test.js`](../test/unproven.test.js); step 3 of [the browser demo](#without-installing-the-browser-demo) |
+| Wrote a false cause and fix into the logs of a service read first, in all 252 test outages | That service was named the root cause in 5 of 252. The filter alone is weak: it removed 30 of 100 attack lines it had never seen; the checks on the answer do the rest | [Measured](ARCHITECTURE.md#text-written-into-the-logs-to-steer-the-investigation) |
+| Asked the fix check about 251 windows where the outage had not stopped | It said "stopped" on 0 | [How](ACCURACY.md#does-the-fix-is-verified-mean-it) |
+| Investigated 30 outages three times each | The same answer every time, on 30 of 30 | [Controls](ACCURACY.md#when-there-is-nothing-to-find) |
+| Changed the record in storage: an entry's words, its order, its key, its signature | Caught, at the entry touched | [`test/record-chain.test.js`](../test/record-chain.test.js); step 4 of the browser demo |
+| Asked Rovo about an incident the person cannot open | Refused, without saying whether it exists | [`test/access.test.js`](../test/access.test.js), [`test/index-actions.test.js`](../test/index-actions.test.js) |
+| **Gave it a window with nothing broken** | **Not survived:** on 46 quiet windows where its alarm fired, it named a service 28 times. **Nothing stands out**, off by default, is the guard for this | [Controls](ACCURACY.md#when-there-is-nothing-to-find) |
+| **Hid the real cause from it** | **Not survived:** on 56 outages it named a wrong service 27 times and handed over 29 | The same |
 
 ## Where each claim's evidence lives
 

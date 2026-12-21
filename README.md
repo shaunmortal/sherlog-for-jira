@@ -33,7 +33,7 @@ It investigates on Atlassian-hosted Claude, and reads Prometheus-compatible stor
 [Connect your monitoring](#connect-your-monitoring) ·
 [Resolve gate](#optional-keep-incidents-open-until-the-fix-is-verified) · [Tests and CI](#tests-and-ci) ·
 [Limits](#limits) · [Accessibility](#accessibility) · [Develop](#develop)<br>
-**Docs:** [Judge guide](docs/JUDGE_GUIDE.md) · [Accuracy in full](docs/ACCURACY.md) ·
+**Docs:** [Judge guide](docs/JUDGE_GUIDE.md) · [What we tried to break it with](docs/JUDGE_GUIDE.md#what-we-tried-to-break-it-with) · [Accuracy in full](docs/ACCURACY.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Setup on your own site](docs/SETUP.md)
 
 ## Try it in 5 minutes
