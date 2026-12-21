@@ -3,10 +3,11 @@
 // arguments, which services each showed abnormal); for RE2 also the alarm tick and the whole z-score and call-graph
 // rankings. No telemetry. Run once per new record set:
 //
-//   node scripts/import-records.mjs [path to the engine repository's runs/]
+//   node scripts/import-records.mjs <path to the engine repository's runs/>
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const RUNS = process.argv[2] || new URL('../../sherlog/runs/', import.meta.url).pathname;
+const RUNS = process.argv[2];
+if (!RUNS?.endsWith('/')) throw new Error('Give the path to the engine repository\'s runs/, ending in a slash.');
 const OUT = new URL('../eval/records/', import.meta.url).pathname;
 const lines = (path) => readFileSync(RUNS + path, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 const write = (name, rows) => writeFileSync(OUT + name, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
