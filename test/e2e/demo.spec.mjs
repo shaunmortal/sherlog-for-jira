@@ -41,12 +41,13 @@ async function check(page, label) {
   await page.setViewportSize(wide);
 }
 
-/** A demo incident filed on the app's page and opened, with its verdict in. */
+/** The incident filed with the first screen's one button, which opens it, with its verdict in. */
 async function investigate(page, query = '') {
   await page.goto(`${ORIGIN}/${query}`);
+  const start = page.getByRole('button', { name: 'File the incident' });
+  await expect(start).toBeInViewport(); // with no scrolling: it is the one thing to press
+  await start.click();
   const app = page.frameLocator('iframe');
-  await app.getByRole('button', { name: 'Create a demo incident' }).click(); // the one project is picked already
-  await app.getByRole('link', { name: 'Open OPS-1' }).click();
   await expect(app.getByText('Record: 2 entries, intact')).toBeVisible({ timeout: 30_000 });
   return app;
 }
@@ -68,6 +69,9 @@ test('the whole loop: the verdict, the rollback request, the fix checked by itse
   await page.locator('#site').getByRole('link', { name: /^Post-incident review/ }).click();
   await expect(page.getByRole('heading', { name: 'The fix, checked' })).toBeVisible();
   await expect(step(page)).toHaveCount(0); // every step is done
+  await page.goto(`${page.url().split('#')[0]}#`); // the app's own dashboard, now with a run in it
+  await expect(app.getByText('1 investigation finished.')).toBeVisible();
+  await page.goBack();
   await check(page, 'the review');
 });
 

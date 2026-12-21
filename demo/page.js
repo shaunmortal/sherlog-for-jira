@@ -21,8 +21,8 @@ let run = null; // the incident's run, as the panel last saw it
 
 // --- the steps, each with what a person should see ---------------------------------------------------------------
 const STEPS = [
-  ['File the incident', () => 'Press Create a demo incident, below.', () => !!incident()],
-  ['Read the verdict', () => 'Open the work item. The cause comes with its evidence and how the outage spread.', () => run?.phase === 'done'],
+  ['File the incident', () => 'Press File the incident, below.', () => !!incident()],
+  ['Read the verdict', () => 'Sherlog is reading the monitoring. The cause comes with its evidence and how the outage spread.', () => run?.phase === 'done'],
   ['Request the rollback', () => 'Sherlog files a change request. It changes nothing itself.', () => !!change()],
   ['Finish the rollback', () => `Open ${change()?.key ?? 'the change'} and complete it, as your team would.`, () => change()?.fields.status.name === 'Completed'],
   ['See the fix checked', () => 'Back on the incident, Sherlog has checked by itself, and the map is green.', () => !!run?.fixCheck?.cleared],
@@ -68,11 +68,27 @@ function issueView(issue) {
 const pageView = ({ title, doc }) => ({ view: el('div', {}, el('p', { className: 'crumbs' }, 'Confluence / Operations'), el('h2', {}, title), draw(doc)) });
 const homeView = () => ({ view: el('div', {}, el('p', { className: 'crumbs' }, 'Apps / Sherlog'), el('section', { className: 'app' }, frame('dashboard'))) });
 
+/** The first screen: the alert, and one button that files the incident as the app's own button does, then opens it. */
+function startView() {
+  const said = el('p', { role: 'status' });
+  const file = el('button', { type: 'button', className: 'primary big', onclick: async () => {
+    file.disabled = true;
+    const made = await invoke('demo:create', { project: 'OPS' });
+    if (made?.key) return open(made.key);
+    file.disabled = false;
+    said.textContent = made?.error ?? 'The incident could not be filed. Try again.';
+  } }, 'File the incident');
+  return { view: el('div', { className: 'start' }, el('p', { className: 'alert' }, 'Alert from the practice shop'),
+    el('h2', {}, 'Shoppers see slow pages and failed orders'),
+    el('p', {}, 'Several services look broken. Only one of them is: roll back the wrong one, and the outage goes on.'),
+    el('p', {}, 'File it in Jira, and Sherlog investigates by itself.'), file, said) };
+}
+
 let shown = {};
 function show() {
   const issue = site.issues.find((i) => i.key === at());
   const page = site.pages.find((p) => `page-${p.id}` === at());
-  shown = issue ? issueView(issue) : page ? pageView(page) : homeView();
+  shown = issue ? issueView(issue) : page ? pageView(page) : incident() ? homeView() : startView();
   $('site').replaceChildren(shown.view);
   window.scrollTo({ top: 0 });
 }

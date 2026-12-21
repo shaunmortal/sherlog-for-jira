@@ -49,5 +49,10 @@ article { margin-block: var(--ds-space-100); padding: var(--ds-space-150); borde
 .adf-panel[data-type="note"] { background: var(--ds-background-discovery); }
 #real { margin-block-start: var(--ds-space-400); max-width: 80ch; }
 #real h2 { font: var(--ds-font-heading-medium); }
+/* the first screen: the alert and the one button to press */
+.start { padding: var(--ds-space-300) var(--ds-space-200) var(--ds-space-400); text-align: center; }
+.start h2 { margin-block: var(--ds-space-200); font: var(--ds-font-heading-xlarge); }
+.alert { display: inline-block; margin: 0; padding: var(--ds-space-050) var(--ds-space-150); border: 1px solid var(--ds-border-danger); border-radius: var(--ds-radius-medium); background: var(--ds-background-danger); color: var(--ds-text); font-weight: var(--ds-font-weight-bold); }
+.big { min-height: 3rem; margin-block-start: var(--ds-space-200); padding-inline: var(--ds-space-400); font: var(--ds-font-heading-small); }
 
 @media (max-width: 860px) { .work { grid-template-columns: minmax(0, 1fr); } #site, #tools { padding: var(--ds-space-150); } }

@@ -35,9 +35,9 @@ asks, to the character, what Claude was asked then ([`test/demo.test.js`](../tes
 
 | Do | You should see |
 |---|---|
-| 1. Click **Create a demo incident**, then **Open OPS-1**. | In about 5 seconds, the verdict: **Root cause: cache, deployed 4 minutes before the outage began**. |
+| 1. Click **File the incident**. | In about 5 seconds, the verdict: **Root cause: cache, deployed 4 minutes before the outage began**. |
 | 2. Click **Request a rollback**, open **OPS-2**, click **Complete: the team rolled it back**, then go back to **OPS-1**. | **The fix is verified**, checked by itself, and the boxes green. |
-| 3. Click **Start over with a wrong Claude**, and create and open the incident again. | Claude is 99% sure of **email**, which is healthy. Sherlog says **Handed to a person**, **email: not proven**, sends the person to **cache** first, and offers no rollback. |
+| 3. Click **Start over with a wrong Claude**, then **File the incident** again. | Claude is 99% sure of **email**, which is healthy. Sherlog says **Handed to a person**, **email: not proven**, sends the person to **cache** first, and offers no rollback. |
 | 4. Click **Rewrite entry 2**, then **Check the record** in the panel. | The check names entry 2 as changed after it was signed. |
 
 ## The path: do this, see this
