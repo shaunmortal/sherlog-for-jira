@@ -15,7 +15,7 @@ let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
 
 mock.module('@forge/kvs', {
   namedExports: {
-    kvs: { get: async (k) => store.get(k), set: setIn(store), ...entityStore(store), query: queryIn(store) },
+    kvs: { get: async (k) => store.get(k), set: setIn(store), delete: async (k) => { store.delete(k); }, ...entityStore(store), query: queryIn(store) },
     WhereConditions: { beginsWith: (prefix) => ({ prefix }) },
     Filter,
     FilterConditions,

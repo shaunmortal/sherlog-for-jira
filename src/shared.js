@@ -81,6 +81,32 @@ export const SOURCE_KEY = 'source';
 export const GATE_SEEN_KEY = 'gate:seen';
 /** The deploy guard's {secretAt, failsClosed}: when its secret was made, and whether it holds a deploy it could not check. */
 export const GUARD_KEY = 'deploy-guard';
+
+const CLAIM_MS = 30 * 1000; // a claim left by a click that died (a resolver has 25 s) is not one any more
+const CLAIM_WAIT_MS = 500;
+const CLAIM_WAITS = 16;
+
+/** One click's work at a time on what a run keeps once (a rollback request, a review). Several people open an
+    incident in its first minutes, and each sees the button: the work is claimed in one storage step that hands back
+    the claim it replaced, so one of them does it and the others get what that one kept (`kept()` reads it off the
+    run, null while there is none), or the error `busy` when it never comes. */
+export async function oneAtATime(claimKey, requestId, kept, work, busy) {
+  const claimed = await kvs.set(claimKey, { requestId, at: Date.now() }, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' });
+  if (claimed?.value && claimed.value.requestId === requestId && Date.now() - claimed.value.at < CLAIM_MS) {
+    for (let waits = 0; waits < CLAIM_WAITS; waits += 1) {
+      await new Promise((resolve) => { setTimeout(resolve, CLAIM_WAIT_MS); });
+      const got = await kept();
+      if (got) return got;
+    }
+    return { error: busy };
+  }
+  try {
+    // the other click may have kept its work, and let its claim go, between this click's read and its claim
+    return (await kept()) ?? await work();
+  } finally {
+    await kvs.delete(claimKey).catch((err) => console.error('sherlog claim not released', claimKey, err));
+  }
+}
 export const TOKEN_KEY = 'source-token';
 export const LOKI_TOKEN_KEY = 'logs-token'; // the optional Loki's own token, also a Forge secret
 /** Where Forge keeps Datadog's API key and application key, each a Forge secret: their names, not the keys. */

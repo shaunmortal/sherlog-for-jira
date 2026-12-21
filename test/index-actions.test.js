@@ -18,6 +18,7 @@ mock.module('@forge/kvs', {
     kvs: {
       get: async (k) => store.get(k),
       set: setIn(store),
+      delete: async (k) => { store.delete(k); },
       ...entityStore(store),
       getSecret: async () => undefined,
       query: queryIn(store),

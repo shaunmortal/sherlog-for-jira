@@ -5,7 +5,7 @@ import { kvs } from '@forge/kvs';
 import { toPirAdf } from './report.js';
 import { asSpaces } from './confluence.js';
 import { seenBefore } from './seen-before.js';
-import { json, patchRun, readRun } from './shared.js';
+import { json, oneAtATime, patchRun, readRun } from './shared.js';
 import { checkedRecord } from './record.js';
 
 const NOT_IN_CONFLUENCE = 'Install Sherlog in Confluence on this site, and the review can be written there.';
@@ -46,6 +46,15 @@ export async function writeReview(issueKey, spaceId) {
   if (!run || run.phase !== 'done') return { error: 'Let Sherlog finish an investigation on this issue first.' };
   if (run.pirUrl) return { url: run.pirUrl };
   if (!/^\d+$/.test(String(spaceId || ''))) return { error: 'Pick a Confluence space.' };
+  const written = async () => {
+    const url = (await readRun(issueKey))?.pirUrl;
+    return url ? { url } : null;
+  };
+  return oneAtATime(`review-writing:${issueKey}`, run.requestId, written, () => writePage(issueKey, spaceId, run),
+    'The review of this incident is being written right now. Open the incident again in a moment to see it.');
+}
+
+async function writePage(issueKey, spaceId, run) {
   try {
     const found = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=summary`, { headers: json });
     const issue = { key: issueKey, summary: ((found.ok && (await found.json())?.fields?.summary) || '').trim() };

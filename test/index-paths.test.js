@@ -619,6 +619,20 @@ test('a rollback request asked for twice at the same moment is filed once', asyn
   assert.equal(store.has('rollback-filing:INC-6'), false); // the claim is let go once the request is kept
 });
 
+test('a review asked for twice at the same moment is written once, and both get its link', async (t) => {
+  quiet(t);
+  store.set('run:INC-4', { ...DONE, verdict: { answer: 'email', causes: [] } });
+  let written = 0;
+  answering(['/wiki/api/v2/pages', () => {
+    written += 1;
+    return ok({ id: String(6 + written), _links: { base: 'https://acme.atlassian.net/wiki', webui: `/spaces/OPS/pages/${6 + written}` } });
+  }]);
+  const [first, second] = await Promise.all([call('pir', { spaceId: '5' }, 'INC-4'), call('pir', { spaceId: '5' }, 'INC-4')]);
+  assert.equal(written, 1);
+  assert.deepEqual([first.url, second.url, store.get('run:INC-4').pirUrl], Array(3).fill('https://acme.atlassian.net/wiki/spaces/OPS/pages/7'));
+  assert.equal(store.has('review-writing:INC-4'), false); // the claim is let go once the link is kept
+});
+
 test("a team's fix is checked on their own store: the incident's minutes and the last ten, read with their token", async (t) => {
   quiet(t);
   const demo = JSON.parse(readFileSync(new URL('./fixtures/engine-parity.json', import.meta.url), 'utf8')).stores['demo-store'];
