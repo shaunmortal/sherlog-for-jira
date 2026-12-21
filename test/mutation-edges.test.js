@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { blastRadius, spread, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
 import { readDoc, WINDOW_TICKS } from '../src/engine/incident.js';
 import { buildVerdict } from '../src/engine/tools.js';
-import { checkResolve, cleanReason } from '../src/gate.js';
+import { checkResolve, cleanReason, gateRefusedKey, signoffKey } from '../src/gate.js';
 import { onsetOf } from '../src/onset.js';
 
 const HEALTHY = { latency_ms: 50, error_rate: 0.02, cpu_pct: 20, memory_mb: 300 }; // their deviations: 2, 0.01, 1.5, 6
@@ -101,6 +101,10 @@ test("evidence sent as one string, not a list, is read letter by letter as Pytho
 test('a sign-off reason of exactly 10 characters is enough, and 9 are not', () => {
   assert.equal(cleanReason(' rolled it. '), 'rolled it.');
   assert.equal(cleanReason(' rolled it '), null);
+});
+
+test("the gate's two notes are kept under the names a site's storage already holds", () => {
+  assert.deepEqual([signoffKey('INC-7'), gateRefusedKey('INC-7')], ['signoff:INC-7', 'gate-refused:INC-7']);
 });
 
 test('a storage failure at the resolve gate is logged with the error itself', async (t) => {

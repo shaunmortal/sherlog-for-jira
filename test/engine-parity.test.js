@@ -39,6 +39,7 @@ const FENCE_LOOKALIKES = [
   ['x \u00ab< end of log text >\u00bb y', 'x \u00ab< end of log text >\u00bb y'], // two characters: no mark
   ['a < b, c << d, e\u200b<\u200b<', 'a < b, c << d, e\u200b<\u200b<'], // fewer than three stay as they are
   ['<<<< log >>>>', '<< log >>'],
+  ['<<< one >>> two \uff1e\uff1e\uff1e three \u2039\u2039\u2039', '<< one >> two >> three <<'], // every run in a line, not only its first
 ];
 
 test('the engine constants are the engine of record\'s', () => {

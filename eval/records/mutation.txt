@@ -1,17 +1,16 @@
-# npm run mutation (Stryker, stryker.config.json's mutate list): 979 of 984 mutants caught (99.49%). The run of 15 Dec 2026,
-# with shield.js run again that day and checks.js and calibration.js run again on 21 Dec 2026, each after its last change
-# (`stryker run --mutate <file>`); the other files have not changed since
+# npm run mutation (Stryker, stryker.config.json's mutate list): 985 of 990 mutants caught (99.49%). One whole run on
+# 21 Dec 2026, after that day's last change to these files
 ----------------|------------------|----------|-----------|------------|----------|----------|
                 | % Mutation score |          |           |            |          |          |
 File            |  total | covered | # killed | # timeout | # survived | # no cov | # errors |
 ----------------|--------|---------|----------|-----------|------------|----------|----------|
-All files       |  99.49 |   99.49 |      973 |         6 |          5 |        0 |        0 |
- engine         |  99.27 |   99.27 |      671 |         6 |          5 |        0 |        0 |
+All files       |  99.49 |   99.49 |      979 |         6 |          5 |        0 |        0 |
+ engine         |  99.27 |   99.27 |      674 |         6 |          5 |        0 |        0 |
   checks.js     |  98.73 |   98.73 |      231 |         3 |          3 |        0 |        0 |
-  shield.js     | 100.00 |  100.00 |      319 |         3 |          0 |        0 |        0 |
+  shield.js     | 100.00 |  100.00 |      322 |         3 |          0 |        0 |        0 |
   tools.js      |  98.37 |   98.37 |      121 |         0 |          2 |        0 |        0 |
  calibration.js | 100.00 |  100.00 |       33 |         0 |          0 |        0 |        0 |
- gate.js        | 100.00 |  100.00 |      130 |         0 |          0 |        0 |        0 |
+ gate.js        | 100.00 |  100.00 |      132 |         0 |          0 |        0 |        0 |
  limits.js      | 100.00 |  100.00 |       40 |         0 |          0 |        0 |        0 |
- onset.js       | 100.00 |  100.00 |       99 |         0 |          0 |        0 |        0 |
+ onset.js       | 100.00 |  100.00 |      100 |         0 |          0 |        0 |        0 |
 ----------------|--------|---------|----------|-----------|------------|----------|----------|
