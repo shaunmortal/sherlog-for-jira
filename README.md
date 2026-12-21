@@ -17,7 +17,8 @@ Sherlog reads your monitoring when the incident opens, and has an answer in abou
 | **Sherlog** | **88.1%** | **6 times** |
 
 Sherlog answered 212 of them on its own and got 206 right; the other 40 it handed to a person, with its first suspect.
-The gap in the first column alone could be chance (p = 0.064). The second column is the reason to use it.
+The gap in the first column alone could be chance (p = 0.064); the second column is the reason to use it. Beside a plain
+Claude agent, published methods and Atlassian's own Incident Command Center: [How it compares](#how-it-compares).
 
 1. **It names the service that broke**, and the deploy to roll back. Plain code checks every reading it cites.
 2. **It says why not the others**, or that it is not sure, and hands the incident to a person.
@@ -26,8 +27,8 @@ The gap in the first column alone could be chance (p = 0.064). The second column
 
 It investigates on Atlassian-hosted Claude, and reads Prometheus-compatible stores or Datadog, with Grafana Loki for logs.
 
-**Contents:** [Try it](#try-it-in-5-minutes) · [At a glance](#at-a-glance) · [The incident loop](#the-incident-loop) ·
-[How accurate is it](#how-accurate-is-it) · [Who it is for](#who-it-is-for-and-what-it-costs) ·
+**Contents:** [Try it](#try-it-in-5-minutes) · [The incident loop](#the-incident-loop) ·
+[How accurate is it](#how-accurate-is-it) · [How it compares](#how-it-compares) · [Who it is for](#who-it-is-for-and-what-it-costs) ·
 [Where your data goes](#where-your-data-goes) · [Forge-only edition](#forge-only-edition-runs-on-atlassian) ·
 [Connect your monitoring](#connect-your-monitoring) ·
 [Resolve gate](#optional-keep-incidents-open-until-the-fix-is-verified) · [Tests and CI](#tests-and-ci) ·
@@ -46,17 +47,12 @@ No outage of your own is needed, and nothing of yours is touched.
 4. Click **Request a rollback**, then **Verify the fix**, then **Write the review** (in the Confluence space the site
    used last, picked already, or one you pick).
 
+**Or in your browser, with nothing to install** ([how](docs/JUDGE_GUIDE.md#without-installing-the-browser-demo)): the app's
+own code runs in the page, Jira is a stand-in, and Claude's replies are recorded. Make Claude wrong on purpose there, or
+change the signed record, and see what Sherlog does.
+
 Every step, what you should see at each, where each claim's evidence lives and how to check the figures yourself:
 **[docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md)**.
-
-## At a glance
-
-| | |
-|---|---|
-| **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
-| **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
-| **What is measured** | On 252 held-out benchmark outages (faults injected into running microservice systems), the true cause first in 92.5% with logs by the Python engine of record; as this app reads your monitoring, 88.1% from metrics alone with the call graph and 89.7% with Loki's logs, against 84.5% for a no-AI rule. From metrics alone it named a wrong service on its own 6 times in 252, the rule 39. CI recomputes every figure from the committed records. |
-| **Editions** | **Full:** reads your Prometheus-compatible store or Datadog, and Grafana Loki if you add it, from Atlassian's servers, at addresses your Jira admin approves. **Forge-only, no egress:** a separate app that fetches nothing over the internet; incidents come in through its alert intake, from Alertmanager, Grafana alerting or a script inside your network, and `forge eligibility` reported its production version eligible for Runs on Atlassian ([record](docs/eligibility/2026-12-05-production.txt)). Both investigate your data inside Atlassian, on Atlassian-hosted Claude. |
 
 ## The incident loop
 
@@ -120,10 +116,6 @@ records ([`test/readme-figures.test.js`](test/readme-figures.test.js)).
 
 - The engine of record is Python; this app runs a JavaScript port of it on Forge LLMs, parity-tested against it and
   checked on every recorded case ([the engine](docs/ARCHITECTURE.md#the-engine)).
-- From metrics with the call graph, 88.1% against the rule's 84.5% is not shown beyond chance on its own (14 cases
-  to 5, p = 0.064). What changes most is how often a team is sent the wrong way: a wrong service named on its own
-  6 times, the rule 39, as the cases it is unsure of go to a person
-  ([the app's own path](docs/ACCURACY.md#from-your-monitoring-on-metrics-alone)).
 - With nothing to find, or the cause outside its view, Claude can still name a service. A verdict whose run read no
   latency or error rate abnormal says it is outside Sherlog's measured record
   ([the controls](docs/ACCURACY.md#when-there-is-nothing-to-find)).
@@ -132,6 +124,36 @@ records ([`test/readme-figures.test.js`](test/readme-figures.test.js)).
 
 Four more test sets, the best published methods re-run on the same cases, the runs that failed, the guards measured
 and not shipped, and every limit: **[docs/ACCURACY.md](docs/ACCURACY.md)**.
+
+## How it compares
+
+**On the same 252 outages, with logs** ([the records](docs/ACCURACY.md#the-benchmarks)):
+
+| | True cause ranked first |
+|---|---:|
+| **Sherlog** | **92.5%** |
+| The same Claude model as a plain agent, with a code sandbox and the same telemetry | 85.7% |
+| Sherlog's own no-AI rule | 82.9% |
+| Best of six published methods, re-run on these cases (CIRCA on 168 of them) | 81.0% |
+
+Case by case, Sherlog was right where the plain agent was wrong 22 times, and the reverse 5 times (p = 0.0015).
+
+**Against the tools a team could use instead**, from their public pages on 21 December 2026 ("none found": not on those pages).
+
+| | Sherlog | Atlassian's Incident Command Center | AI SRE agents of Datadog, PagerDuty, incident.io and Dynatrace |
+|---|---|---|---|
+| Names a likely root cause | Yes, or hands over to a person | Yes: hypotheses marked High, Medium or Low | Yes |
+| Shows the evidence for it | Yes | Yes | Yes |
+| Checks the model's evidence with something other than the model | Yes: plain code, on every call it cites | None found; the team validates each hypothesis | None found |
+| Reads the monitoring again after the rollback, and says whether the outage stopped | Yes | None found | Dynatrace says its auto-remediation validates the fix; none found for the others |
+| Publishes how often it is right | Yes, on public data, recomputed by CI | None found | PagerDuty: its own 17 scenarios, one trial each, code private. Datadog: 44% better on an internal benchmark. incident.io: grades each investigation, no overall figure found. Dynatrace: none found |
+| Metrics it reads | Prometheus-compatible stores, Datadog | Datadog, New Relic, Dynatrace, SignalFx | The vendor's own, and its integrations |
+| Reads the knowledge base and similar past incidents | Only its own earlier verdicts | **Yes** | Varies |
+| Needs | Any Jira Cloud site | Jira Service Management Premium or Enterprise; in early access | A contract with that vendor |
+
+Sherlog does one part of an incident, the cause and the proof that its fix worked, and can run beside any of these.
+Sources: Atlassian ([overview](https://support.atlassian.com/jira-service-management-cloud/docs/investigate-incidents-with-rovo/), [investigations](https://support.atlassian.com/jira-service-management-cloud/docs/run-an-investigation-in-incident-command-center/), [connectors](https://support.atlassian.com/jira-service-management-cloud/docs/set-up-telemetry-connectors-for-incident-command-center/)) ·
+Datadog ([product](https://www.datadoghq.com/product/bits-ai-sre), [benchmark](https://www.datadoghq.com/blog/bits-investigations-cost-speed-accuracy.md)) · [PagerDuty](https://pagerduty.com/resources/ai/learn/sre-agent-benchmark-report) · incident.io ([product](https://incident.io/ai-sre), [grading](https://docs.incident.io/investigations/measuring-accuracy.md)) · [Dynatrace](https://www.dynatrace.com/platform/artificial-intelligence/).
 
 ## Who it is for, and what it costs
 
@@ -216,13 +238,13 @@ monitoring waits on its fix check, unless a person signs off with a reason. It i
 
 ## Tests and CI
 
-**1,391 tests written by hand** (1,173 unit and integration, 130 rendered UI, 88 properties), **beside 3,136 recorded
-cases** each checked against the Python engine of record. `npm test` runs all 4,527 with no login: 4,525 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
+**1,398 tests written by hand** (1,180 unit and integration, 130 rendered UI, 88 properties), **beside 3,136 recorded
+cases** each checked against the Python engine of record. `npm test` runs all 4,534 with no login: 4,532 pass, and 2 are marked todo because they record two known gaps in how the port prints Python
 values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 
 | Kind | Tests | What each one checks |
 |---|---:|---|
-| Unit and integration | 1,173 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads (the deploy named from kube-state-metrics, Argo CD, Flux and Helm, in the store's own answer shapes), the Datadog reads (its answers in the shape its API documents) and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake and the deploy guard as Forge hands a web trigger its requests, the deploy guard's GitHub Actions step against a server on the machine, the hourly sweep over Forge's storage, as it pages and batches, and the incident record: its chain and signatures, each kind of tampering, appends at the same moment, and the verify script on an export |
+| Unit and integration | 1,180 | One behaviour each, written by hand: every branch, refusal and boundary of the engine port, the store reads (the deploy named from kube-state-metrics, Argo CD, Flux and Helm, in the store's own answer shapes), the Datadog reads (its answers in the shape its API documents) and the Forge glue (with Forge mocked), the resolve gate's installer against a fake Jira answering its workflow endpoints, the alert intake and the deploy guard as Forge hands a web trigger its requests, the deploy guard's GitHub Actions step against a server on the machine, the hourly sweep over Forge's storage, as it pages and batches, and the incident record: its chain and signatures, each kind of tampering, appends at the same moment, the verify script on an export, and the browser demo's server side on every bundled outage |
 | Rendered UI | 130 | A page or component rendered by `@forge/react`'s own reconciler outside Jira, each resolver answered as `src/index.js` answers it: what a person sees (headings, buttons, lozenges, tabs, messages) and what their clicks send, for a verdict, a hand-over, a run where nothing stood out, a verdict outside its measured record, a hand-over when Claude Opus could not be reached, a run in progress, an error, the loop's next steps, how the outage spread, the deploy and pull request from Teamwork Graph, the sign-off, the incidents seen before, a demo incident, the dashboard's figures and rows, the dashboard gadget's figures, its incidents waiting on a fix check and its edit view's project, the settings page's "nothing stands out", resolve gate, Loki and Datadog fields, the kinds of change Test connection found, **Add the resolve gate for me** and its line in the glance, the glance's line for a verdict outside its record, the review's space picker, the alert intake's address, secret and Alertmanager receiver, the deploy guard's address, secret, fail-closed switch and steps to paste, the incident record's line, check and export and the site's public key, and the Forge-only edition's panel and settings page |
 | Properties ([fast-check](https://github.com/dubzzz/fast-check)) | 88 | A rule that must hold for any input, tried on 100 fresh random cases per run: the verifier, the blast radius, the hand-over rule, the resolve gate, the limits, the start from alerts, the calibration, the words a person reads |
 | Recorded cases, each against the Python engine of record | 3,136 | One real recorded case per test, named after it: the 252 RCAEval RE2 outages (each run replayed, plus its alarm tick and both whole no-AI rankings), the 81 held-out RE3 outages (the same), and the simulator's 176 outages and 1,100 recorded investigations. No case differs |
@@ -230,9 +252,9 @@ values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
 - **Mutation testing** ([Stryker](https://stryker-mutator.io)) on the code that decides a verdict, the log shield
   included, catches 99.5% of the changes it makes (979 of 984, [`eval/records/mutation.txt`](eval/records/mutation.txt)); CI fails
   under 98%.
-- **Browser checks** (`npm run test:e2e`, [Playwright](https://playwright.dev), counted apart from `npm test`): 31
-  tests, each run in light and in dark, so 62 runs. axe-core on every page and state, a layout audit at 320 px, and
-  the loop from a demo incident to its review clicked through ([Accessibility](#accessibility)).
+- **Browser checks** (`npm run test:e2e`, [Playwright](https://playwright.dev), counted apart from `npm test`): 34
+  tests, each run in light and in dark, so 68 runs. axe-core on every page and state, a layout audit at 320 px, and
+  the loop from a demo incident to its review clicked through, there and in the browser demo ([Accessibility](#accessibility)).
 - [CI](.github/workflows/test.yml) runs on every push: the tests under a coverage floor, `tsc` type checking, ESLint,
   the browser checks, `npm audit`, gitleaks and Semgrep; mutation testing weekly and on demand. In full: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#tests-and-ci-in-full).
 
@@ -248,29 +270,15 @@ values (`1e-05`, and escapes beyond ASCII), which no recorded case reaches.
   version of the service first seen just before the outage (Datadog APM's `version` tag).
 - **Nothing stands out**, the guard for a window with nothing to find, is off unless an admin turns it on: it is
   precise only where incidents' start times are exact ([why](docs/ACCURACY.md#nothing-stands-out)).
-- The full edition is not eligible for Runs on Atlassian; the Forge-only edition is, and reads no store over the internet.
 
 ## Accessibility
 
-Built from Atlassian UI Kit components, which draw only inside Jira. So CI checks Sherlog's own part of each page in
-a browser on every push ([`test/e2e/`](test/e2e/)): each page of `src/frontend` runs on `@forge/react`'s own
-reconciler outside Jira, its resolvers answered from the rendered UI tests' fixtures, and each UI Kit component is drawn
-as the HTML and ARIA Atlassian's own component renders, in Atlassian's design-token colours; a component the harness
-cannot draw fails the check. On the issue panel in 9 states (with its tabs, the sign-off form and the demos opened),
-the side glance, the dashboard, the dashboard gadget and its edit view, and the settings page (with the resolve gate,
-the alert intake, the deploy guard and Datadog):
-- axe-core, with the WCAG 2.0, 2.1 and 2.2 A and AA rules, on 41 states: 0 violations, in light and in dark;
-- at 320 px wide, and at desktop width, on 35 of them: nothing scrolls the page sideways, is cut off or lies over
-  something else;
-- a journey that clicks from **Create a demo incident** to the verdict, **Request a rollback**, **Verify the fix** and
-  **Write the review**.
-
-Building them found four faults at 320 px, now fixed: the verdict's tab names were cut, three button names were cut,
-a row of buttons ran off the page, and the tables squeezed their columns until lozenges were cut and words
-overlapped. What they cannot see is Atlassian's real components inside Jira: that is what axe-core checked on the
-published app on 5 Dec 2026 (0 violations). A static check ([`test/a11y.test.js`](test/a11y.test.js)) also fails on a
-field with no label, an image with no alt text or a status shown by colour alone. We claim no WCAG conformance. In
-full, with what was checked by hand: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#accessibility).
+Built from Atlassian UI Kit components. On every push CI draws each page and state of Sherlog in a browser, as the HTML
+and ARIA Atlassian's components render, and runs axe-core on it (WCAG 2.0, 2.1 and 2.2, A and AA): 41 states and the
+browser demo, 0 violations, in light and in dark. At 320 px wide nothing scrolls the page sideways, is cut off or
+overlaps, and a journey clicks from **Create a demo incident** to **Write the review**. On the published app inside Jira,
+axe-core found 0 violations on 5 Dec 2026. We claim no WCAG conformance. What was checked by hand, and what these checks
+cannot see: [docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md#accessibility).
 
 ## Develop
 
@@ -278,7 +286,7 @@ Node.js 22.23.4+ or 24.22.1+ and the Forge CLI (`npm install -g @forge/cli`).
 
 ```bash
 npm install
-npm test                                            # 4,527 tests, no login
+npm test                                            # 4,534 tests, no login
 npx playwright install chromium && npm run test:e2e # the browser checks: axe-core, light and dark, 320 px
 forge login
 forge register                                      # gives this copy its own app id

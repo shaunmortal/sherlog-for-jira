@@ -87,13 +87,32 @@ export function routeLine(run) {
     (src/run.js runLocal), and it names a suspect whose record it would quote. */
 export const outsideRecord = (run) => !!run.quietLastMinute && !!run.verdict?.causes?.length;
 
-/** How sure, in words: the band of the stated confidence; on a run outside what the bands were measured on
-    (outsideRecord), "not measured here" in place of "likely" or "very likely", which would claim that record. */
+/** Whether plain code found that the first suspect's cited calls do not show it abnormal. */
+const unproven = (run) => run.verdict?.causes?.[0]?.verified === false;
+
+/** How sure, in words: the band of the stated confidence. Where a band has no record to claim, "likely" or "very
+    likely" is not said: "not proven" for a suspect whose evidence failed the code check (in every measured run such a
+    one came as "unsure"), "not measured here" on a run outside what the bands were measured on (outsideRecord). */
 export const UNMEASURED = 'not measured here';
+export const UNPROVEN = 'not proven';
 export function sureFor(run, confidence) {
   const words = sureWords(confidence);
-  return outsideRecord(run) && words !== 'unsure' ? UNMEASURED : words;
+  if (words === 'unsure') return words;
+  if (unproven(run)) return UNPROVEN;
+  return outsideRecord(run) ? UNMEASURED : words;
 }
+
+/** In place of what "how sure" has meant, for a suspect that is not proven. */
+export const UNPROVEN_RECORD = 'The model was sure, but plain code found that the calls it cites do not show this service abnormal, so '
+  + 'its sureness is not passed on.';
+
+/** On a hand-over whose first suspect's evidence failed the code check: the service plain rules put first, when it is
+    another one; else null. */
+export function rulesInstead(run) {
+  const rules = run.firstLook?.suspects?.[0]?.service;
+  return !run.verdict?.answer && unproven(run) && rules && rules !== run.verdict.causes[0].service ? rules : null;
+}
+export const RULES_FIRST = 'plain rules, with no AI, put it first';
 
 /** That, in the side glance's one short line; the panel says why. */
 export const OUTSIDE_GLANCE = "Outside Sherlog's measured record: check before acting.";
@@ -180,7 +199,8 @@ export function decisionOf(run) {
     return when ? `, deployed ${when}` : '';
   };
   if (v.answer) return { cause: `Root cause: ${v.answer}${deployed(v.answer)}`, sure: capital(words), words, why: null };
-  const first = top ? ` Look at ${top.service} first${deployed(top.service)}.` : '';
+  const rules = rulesInstead(run);
+  const first = rules ? ` Look at ${rules} first: ${RULES_FIRST}.` : top ? ` Look at ${top.service} first${deployed(top.service)}.` : '';
   return { cause: 'Handed to a person', sure: top ? `${top.service}: ${words}` : null, words,
     why: `${sentence(handoverWhy(v.escalation))}.${first}` };
 }
@@ -240,7 +260,7 @@ export function citedBy(causes) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** "a", "a and b", "a, b and c". */
 const listOf = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
-const BACKED = /^(.+) show \S+ abnormal$/; // plain code's note on an accepted suspect (verifyCause in src/engine/tools.js)
+const BACKED = /^(.+) shows? \S+ abnormal$/; // plain code's note on an accepted suspect (verifyCause in src/engine/tools.js)
 
 /** The calls of `trail` that plain code found show `cause` abnormal: those its note names, never only those it cites. */
 function backingOf(cause, trail) {

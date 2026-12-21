@@ -78,7 +78,6 @@ test('the README figures for the app\'s own monitoring path are what its records
 
 test("the README figures for the app's path with Loki's logs are what its records give", () => {
   const l = f.re2.appPathLogs;
-  const { graph } = f.re2.appPath;
   assert.equal(l.sherlog.n, 252);
   assert.deepEqual(load('re2-app-path-logs.jsonl').map((r) => r.case_id).sort(),
     load('re2-app-path.jsonl').filter((r) => r.graph === true).map((r) => r.case_id).sort(), 'the same 252 outages');
@@ -91,7 +90,6 @@ test("the README figures for the app's path with Loki's logs are what its record
   const { high, mid, low } = l.bands;
   says(`right ${high[0]} times in ${high[1]} at "very likely", ${mid[0]} in ${mid[1]} at "likely" and ${low[0]} in ${low[1]} below`);
   says(`Logs came back for ${l.withLines} of the 252, and the runs cost a mean $${l.cost.mean.toFixed(3)} each.`);
-  says(`as this app reads your monitoring, ${graph.sherlog.pct}% from metrics alone with the call graph and ${l.sherlog.pct}% with Loki's logs, against ${l.noAiRule.pct}% for a no-AI rule.`);
 });
 
 test('the README says how many runs failed with no answer, and that they were run again rather than scored', () => {
@@ -114,11 +112,15 @@ test('the cost per investigation the README quotes is what the records metered',
   says(`100 investigations a month use ${usd(mean * 100, 2)} of model calls`);
 });
 
-test("the README's at-a-glance table quotes only figures the records give", () => {
-  const { graph } = f.re2.appPath;
-  readmeSays(`an investigation's model calls cost a mean $${f.re2.cost.mean.toFixed(3)}.`);
-  readmeSays(`On ${f.re2.sherlog.n} held-out benchmark outages (faults injected into running microservice systems), the true cause first in ${f.re2.sherlog.pct}% with logs`);
-  readmeSays(`From metrics alone it named a wrong service on its own ${graph.wrongAlone} times in ${graph.sherlog.n}, the rule ${graph.ruleWrong}.`);
+test("the README's comparison on the same outages quotes only figures the records give", () => {
+  const { sherlog, generalAgent, noAiRule, baselines, vsGeneralAgent: vs } = f.re2;
+  const best = Math.max(...Object.values(baselines).map((b) => b.pct));
+  assert.equal(Object.keys(baselines).length, 6);
+  readmeSays(`| **Sherlog** | **${sherlog.pct}%** |`);
+  readmeSays(`with a code sandbox and the same telemetry | ${generalAgent.pct}% |`);
+  readmeSays(`| Sherlog's own no-AI rule | ${noAiRule.pct}% |`);
+  readmeSays(`| Best of six published methods, re-run on these cases (CIRCA on ${baselines.circa.n} of them) | ${best.toFixed(1)}% |`);
+  readmeSays(`Sherlog was right where the plain agent was wrong ${vs.onlyA} times, and the reverse ${vs.onlyB} times (p = ${vs.p.toFixed(4)})`);
 });
 
 test('README.md itself states the headline figures, as the records give them, on one short page', () => {
@@ -131,7 +133,6 @@ test('README.md itself states the headline figures, as the records give them, on
   readmeSays(`a wrong service named on its own (the rest went to a person) | **${graph.wrongAlone} of ${graph.sherlog.n}** | ${graph.ruleWrong} of ${graph.sherlog.n} |`);
   assert.equal(re2.falseClears + lab.falseClears + demo.falseClears, 0, 'the README says it never said stopped when the outage had not');
   readmeSays(`on real windows (RE2 and real rollbacks) | **0 of ${re2.notStopped + lab.notStopped}** |`);
-  readmeSays(`as this app reads your monitoring, ${graph.sherlog.pct}% from metrics alone with the call graph and ${l.sherlog.pct}% with Loki's logs, against ${l.noAiRule.pct}% for a no-AI rule.`);
   const lines = read('README.md').split('\n').length;
   assert.ok(lines <= README_MAX_LINES, `README.md is ${lines} lines: keep it within ${README_MAX_LINES} and move depth to docs/`);
 });

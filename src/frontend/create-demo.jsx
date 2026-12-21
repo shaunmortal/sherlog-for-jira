@@ -5,7 +5,8 @@ import { invoke } from '@forge/bridge';
 const FAILED = 'The demo incident could not be created. Try again in a minute.';
 
 /** "Create a demo incident": Sherlog files a practice incident as the person, then investigates it by itself from its
-    demo store. With `pickProject` the person picks where; without, it goes in this work item's project. */
+    demo store. With `pickProject` the person picks where, when there is a choice; without, it goes in this work item's
+    project. */
 export function CreateDemo({ pickProject = false }) {
   const [projects, setProjects] = useState(null);
   const [project, setProject] = useState(null);
@@ -14,7 +15,11 @@ export function CreateDemo({ pickProject = false }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!pickProject) return;
-    invoke('demo:projects').then((/** @type {{ projects?: { label: string, value: string }[], error?: string }} */ r) => (r?.projects ? setProjects(r.projects) : setError(r?.error)))
+    invoke('demo:projects').then((/** @type {{ projects?: { label: string, value: string }[], error?: string }} */ r) => {
+      if (!r?.projects) return setError(r?.error);
+      setProjects(r.projects);
+      if (r.projects.length === 1) setProject(r.projects[0].value);
+    })
       .catch(() => setError('Your projects could not be read. Try again in a minute.'));
   }, [pickProject]);
   const create = async () => {
@@ -41,7 +46,7 @@ export function CreateDemo({ pickProject = false }) {
       {projects?.length > 0 && (
         <>
           <Label labelFor="sherlog-demo-project">Project</Label>
-          <Select inputId="sherlog-demo-project" options={projects} onChange={(o) => setProject(o?.value)} />
+          <Select inputId="sherlog-demo-project" options={projects} value={projects.find((p) => p.value === project) ?? null} onChange={(o) => setProject(o?.value)} />
         </>
       )}
       <Button isDisabled={busy || (pickProject && !project)} onClick={create}>{busy ? 'Creating…' : 'Create a demo incident'}</Button>

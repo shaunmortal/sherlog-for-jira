@@ -1,0 +1,503 @@
+{
+ "recorded": "2026-12-21",
+ "replies": {
+  "2de101b0296a4a8a9d288554ede4e5734791ec00011349105cd587e4e0871f47": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_017N9aRvJa14qGHD73FwmAEp",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"email\",\"metric\":\"latency_ms\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01GbVpnPdDWCTvYiZZeC46qB",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"email\",\"metric\":\"cpu_pct\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01J3HfDVDNnzLy7PV4mCskbC",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"checkout\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01SLXCLVizdNYJo8hAg1o6cz",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"checkout\",\"metric\":\"error_rate\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2879,
+    "output_tokens": 330,
+    "total_tokens": 3209
+   }
+  },
+  "4084e202acc6270588c984dd36bd7225eb266e364811cb459506d2a68b36b883": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01KNeySRwAN5Kchuc8PvPiSw",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"email\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_014t3FuikLT5qSHzyMeryLAE",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"checkout\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01EjBiVMAxzi4BAgmWahkkTF",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"email\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_017ps68pmAFcwaV5PTLD2p9V",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"email\",\"metric\":\"error_rate\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2225,
+    "output_tokens": 254,
+    "total_tokens": 2479
+   }
+  },
+  "4e3860f1c656d93f1aa585ee3ffce011e12c852d86de2ed7dd090cbc2ffcb583": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01ScLyYMaFQWXLzCH83cpzxZ",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"catalog\",\"metric\":\"latency_ms\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01ENGcqK3dHjSiWvSDqRNw5z",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"catalog\",\"metric\":\"cpu_pct\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01DCYEZVzBACmwyV8rwFXGjV",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"frontend\",\"metric\":\"latency_ms\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2959,
+    "output_tokens": 429,
+    "total_tokens": 3388
+   }
+  },
+  "5667a3f8980b48457480efc474da9e0a6d54391c2327f7a83eb90416dc752fed": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01A3kkzMc7PsiKNTW3FozE76",
+        "type": "function",
+        "function": {
+         "name": "submit_ranking",
+         "arguments": "{\"causes\":[{\"service\":\"email\",\"fault_type\":\"errors\",\"reason\":\"Email's error rate jumped from about 0.1% to 15-35% and is the origin of the checkout errors. Email calls no downstream services, so nothing it depends on explains the failures, and its latency and CPU are normal.\",\"confidence\":0.85,\"evidence\":[\"c1\",\"c4\"]},{\"service\":\"checkout\",\"fault_type\":\"errors\",\"reason\":\"Checkout's error rate is elevated, but its only unhealthy dependency is email, which accounts for the failures. Checkout's own logs are clean.\",\"confidence\":0.1,\"evidence\":[\"c2\",\"c8\"]}],\"ticket_note\":\"Root cause is most likely email: its error rate rose from ~0.1% to 15-35% since about t-10s, with no logs and normal latency and CPU. Checkout's elevated error rate (14x normal) is an upstream symptom of email failing, since checkout's other dependencies (cart, payment, shipping, currency) are normal. Next step: inspect email's process and its connections (restart or roll back if a recent deploy exists), and confirm checkout recovers once email is healthy.\",\"customer_update\":\"Some customers may see failed checkouts or missing order-confirmation emails right now. Our team has identified the faulty component and is working on a fix.\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3670,
+    "output_tokens": 651,
+    "total_tokens": 4321
+   }
+  },
+  "817967f9d8b89ab33543e8733802954167692d16dc313a7740143ee947ba4f7f": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01FsKRWrUJmV7xwvcxZUBQqH",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"cache\",\"metric\":\"memory_mb\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01LGdX9u3xGxPPGX9SARmKPa",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"cache\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01DLqPo6zGEspN6eQfJrN1qe",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"cache\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01SiVCJq9FHm3eaaEMm4q4QN",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"cache\",\"metric\":\"latency_ms\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2221,
+    "output_tokens": 334,
+    "total_tokens": 2555
+   }
+  },
+  "828a35d522d2682ada6bea33b6c882fc38ed941c1d4eed3c2e50c05a762abaf6": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01Rp1H16g3hMsCS1FYfxiTcg",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"payment\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01ALwJF7og5MCjCmayoq1BM8",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"payment\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01UmR1MUrvxboUNQqtvnmvoG",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"payment\",\"metric\":\"error_rate\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2221,
+    "output_tokens": 209,
+    "total_tokens": 2430
+   }
+  },
+  "8f1abb35c334a288a712a30361c7a017b1fbf60066375be18739e73d25c67186": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01K4h4YzFvnYC8LtQEbdWAnN",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"recommend\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01KPXBaYnSAwGktKtsjoS93g",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"recommend\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01QmB5zLDmGqBk7VXyoyL9mt",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"recommend\",\"metric\":\"cpu_pct\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01BTQM6cDKQeSVbEDxxqwobP",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"recommend\",\"metric\":\"latency_ms\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2227,
+    "output_tokens": 295,
+    "total_tokens": 2522
+   }
+  },
+  "9ec9fda29fb7b2ee49178f2742e823f1e4ed81249faff9b8711e09fe9d99adce": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Cache memory is climbing steadily and its latency is rising with it. Cache calls nothing downstream, so I'll check the services that call it, cart and checkout, to see whether they are victims."
+       }
+      ],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01KJhVpuhNEAAbf9LQ2s9avY",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"cart\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01DFTtNnGEJkAbJ21e7eBQTi",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"cart\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01Xs2srLN61b4xWihM391Hfy",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"cart\",\"metric\":\"latency_ms\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_011er8uFvwWhSfZDmThUBoRn",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"checkout\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2913,
+    "output_tokens": 357,
+    "total_tokens": 3270
+   }
+  },
+  "9fa64e6ab96191c24e9a8cde328d54562e75148da6cd657272bbfe1c25511f8a": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01Y2WyXyuGNF7CrBZ4hF2pSh",
+        "type": "function",
+        "function": {
+         "name": "submit_ranking",
+         "arguments": "{\"causes\":[{\"service\":\"payment\",\"fault_type\":\"errors\",\"reason\":\"Payment's error rate jumped from about 0.2% to 37.5% starting at t-10s, while its CPU, memory and latency stayed normal. It calls no downstream services, so nothing it depends on explains the failures, and it emitted no WARN or ERROR logs.\",\"confidence\":0.9,\"evidence\":[\"c1\",\"c2\",\"c3\",\"c4\",\"c5\"]},{\"service\":\"checkout\",\"fault_type\":\"errors\",\"reason\":\"Checkout's error rate is elevated, but its only abnormal downstream is payment, and its other dependencies (cart, shipping, currency, email) are normal. Its errors are a victim of payment, not the cause.\",\"confidence\":0.05,\"evidence\":[\"c7\"]}],\"ticket_note\":\"Root cause is most likely payment: its error rate rose from about 0.2% to 37.5% from t-10s, with normal CPU, memory and latency, no downstream calls and no error logs. Checkout's elevated errors (12.5%) follow from its failed calls to payment, and the other checkout dependencies are healthy. Next step: inspect payment's recent deploys/config and its upstream connections or credentials, since its own logs show nothing.\",\"customer_update\":\"Some customers are seeing failed payments at checkout right now. We are investigating the payment step and expect to restore it shortly.\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3504,
+    "output_tokens": 707,
+    "total_tokens": 4211
+   }
+  },
+  "bf02fd207f512fb4a0474428bdc4be7f0d4ad26f292913c0f8571d1839088e8c": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_01XsCJ99wn4QZ35272gMwsnj",
+        "type": "function",
+        "function": {
+         "name": "submit_ranking",
+         "arguments": "{\"causes\":[{\"service\":\"recommend\",\"fault_type\":\"cpu\",\"reason\":\"recommend's CPU jumped from about 30% to about 98% at t-10s and its latency rose from about 67ms to about 248ms in the same step. Its only downstream, catalog, is healthy, so the slowdown is internal to recommend and not inherited. Its logs are empty, so the cause is not visible there.\",\"confidence\":0.85,\"evidence\":[\"c3\",\"c4\"]},{\"service\":\"frontend\",\"fault_type\":\"latency\",\"reason\":\"frontend latency is up about 2x, but it is a caller of recommend and the slowdown matches recommend's timing, so frontend is a victim.\",\"confidence\":0.1,\"evidence\":[\"c7\"]}],\"ticket_note\":\"Root cause is most likely recommend: CPU jumped from ~30% to ~98% at t-10s and latency rose from ~67ms to ~248ms at the same time. Its downstream catalog is healthy (latency and CPU normal), and recommend's logs show no warnings or errors, so the fault is internal to recommend. Frontend latency (~194ms) is a knock-on effect of recommend. Next step: inspect recommend's process/thread state and recent deploys or config changes, and consider rolling back or scaling it out.\",\"customer_update\":\"Product recommendations are loading slowly right now, which also makes some pages take longer to open. We are working on it and expect things to return to normal shortly.\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3632,
+    "output_tokens": 710,
+    "total_tokens": 4342
+   }
+  },
+  "ce36e19d80e24b9cb569eac6c06835f07bb0e217a23a382feb98397a3566d72f": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [
+       {
+        "type": "text",
+        "text": "Payment has a sharp error-rate jump with no logs and no downstream calls. Checkout depends on it, so I'll check payment's own resources and checkout's logs to see whether the fault is in payment or in checkout's handling."
+       }
+      ],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_0138joPcLVuysgDgAbS6mE1h",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"payment\",\"metric\":\"cpu_pct\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01LxuPBPc3VdSFLfMMzjwYhz",
+        "type": "function",
+        "function": {
+         "name": "get_metric",
+         "arguments": "{\"service\":\"payment\",\"metric\":\"memory_mb\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_01LJfjx5RLYVQbm6PjVRuPp9",
+        "type": "function",
+        "function": {
+         "name": "get_logs",
+         "arguments": "{\"service\":\"checkout\"}"
+        }
+       },
+       {
+        "id": "toolu_bdrk_014DwsMwasPEhwc7M7XRBqsU",
+        "type": "function",
+        "function": {
+         "name": "get_dependencies",
+         "arguments": "{\"service\":\"checkout\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2709,
+    "output_tokens": 410,
+    "total_tokens": 3119
+   }
+  },
+  "e2179ce1c5fce79b2e5cc847ee899202c74182e6a0887af0a1c98607d126c9ec": {
+   "choices": [
+    {
+     "finish_reason": "tool_use",
+     "message": {
+      "role": "assistant",
+      "content": [],
+      "tool_calls": [
+       {
+        "id": "toolu_bdrk_014Aa9h9vbXDxu86cty6gw2Q",
+        "type": "function",
+        "function": {
+         "name": "submit_ranking",
+         "arguments": "{\"causes\":[{\"service\":\"cache\",\"fault_type\":\"memory\",\"reason\":\"Cache memory has climbed steadily from about 500 MB to 784 MB (z +29.9) and its latency rose in step, while it calls nothing downstream, so its problem is not explained by a dependency.\",\"confidence\":0.9,\"evidence\":[\"c1\",\"c4\"]},{\"service\":\"cart\",\"fault_type\":\"latency\",\"reason\":\"Cart latency is up (about 12 ms to 44 ms) because its only dependency, cache, is slow; cart itself logs nothing and is not the source.\",\"confidence\":0.05,\"evidence\":[\"c7\"]}],\"ticket_note\":\"Root cause is most likely cache: memory rose steadily from ~500 MB to 784 MB and latency climbed from ~2 ms to ~34 ms over the alarm window, with no warnings in its logs. Cart (~44 ms) and checkout (~172 ms) are slow because they call cache, so they are victims. Next step: inspect cache for a memory leak or unbounded growth (eviction, key buildup) and restart or roll back the cache instance if needed.\",\"customer_update\":\"Some shoppers may see slower cart and checkout pages right now. We have identified a fault in a shared caching component and are working on restoring normal speed.\"}"
+        }
+       }
+      ]
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3664,
+    "output_tokens": 587,
+    "total_tokens": 4251
+   }
+  }
+ }
+}

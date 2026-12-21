@@ -8,10 +8,9 @@ import { test as base, expect } from 'playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { build } from 'esbuild';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { TOKENS_CSS } from './tokens.mjs';
 
-const require = createRequire(import.meta.url);
 const HARNESS = fileURLToPath(new URL('./harness/', import.meta.url));
 const FRONTEND = fileURLToPath(new URL('../../src/frontend/', import.meta.url));
 const REPORTS = fileURLToPath(new URL('../../reports/e2e/axe/', import.meta.url));
@@ -24,14 +23,6 @@ const QUIET_MS = 150; // nothing asked or drawn for this long: the page has sett
 const PAGES = { panel: 'panel', glance: 'glance', dashboard: 'dashboard', settings: 'settings', gadget: 'gadget', 'gadget-edit': 'gadget-edit',
   browse: 'panel' };
 const pageOf = (path) => PAGES[path.split('/')[1]];
-
-// The design tokens UI Kit's components are built on: @atlaskit/tokens as @forge/react's own component types depend on
-// it (@atlaskit/forge-react-types), its light and dark themes, type, spacing and radii, as Atlassian's setGlobalTheme
-// loads them. Each theme module's default export is its CSS.
-const forgeTypes = createRequire(createRequire(require.resolve('@forge/react')).resolve('@atlaskit/forge-react-types/package.json'));
-const tokens = createRequire(forgeTypes.resolve('@atlaskit/tokens/package.json'));
-const THEMES = ['light', 'dark', 'typography', 'spacing', 'shape'];
-const TOKENS_CSS = THEMES.map((t) => tokens(`@atlaskit/tokens/dist/cjs/artifacts/themes/atlassian-${t}.js`).default).join('\n');
 
 const html = (page) => `<!doctype html>
 <html lang="en" data-theme="light:light dark:dark typography:typography spacing:spacing shape:shape" data-color-mode="light">

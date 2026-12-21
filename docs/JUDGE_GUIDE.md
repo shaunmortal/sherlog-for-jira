@@ -3,7 +3,7 @@
 Five minutes, no outage of your own needed, and nothing of yours is touched: what to click, in what order, what you
 should see, where the evidence for each claim lives, and how to check the figures on your own machine.
 
-**Contents:** [Install](#install) · [The path: do this, see this](#the-path-do-this-see-this) ·
+**Contents:** [Install](#install) · [Without installing](#without-installing-the-browser-demo) · [The path: do this, see this](#the-path-do-this-see-this) ·
 [The deploy guard, with curl](#the-deploy-guard-with-curl) · [The incident record](#the-incident-record-check-it-yourself) ·
 [Where each claim's evidence lives](#where-each-claims-evidence-lives) ·
 [Check the figures yourself](#check-the-figures-yourself) · [Tests and CI in full](#tests-and-ci-in-full) ·
@@ -20,6 +20,24 @@ should see, where the evidence for each claim lives, and how to check the figure
 The [Forge-only edition](ARCHITECTURE.md#forge-only-edition-runs-on-atlassian) is a separate app with no egress; to try
 it, register and deploy it yourself with the Forge CLI (the commands are in that section). Never install both on one
 site.
+
+## Without installing: the browser demo
+
+```bash
+npm ci && node demo/build.mjs && python3 -m http.server 8000 -d demo/dist   # then open http://localhost:8000
+```
+
+The app's own pages ([`src/frontend`](../src/frontend)) and its own server code ([`src/forge-only.js`](../src/forge-only.js))
+run in the page. Jira, Confluence and Forge's modules are small stand-ins ([`demo/`](../demo)). Claude's replies are its
+own, recorded on 21 December 2026 from this app's runs in Jira on Atlassian-hosted Claude; each is used only when the app
+asks, to the character, what Claude was asked then ([`test/demo.test.js`](../test/demo.test.js)).
+
+| Do | You should see |
+|---|---|
+| 1. Click **Create a demo incident**, then **Open OPS-1**. | In about 5 seconds, the verdict: **Root cause: cache, deployed 4 minutes before the outage began**. |
+| 2. Click **Request a rollback**, open **OPS-2**, click **Complete: the team rolled it back**, then go back to **OPS-1**. | **The fix is verified**, checked by itself, and the boxes green. |
+| 3. Click **Start over with a wrong Claude**, and create and open the incident again. | Claude is 99% sure of **email**, which is healthy. Sherlog says **Handed to a person**, **email: not proven**, sends the person to **cache** first, and offers no rollback. |
+| 4. Click **Rewrite entry 2**, then **Check the record** in the panel. | The check names entry 2 as changed after it was signed. |
 
 ## The path: do this, see this
 
@@ -175,7 +193,7 @@ How we know the tests would catch a mistake:
   of 476 caught (99.6%), 278 of them by a timeout (the tests build each series with the module's own step and
   look-back, so a changed constant makes them run on for minutes). Of the 2 left, one swaps an empty list for one that
   the next line filters away, which reads the same, and a test added since catches the other.
-- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.4% of branches, 99.7% of functions. The pages are
+- **Coverage** of `src/` but the pages' `.jsx`: 99.9% of lines, 98.5% of branches, 99.7% of functions. The pages are
   checked by the rendered UI tests instead (`test/ui-*.test.js`, rendered by [`test/ui-render.js`](../test/ui-render.js)).
 - The unit tests found three real bugs, now fixed: names such as `constructor` matched inherited object keys (and
   could crash the verifier), `logs: null` was read as no logs, and the resolve gate's wording after the team marked a

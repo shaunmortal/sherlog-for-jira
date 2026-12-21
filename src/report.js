@@ -10,8 +10,8 @@ import { logsLine } from './loki.js';
 import { warning } from './engine/shield.js';
 import { entryLine } from './record-words.js';
 import {
-  ANYWAY_NOTE, QUIET_RECORD, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, sawOf,
-  sentence, sureFor, truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, RULES_FIRST, UNPROVEN, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, rulesInstead,
+  sawOf, sentence, sureFor, truthWords,
 } from './frontend/verdict-words.js';
 
 /** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
@@ -45,21 +45,31 @@ function answerWords(state) {
 }
 
 /** How sure, in words, with the model's own number, then what that has meant on real outages; for a run outside what
-    that was measured on, nothing more: the verdict says so on its own line (OUTSIDE_RECORD). */
+    that was measured on, nothing more: the verdict says so on its own line (OUTSIDE_RECORD). A suspect whose evidence
+    failed the code check has no such record either. */
 function howSure(top, state) {
-  const said = `${sureFor(state, top?.confidence)} (the model said ${pct(top?.confidence)})`;
-  return outsideRecord(state) ? said : `${said}. ${sentence(sureRecord(top?.confidence, state.kind))}`;
+  const words = sureFor(state, top?.confidence);
+  const said = `${words} (the model said ${pct(top?.confidence)})`;
+  return words === UNPROVEN || outsideRecord(state) ? said : `${said}. ${sentence(sureRecord(top?.confidence, state.kind))}`;
+}
+
+/** Where a person starts on a hand-over: the first suspect and how sure, or the service plain rules put first when the
+    first suspect's evidence failed the code check. Null with no suspect. */
+function startWith(state) {
+  const top = state.verdict?.causes?.[0];
+  const rules = rulesInstead(state);
+  if (rules) return { service: rules, why: `${RULES_FIRST}. Claude named ${top.service}: ${howSure(top, state)}` };
+  return top ? { service: top.service, why: howSure(top, state) } : null;
 }
 
 /** One line on what Sherlog concluded. */
 export function headline(state) {
   const v = state.verdict;
-  const top = v?.causes?.[0];
   if (!v) return 'No verdict.';
   if (v.answer) return `Root cause: ${v.answer}${answerWords(state)}`;
   if (v.nothing) return `Nothing stands out: ${quietWhy(v.nothing)}. Sherlog names no root cause and did not ask Claude.`;
-  const first = top ? ` Look at ${top.service} first: ${howSure(top, state)}.` : '';
-  return `Handed to a person: ${handoverWhy(v.escalation)}.${first}`;
+  const first = startWith(state);
+  return `Handed to a person: ${handoverWhy(v.escalation)}.${first ? ` Look at ${first.service} first: ${first.why}.` : ''}`;
 }
 
 function rollbackLine(rb) {
@@ -172,8 +182,9 @@ export function toAdf(state) {
       para(text('If this is an outage, choose Investigate with Claude anyway in the Sherlog panel; if it began before the 10 minutes '
         + 'Sherlog read, investigate again there with the time it started.')));
   } else {
+    const first = startWith(state);
     content.push(panel('warning', para(strong('Handed to a person: '), text(`${handoverWhy(v.escalation)}.`)),
-      ...(top ? [para(text('Look at '), code(top.service), text(` first: ${howSure(top, state)}.`))] : [])));
+      ...(first ? [para(text('Look at '), code(first.service), text(` first: ${first.why}.`))] : [])));
   }
   if (outsideRecord(state)) content.push(panel('warning', para(text(OUTSIDE_RECORD))));
   if (v.tampering) content.push(panel('warning', para(strong('Possible tampering: '), text(warning(v.tampering)))));

@@ -25,7 +25,7 @@ export const DONE = {
     causes: [
       { service: 'cache', fault: 'latency', confidence: 0.9, reason: 'Its latency jumped from about 2 ms to 402 ms ten seconds before the alarm, and every slow service calls it.',
         verified: true, evidence: ['c1', 'c2'], verify_note: 'c1, c2 show cache abnormal' },
-      { service: 'cart', fault: 'latency', confidence: 0.3, reason: 'Slow too, but only after cache.', verified: true, evidence: ['c3'], verify_note: 'c3 show cart abnormal' },
+      { service: 'cart', fault: 'latency', confidence: 0.3, reason: 'Slow too, but only after cache.', verified: true, evidence: ['c3'], verify_note: 'c3 shows cart abnormal' },
     ],
     blast: { abnormal: ['cart', 'cache', 'checkout', 'frontend'], explained: ['cart', 'cache', 'checkout', 'frontend'] },
   },
@@ -72,7 +72,7 @@ export const FROM_MONITORING = {
     why_not: { checkout: 'it calls payment, so its error_rate can come from payment' },
     route: ['claude-haiku-5-5', 'claude-opus-5-5'], model: 'claude-opus-5-5',
     causes: [{ service: 'payment', fault: 'errors', confidence: 0.9, reason: 'Its error rate went from 0.2% to 31% first.',
-      verified: true, evidence: ['c2'], verify_note: 'c2 show payment abnormal' }],
+      verified: true, evidence: ['c2'], verify_note: 'c2 shows payment abnormal' }],
     blast: { abnormal: ['payment', 'checkout', 'frontend'], explained: ['payment', 'checkout', 'frontend'] },
   },
   handoffs: [{ from: 'claude-haiku-5-5', to: 'claude-opus-5-5', reason: 'payment would explain more of the outage than checkout' }],

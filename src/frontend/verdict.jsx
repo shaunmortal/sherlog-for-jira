@@ -13,8 +13,8 @@ import { ReadingChart } from './evidence.jsx';
 import { SpreadMap } from './spread.jsx';
 import { WideTable } from './wide-table.jsx';
 import {
-  ANYWAY_NOTE, QUIET_RECORD, callsLine, checksOf, citedBy, decisionOf, duelWords, evidenceLine, firstLookVersus, outsideRecord, readOf,
-  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, symptomLine, truthWords,
+  ANYWAY_NOTE, QUIET_RECORD, UNPROVEN, UNPROVEN_RECORD, callsLine, checksOf, citedBy, decisionOf, duelWords, evidenceLine, firstLookVersus, outsideRecord, readOf,
+  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, sureFor, symptomLine, truthWords,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -105,7 +105,7 @@ export function HowSure({ run, automatic = null }) {
   const top = run.verdict?.causes?.[0];
   return (
     <Disclosure label="how sure, and from what">
-      {top && <Text>{outsideRecord(run) ? OUTSIDE_RECORD : howSure(top.confidence, run.kind)}</Text>}
+      {top && <Text>{sureFor(run, top.confidence) === UNPROVEN ? UNPROVEN_RECORD : outsideRecord(run) ? OUTSIDE_RECORD : howSure(top.confidence, run.kind)}</Text>}
       {run.verdict?.nothing && <Text>{QUIET_RECORD}</Text>}
       {run.anyway && <Text>{ANYWAY_NOTE}</Text>}
       <Text size="small">{automatic ? `${title(run)}. ${automatic}` : `${title(run)}.`}</Text>

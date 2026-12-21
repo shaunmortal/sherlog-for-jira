@@ -7,7 +7,7 @@ import globals from 'globals';
 const UNUSED = { ignoreRestSiblings: true };
 
 export default [
-  { ignores: ['reports/', '.stryker-tmp/'] },
+  { ignores: ['reports/', '.stryker-tmp/', 'demo/dist/'] },
   js.configs.recommended,
   { languageOptions: { globals: globals.node }, rules: { 'no-unused-vars': ['error', UNUSED] } },
   {

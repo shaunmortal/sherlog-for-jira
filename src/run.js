@@ -40,14 +40,21 @@ export function trailOf(events) {
 }
 
 const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model', 'unreached', 'tampering', 'spread'];
+const DRAFTS = new Set(['ticket_note', 'customer_update', 'update_flags']);
+
+/** The engine's note on a check, whose wording is the engine of record's, for a person: one call "shows". */
+const inWords = (note) => String(note).slice(0, 200).replace(/^(c\d+) show /, '$1 shows ');
 
 /** The parts of a Sherlog verdict a person or Rovo needs, and nothing that quotes the telemetry. */
 export function summarizeVerdict(v) {
   if (!v) return null;
-  const out = Object.fromEntries(VERDICT_FIELDS.filter((k) => v[k] != null).map((k) => [k, v[k]]));
+  // the drafts repeat the first suspect's reason: none is kept when plain code found its evidence does not show it
+  const rejected = !v.answer && v.causes?.[0]?.verified === false;
+  const fields = rejected ? VERDICT_FIELDS.filter((k) => !DRAFTS.has(k)) : VERDICT_FIELDS;
+  const out = Object.fromEntries(fields.filter((k) => v[k] != null).map((k) => [k, v[k]]));
   out.causes = (v.causes || []).slice(0, 5).map((c) => ({
     service: c.service, fault: c.fault ?? c.fault_type ?? null, confidence: c.confidence ?? null, reason: c.reason ?? '', verified: !!c.verified,
-    evidence: (c.evidence || []).slice(0, MAX_CITED).map(String), verify_note: c.verify_note ? String(c.verify_note).slice(0, 200) : null,
+    evidence: (c.evidence || []).slice(0, MAX_CITED).map(String), verify_note: c.verify_note ? inWords(c.verify_note) : null,
   }));
   if (v.blast) out.blast = { abnormal: v.blast.abnormal || [], explained: v.blast.explained || [] };
   return out;

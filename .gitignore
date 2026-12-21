@@ -5,3 +5,4 @@ node_modules/
 reports/
 .auth/
 test-output.txt
+demo/dist/

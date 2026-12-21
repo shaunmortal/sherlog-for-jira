@@ -77,6 +77,7 @@ test("the evidence trail is the final investigation's calls, one line each, and 
     evidence: ['c0', 'c1'], verify_note: 'c0, c1 show cache abnormal' }] });
   assert.deepEqual(v.causes[0].evidence, ['c0', 'c1']);
   assert.equal(v.causes[0].verify_note, 'c0, c1 show cache abnormal');
+  assert.equal(summarizeVerdict({ causes: [{ service: 'cart', verified: true, verify_note: 'c3 show cart abnormal' }] }).causes[0].verify_note, 'c3 shows cart abnormal');
 });
 
 test("with Claude Opus out of reach the trail is Claude Haiku's, whose verdict went to a person, and the run keeps which model it could not reach", () => {

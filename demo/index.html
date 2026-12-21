@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-theme="light:light dark:dark typography:typography spacing:spacing shape:shape" data-color-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sherlog for Jira: try it in your browser</title>
+<meta name="description" content="Sherlog for Jira's own code running in this page on a practice outage. Nothing to install.">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<header>
+  <h1>Sherlog for Jira</h1>
+  <p>A practice shop has just broken. Let Sherlog find the service, request the rollback and check the fix, here, with nothing to install.</p>
+  <p><strong>The app's own code runs in this page. Jira is a stand-in, and Claude's replies are recorded.</strong> <a href="#real">What is real, and what is not</a></p>
+</header>
+<section class="setup" aria-label="Set up the practice outage">
+  <label for="outage">What broke</label>
+  <select id="outage"></select>
+  <label for="claude">Claude</label>
+  <select id="claude">
+    <option value="recorded">Its own replies, recorded</option>
+    <option value="wrong">Made wrong on purpose</option>
+  </select>
+  <button type="button" id="again">Start over</button>
+</section>
+<ol id="steps" aria-label="Your steps"></ol>
+<div class="work">
+  <main id="site" tabindex="-1"></main>
+  <aside id="tools" aria-label="Try to break it"></aside>
+</div>
+<section id="real">
+  <h2>What is real in this page, and what is not</h2>
+  <ul>
+    <li><strong>Runs here, for real:</strong> the app's own pages and its own server code: reading the 10 minutes, the first look, the checks on every call Claude cites, the rollback request, the fix check, and the signed record (SHA-256 and Ed25519, with a key made in this page).</li>
+    <li><strong>Recorded:</strong> Claude's replies, from runs of this app in Jira, on Atlassian-hosted Claude, on these same outages. Each is used only when the app asks exactly what Claude was asked then. They come faster than Claude's own did.</li>
+    <li><strong>Written by us:</strong> the wrong replies you get with "Made wrong on purpose".</li>
+    <li><strong>A stand-in:</strong> Jira and Confluence. The work items, comments and page you see are kept in this tab and gone when you close it. The practice shop and its outages are the app's own demo store.</li>
+  </ul>
+</section>
+<script type="module" src="page.js"></script>
+</body>
+</html>

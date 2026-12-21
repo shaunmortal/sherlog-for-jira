@@ -131,4 +131,10 @@ body { margin: 0; padding: var(--ds-space-200); background: var(--ds-surface); c
 /* a chart's place on the page: its caption, then the plot at its height */
 .chart { margin: 0; }
 .chart figcaption { color: var(--ds-text); }
-.chart-plot { width: 100%; border-bottom: var(--ds-border-width) solid var(--ds-border); }
+.chart-plot { display: flex; flex-direction: column; width: 100%; padding-block: var(--ds-space-100); }
+.chart-plot svg { flex: 1; min-height: 0; width: 100%; border-block: var(--ds-border-width) solid var(--ds-border); }
+.chart-plot path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.chart-mark { color: var(--ds-text-subtle); font: var(--ds-font-body-small); }
+.chart-ends { display: flex; justify-content: space-between; }
+.chart-key { display: inline-flex; align-items: center; gap: var(--ds-space-050); margin-inline-end: var(--ds-space-200); }
+.chart-key::before { content: ""; width: 12px; height: 3px; background: var(--key); }

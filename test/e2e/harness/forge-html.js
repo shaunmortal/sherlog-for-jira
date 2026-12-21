@@ -76,6 +76,24 @@ function table(node, key) {
     !rows.length && node.props.emptyView && h('div', { className: 'table-empty' }, draw(asNode(node.props.emptyView))));
 }
 
+const PLOT = { width: 600, height: 200, top: 8 }; // the plot's own units: the SVG stretches to the box it is in
+/** A line chart's lines, one per value of its colour accessor, its highest and lowest value and its x range; a series
+    of one point is a dot. */
+function plot({ data = [], xAccessor, yAccessor, colorAccessor }) {
+  const xs = [...new Set(data.map((d) => d[xAccessor]))];
+  const top = Math.max(...data.map((d) => d[yAccessor]), 0);
+  const point = (d) => [(xs.indexOf(d[xAccessor]) / Math.max(xs.length - 1, 1)) * PLOT.width, PLOT.height - (d[yAccessor] / (top || 1)) * (PLOT.height - PLOT.top)];
+  const series = [...new Set(data.map((d) => d[colorAccessor]))].map((name, i) => ({ name, color: `var(--ds-chart-categorical-${i + 1})`,
+    points: data.filter((d) => d[colorAccessor] === name).map(point) }));
+  // a zero-length round-capped line draws a dot that the stretched SVG does not squash
+  const path = (points) => `M${points.map((p) => p.map((v) => v.toFixed(1)).join(' ')).join('L')}${points.length === 1 ? 'h0' : ''}`;
+  return [h('div', { key: 'top', className: 'chart-mark' }, String(top)),
+    h('svg', { key: 'plot', viewBox: `0 0 ${PLOT.width} ${PLOT.height}`, preserveAspectRatio: 'none' }, series.map((s) => (
+      h('path', { key: s.name, d: path(s.points), stroke: s.color, strokeWidth: s.points.length === 1 ? 10 : 2 })))),
+    h('div', { key: 'x', className: 'chart-mark chart-ends' }, h('span', null, xs[0]), h('span', null, xs.at(-1))),
+    h('div', { key: 'legend', className: 'chart-mark' }, series.map((s) => h('span', { key: s.name, className: 'chart-key', style: { '--key': s.color } }, s.name)))];
+}
+
 /** The element each UI Kit type is drawn as. Each takes the node and its React key. */
 const MAP = {
   Root: (n, key) => h(Fragment, { key }, kids(n)),
@@ -169,7 +187,7 @@ const MAP = {
   // (the sentence under the chart in src/frontend/evidence.jsx is its text alternative)
   LineChart: (n, key) => h('figure', { key, className: 'chart', 'aria-label': n.props.title },
     h('figcaption', null, h('span', { className: 'text-bold' }, n.props.title), n.props.subtitle && h('span', { className: 'text-small' }, ` ${n.props.subtitle}`)),
-    h('div', { className: 'chart-plot', style: { height: `${n.props.height ?? 400}px` }, 'aria-hidden': true })),
+    h('div', { className: 'chart-plot', style: { height: `${n.props.height ?? 400}px` }, 'aria-hidden': true }, plot(n.props))),
   Tabs: (n, key) => h(Tabs, { key, node: n }),
   DynamicTable: table,
 };
