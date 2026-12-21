@@ -20,11 +20,11 @@ const RUNS = [
 test('the totals count only finished runs, and say what each number is out of', () => {
   assert.deepEqual(summarize(RUNS), {
     finished: 4, running: 1, answered: 3, handedOver: 1, nothingStoodOut: 0,
-    fixChecked: 0, fixVerified: 0, fixPartly: 0, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
+    fixChecked: 0, fixVerified: 0, fixDemo: 0, fixPartly: 0, duel: { sherlog: 3, moriarty: 6 }, truthKnown: 1, truthRight: 1,
     judged: 4, judgedRight: 2, judgedBy: { team: 2, fix: 0, rollback: 2 }, rollbacksRequested: 0,
   });
   assert.deepEqual(summarize([]), {
-    finished: 0, running: 0, answered: 0, handedOver: 0, nothingStoodOut: 0, fixChecked: 0, fixVerified: 0, fixPartly: 0, duel: null,
+    finished: 0, running: 0, answered: 0, handedOver: 0, nothingStoodOut: 0, fixChecked: 0, fixVerified: 0, fixDemo: 0, fixPartly: 0, duel: null,
     truthKnown: 0, truthRight: 0, judged: 0, judgedRight: 0, judgedBy: { team: 0, fix: 0, rollback: 0 }, rollbacksRequested: 0,
   });
 });
@@ -248,6 +248,11 @@ test('fixes verified after the team\'s rollback, and the rollbacks requested thr
     ['1 of 2', "After the team's rollback. 3 rollbacks requested through Sherlog; symptoms stopped in 1, not verified."]);
   assert.deepEqual(tilesOf([asked({ fixCheck: { cleared: true } })])['Fixes verified'],
     ['1 of 1', "After the team's rollback. 1 rollback requested through Sherlog."]);
+  // a demo's fix check is Sherlog's replay of the demo outage with the service rolled back: nobody's rollback
+  assert.deepEqual(tilesOf([asked({ fixCheck: { cleared: true }, demo: true })])['Fixes verified'],
+    ['1 of 1', "In the demo store's replay. 1 rollback requested through Sherlog."]);
+  assert.deepEqual(tilesOf([asked({ fixCheck: { cleared: true }, demo: true }), asked({ fixCheck: { cleared: false } })])['Fixes verified'],
+    ['1 of 2', "After the team's rollback (1 in the demo store's replay). 2 rollbacks requested through Sherlog."]);
   assert.deepEqual(tilesOf([asked({})])['Fixes verified'],
     ['None checked yet', '1 rollback requested through Sherlog. A fix is checked once its rollback request is done.']);
   assert.deepEqual(tilesOf([team('A-1')])['Fixes verified'],

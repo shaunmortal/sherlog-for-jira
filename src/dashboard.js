@@ -73,6 +73,7 @@ export function summarize(runs) {
     // on the team's own incidents: after their rollback, did the outage stop?
     fixChecked: done.filter((r) => r.fixCheck).length,
     fixVerified: done.filter((r) => r.fixCheck?.cleared).length,
+    fixDemo: done.filter((r) => r.fixCheck && r.demo).length, // Sherlog's replay of the demo outage: nobody's rollback
     fixPartly: done.filter((r) => r.fixCheck?.partly).length, // the symptoms stopped: said, never counted as verified
     duel: lastDuel ? lastDuel.duel.score : null,
     // where the truth is known (a lab drill, the demo store): was Sherlog's first suspect the real cause?
@@ -180,8 +181,10 @@ function fixTile(t) {
     return { label, value: 'None checked yet', brief: 'Checked once a rollback is done',
       detail: `${requested}. A fix is checked once its rollback request is done.` };
   }
-  return { label, value: `${t.fixVerified} of ${t.fixChecked}`, brief: "After the team's rollback",
-    detail: `After the team's rollback. ${requested}${t.fixPartly ? `; symptoms stopped in ${t.fixPartly}, not verified` : ''}.` };
+  const after = t.fixDemo === t.fixChecked ? "In the demo store's replay"
+    : `After the team's rollback${t.fixDemo ? ` (${t.fixDemo} in the demo store's replay)` : ''}`;
+  return { label, value: `${t.fixVerified} of ${t.fixChecked}`, brief: after,
+    detail: `${after}. ${requested}${t.fixPartly ? `; symptoms stopped in ${t.fixPartly}, not verified` : ''}.` };
 }
 
 /** The leader's row: how often Sherlog was right here, how fast, how often a person took over, and whether the fixes
