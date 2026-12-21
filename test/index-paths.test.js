@@ -167,6 +167,16 @@ test('a start is refused in plain words for an unknown kind, a drill with nothin
   assert.equal(store.get('run:INC-1'), undefined);
 });
 
+test('a file is investigated from the panel only when it is attached to that work item, never one from elsewhere on the site', async () => {
+  const asked = answering(['/issue/INC-1?fields=attachment', () => ok({ fields: { attachment: [{ id: 42, filename: 'outage.json', size: 5000 }] } })]);
+  assert.equal((await call('start', { kind: 'upload', attachmentId: '777' })).refused, 'Pick an attachment.'); // another project's file
+  assert.equal(pushed.length, 0);
+  assert.equal(store.get('run:INC-1'), undefined);
+  assert.ok(asked.every((a) => !String(a.path ?? a).includes('/attachment/content/')));
+  assert.equal((await call('start', { kind: 'upload', attachmentId: '42' })).phase, 'queued');
+  assert.deepEqual(pushed.at(-1).body.request, { kind: 'upload', attachmentId: '42' });
+});
+
 test("the panel's lab choices come from Sherlog, asked in this site's name with the partner key", async (t) => {
   process.env.SHERLOG_PARTNER_KEY = 'partner-key';
   t.after(() => { delete process.env.SHERLOG_PARTNER_KEY; });

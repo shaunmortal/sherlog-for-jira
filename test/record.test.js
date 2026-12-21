@@ -77,6 +77,7 @@ function demoLoop(sent = { attachments: [], pages: [] }) {
   jira = async (path, opts = {}, as = 'app') => {
     const p = String(path);
     if (p.includes('fields=issuetype,labels')) return ok({ fields: { issuetype: { name: 'Task' }, labels: [] } });
+    if (p.includes('fields=attachment')) return ok({ fields: { attachment: [{ id: '10001', filename: 'outage.json', size: 2 }] } });
     if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Checkout is failing', project: { key: 'OPS' } } });
     if (p.includes('fields=summary')) return ok({ fields: { summary: 'Checkout is failing' } });
     if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });

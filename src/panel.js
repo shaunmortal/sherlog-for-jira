@@ -38,6 +38,10 @@ export function definePanel(resolver) {
   });
   resolver.define('start', forEditors('refused', async ({ payload, context }) => {
     try {
+      // files are read as the app, which can read any on the site: only one attached to this work item goes through
+      if (payload?.kind === 'upload' && !(await jsonAttachments(issueKeyOf(context))).some((f) => f.id === String(payload.attachmentId))) {
+        return { refused: 'Pick an attachment.' };
+      }
       return await start(issueKeyOf(context), context.cloudId, payload, 'person');
     } catch (err) {
       return { refused: err.message };
