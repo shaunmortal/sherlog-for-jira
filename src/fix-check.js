@@ -30,6 +30,14 @@ export async function requestRollback(issueKey, cloudId) {
     'A rollback request for this incident is being filed right now. Open the incident again in a moment to see it.');
 }
 
+export const EXPECTED_BUDGET_MS = 8 * 1000; // a rollback request is never kept waiting on a slow store: it is filed without the list
+
+/** `work`'s answer, or null when it takes over `ms`. */
+function within(ms, work) {
+  let timer;
+  return Promise.race([work, new Promise((resolve) => { timer = setTimeout(resolve, ms, null); })]).finally(() => clearTimeout(timer));
+}
+
 /** What fixed will look like for this run, written before its rollback (src/run.js expectedOf), from the incident's
     own 10 minutes read again: the store's, the demo store's, or the file it was investigated from. Null when they
     cannot be read: the request is filed without it, and the fix check judges as it always did. */
@@ -39,7 +47,7 @@ async function expectedFor(run) {
     if (run.kind !== 'monitoring' || run.end == null) return null;
     const connected = run.demo ? DEMO_STORE : await connectedStore();
     if (!connected) return null;
-    return await expectedFromStore(connected.store, run.end, run.demo ? demoGet(run.end) : getOf(connected), run.onset?.guard);
+    return await within(EXPECTED_BUDGET_MS, expectedFromStore(connected.store, run.end, run.demo ? demoGet(run.end) : getOf(connected), run.onset?.guard));
   } catch (err) {
     console.error('sherlog expected readings not written', err);
     return null;
@@ -88,9 +96,12 @@ async function fileRollback(issueKey, cloudId, run) {
     ...(seen.kind && seen.kind !== 'replicaset' ? Object.fromEntries(['kind', 'app', 'object', 'name', 'revision', 'release', 'version']
       .filter((field) => seen[field] != null).map((field) => [field, seen[field]])) : {}) } : null;
   // what fixed will look like goes into the signed record now, before the rollback: the fix check is scored against it
-  await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy,
+  const entry = await note(issueKey, 'rollback-requested', { requestId: run.requestId, change: key, workType: type.name, service: run.verdict.answer, deploy,
     ...(expected?.length ? { expects: expected } : {}) });
-  return { key, type: type.name, ...(expected?.length ? { expected } : {}) };
+  if (!expected?.length) return { key, type: type.name };
+  // "signed" is said only of a list the record holds: its entry's number is kept, and named wherever the list is
+  if (entry) await patchRun(issueKey, run.requestId, { expectedEntry: entry.seq });
+  return { key, type: type.name, expected, ...(entry ? { expectedEntry: entry.seq } : {}) };
 }
 
 /** After the team's rollback: ask Sherlog whether the outage stopped, keep the answer, and say so on the incident and
@@ -144,8 +155,9 @@ async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, 
     method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}),
     // what a rollback that did not stop the outage showed, and where to look next (src/run.js lookNext)
     ...(found.next ? { next: found.next } : {}),
-    // the readings written down before the rollback, each against its limit now (src/run.js expectedOf)
-    ...(found.expected ? { expected: found.expected } : {}) };
+    // the readings written down before the rollback, each against its limit now (src/run.js expectedOf), and the
+    // record entry that holds them, when it was written
+    ...(found.expected ? { expected: found.expected, ...(run.expectedEntry ? { expectedEntry: run.expectedEntry } : {}) } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };

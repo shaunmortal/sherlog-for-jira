@@ -7,7 +7,8 @@
 //              for the 10 minutes read then;
 //   expected:  once a rollback is requested (src/run.js expectedOf), for at most 8 abnormal readings: each one's service
 //              and metric with three numbers, its healthy level, its level in the incident's last minute and the limit
-//              it must come back under; and after the fix check, its level in the last minute read then;
+//              it must come back under (the one number kept exactly: the fix check compares with it); and after the
+//              fix check, its level in the last minute read then;
 //   verdict.nothing: when nothing stands out (src/nothing-stands-out.js), the strongest reading's service and metric
 //              and its z-score, to one decimal.
 // Every other number is rounded to 3 significant digits. No raw sample, no log line, no other metric or service: the 120

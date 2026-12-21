@@ -341,13 +341,14 @@ export async function verifyStoreFix(store, end, now, get, onsetGuard = 0, readi
     check itself still judges every reading, written down or not. */
 export function expectedOf(before) {
   return stillAbnormal(before, before).map((r) => {
-    const [service, metric] = r.split(' ');
+    const [service, metric] = [r.slice(0, r.lastIndexOf(' ')), r.slice(r.lastIndexOf(' ') + 1)];
     const [mean, std] = before.stats.get(`${service}|${metric}`);
     const now = fmean(before.series[service][metric].slice(-RECENT_TICKS));
     return { service, metric, healthy: mean, now, limit: mean + EVIDENCE_Z * std };
   }).sort((a, b) => over(b) - over(a)).slice(0, EXPECTED_KEPT)
-    // kept as every other number of the telemetry is (src/evidence.js): 3 significant digits, and scored as written
-    .map((r) => ({ ...r, healthy: rounded(r.healthy), now: rounded(r.now), limit: rounded(r.limit) }));
+    // the two levels are kept as every other number of the telemetry is (src/evidence.js): 3 significant digits. The
+    // limit is kept exactly: it is what the fix check compares with, so a reading it finds normal has come back
+    .map((r) => ({ ...r, healthy: rounded(r.healthy), now: rounded(r.now) }));
 }
 /** How far over its limit a reading is, in the limit's own distance from healthy: the order of its z. */
 const over = ({ healthy, now, limit }) => (now - healthy) / (limit - healthy);
@@ -362,8 +363,8 @@ export const expectedFromFile = (doc) => expectedOf(baselineOf(doc, 0));
     written then. A reading with no data now has not come back. */
 function heldOf(expected, after) {
   return expected.map(({ service, metric, limit }) => {
-    const now = after.measured[service]?.includes(metric) ? rounded(fmean(after.series[service][metric].slice(-RECENT_TICKS))) : null;
-    return { service, metric, limit, now, back: now !== null && now < limit };
+    const now = after.measured[service]?.includes(metric) ? fmean(after.series[service][metric].slice(-RECENT_TICKS)) : null;
+    return { service, metric, limit, now: now === null ? null : rounded(now), back: now !== null && now < limit };
   });
 }
 

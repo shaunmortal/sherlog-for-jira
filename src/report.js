@@ -110,12 +110,16 @@ const EXPECTED_NAMED = 3; // readings named in a sentence, before "and 2 more"
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const andMore = (all, named) => (all.length > named.length ? `; and ${all.length - named.length} more` : '');
 
-/** What fixed will look like, as written down and signed when the rollback was requested (`run.expected`, src/run.js
-    expectedOf): "payment error rate under 0.9%; checkout error rate under 2.3%". */
-export function expectedLine(expected) {
+/** How a list written before the rollback is introduced: "Signed", with the number of the record entry that holds it,
+    only when that entry was written (src/fix-check.js fileRollback); else only "Written". */
+const writtenBefore = (entry) => (entry ? `Signed before the rollback (entry ${entry} of the incident's record)` : 'Written before the rollback');
+
+/** What fixed will look like, as written down when the rollback was requested (`run.expected`, src/run.js expectedOf;
+    `entry`: `run.expectedEntry`): "payment error rate under 0.9%; checkout error rate under 2.3%". */
+export function expectedLine(expected, entry = null) {
   if (!expected?.length) return null;
   const named = expected.slice(0, EXPECTED_NAMED).map((r) => `${readingName(r)} under ${level(r.metric, r.limit)}`);
-  return `Signed before the rollback, what fixed will look like: ${named.join('; ')}${andMore(expected, named)}.`;
+  return `${writtenBefore(entry)}, what fixed will look like: ${named.join('; ')}${andMore(expected, named)}.`;
 }
 
 /** The readings written down before the rollback against what they read after it (`fix.expected`): how many came back
@@ -126,7 +130,7 @@ function heldLine(fix) {
   const back = all.filter((r) => r.back).length;
   const named = all.slice(0, EXPECTED_NAMED)
     .map((r) => `${readingName(r)} ${r.now === null ? 'has no data now' : `is ${level(r.metric, r.now)}`}, limit ${level(r.metric, r.limit)}`);
-  return ` Signed before the rollback: ${plural(all.length, 'reading')} had to come back under ${all.length === 1 ? 'its limit' : 'their limits'}, `
+  return ` ${writtenBefore(fix.expectedEntry)}: ${plural(all.length, 'reading')} had to come back under ${all.length === 1 ? 'its limit' : 'their limits'}, `
     + `and ${back} of ${all.length} did (${named.join('; ')}${andMore(all, named)}).`;
 }
 
@@ -359,9 +363,10 @@ export function toRollbackAdf(state, issue, graph = null, expected = null) {
   if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
   const whyNot = Object.entries(v.why_not || {});
   if (whyNot.length) content.push(para(strong('Ruled out')), ruledOut(whyNot));
-  // written now, before the rollback, and signed in the record: the fix check is scored against this list
+  // written now, before the rollback: the fix check is scored against this list. That the record holds it is said
+  // where it is known (expectedLine, heldLine): this text is filed before the record's entry is written
   if (expected?.length) {
-    content.push(para(strong('What fixed will look like: '), text(`written now, before the rollback, and signed in Sherlog's record of ${issue.key}. `
+    content.push(para(strong('What fixed will look like: '), text('written now, before the rollback. '
       + `${expected.length === 1 ? 'This reading is' : `These ${expected.length} readings are`} ${expected.length >= EXPECTED_KEPT ? 'the most ' : ''}abnormal now and must come back under `
       + `${expected.length === 1 ? 'its limit' : 'their limits'}; the fix check is scored against this list, and still judges every other reading.`)),
     bullets(expected.map((r) => [code(r.service), text(` ${readingName(r).slice(r.service.length + 1)}: under ${level(r.metric, r.limit)} `

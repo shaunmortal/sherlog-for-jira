@@ -135,11 +135,13 @@ test('each decisive step of a demo incident is an entry: started, the verdict, t
     deploy: { replicaset: 'email-xljqzn26qq', namespace: 'shop', at: DEMO.end - 410 } });
   assert.deepEqual(expects.map((r) => [r.service, r.metric, r.limit > r.healthy && r.now > r.limit]), [['email', 'error_rate', true], ['checkout', 'error_rate', true]]);
   assert.deepEqual(store.get('run:OPS-2').expected, expects, 'kept on the run as it was signed');
+  assert.equal(store.get('run:OPS-2').expectedEntry, entries[2].seq, 'with the number of the entry that holds it');
   const fix = entries[3].data;
   // and the fix check's entry says how many of them came back
   assert.deepEqual({ ...fix, read: undefined }, { requestId: run.requestId, result: 'cleared', service: 'email', method: 'replay',
     stillAbnormal: [], auto: null, read: undefined, held: { back: 2, of: 2 } });
   assert.deepEqual(store.get('run:OPS-2').fixCheck.expected.map((r) => [r.service, r.limit, r.back]), expects.map((r) => [r.service, r.limit, true]));
+  assert.equal(store.get('run:OPS-2').fixCheck.expectedEntry, 3);
   assert.equal(fix.read.incidentEnd, DEMO.end);
   assert.ok(Math.abs(fix.read.afterEnd - Date.now() / 1000) < 5, 'when the window after the rollback ends: now');
   // linked and signed: each entry's prev is the hash of the one before, under the one key the site keeps

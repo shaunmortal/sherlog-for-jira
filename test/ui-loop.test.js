@@ -84,20 +84,23 @@ test('the quiet actions share one row: skip to the review, and resolve without t
 test('once the rollback is requested, the panel says what fixed will look like, as signed; after the fix check, the check says how it went', async () => {
   const expected = [{ service: 'payment', metric: 'error_rate', healthy: 0.00208, now: 0.375, limit: 0.0091 },
     { service: 'checkout', metric: 'error_rate', healthy: 0.0138, now: 0.125, limit: 0.0233 }];
-  const SIGNED = 'Signed before the rollback, what fixed will look like: payment error rate under 0.91%; checkout error rate under 2.33%.';
-  answer({ ...NO_SIGNOFF, rollback: { key: 'OPS-42', type: 'Change', expected } });
+  const SIGNED = "Signed before the rollback (entry 3 of the incident's record), what fixed will look like: payment error rate under 0.91%; checkout error rate under 2.33%.";
+  answer({ ...NO_SIGNOFF, rollback: { key: 'OPS-42', type: 'Change', expected, expectedEntry: 3 } });
   const step = await show(NextStep, FROM_MONITORING);
   assert.ok(!step.text().includes('what fixed will look like'));
   await step.click('Request a rollback'); // the reply carries what was written down
   assert.ok(step.text().split('\n').includes(SIGNED), step.text());
-  const kept = await show(NextStep, { ...REQUESTED, expected }); // and so does the run, when the panel is opened later
+  const kept = await show(NextStep, { ...REQUESTED, expected, expectedEntry: 3 }); // and so does the run, when the panel is opened later
   assert.ok(kept.text().split('\n').includes(SIGNED));
+  const unsigned = await show(NextStep, { ...REQUESTED, expected }); // the record's entry was not written: written, never called signed
+  assert.ok(unsigned.text().split('\n').includes('Written before the rollback, what fixed will look like: payment error rate under 0.91%; checkout error rate under 2.33%.'));
   const none = await show(NextStep, REQUESTED); // a request filed before this, or whose readings could not be read
   assert.ok(!none.text().includes('what fixed will look like'));
   // after the check its own line says how each reading went, so the promise is not said twice
-  const checked = await show(NextStep, { ...REQUESTED, expected, fixCheck: { ...fixCheck(true), expected: expected.map((r) => ({ ...r, now: r.healthy, back: true })) } });
+  const checked = await show(NextStep, { ...REQUESTED, expected, expectedEntry: 3,
+    fixCheck: { ...fixCheck(true), expected: expected.map((r) => ({ ...r, now: r.healthy, back: true })), expectedEntry: 3 } });
   assert.ok(!checked.text().includes(SIGNED));
-  assert.match(checked.text(), /Signed before the rollback: 2 readings had to come back under their limits, and 2 of 2 did \(payment error rate is 0\.208%, limit 0\.91%; checkout error rate is 1\.38%, limit 2\.33%\)\./);
+  assert.match(checked.text(), /Signed before the rollback \(entry 3 of the incident's record\): 2 readings had to come back under their limits, and 2 of 2 did \(payment error rate is 0\.208%, limit 0\.91%; checkout error rate is 1\.38%, limit 2\.33%\)\./);
 });
 
 test('a demo incident offers to replay a wrong rollback, and shows what the fix check says of it; a real one does not', async () => {

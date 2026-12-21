@@ -23,8 +23,12 @@ import { fixture } from './recorded.mjs';
 import { load } from './score.mjs';
 
 const HOUR_SECONDS = 3600;
+const name = (r) => `${r.service} ${r.metric}`;
+/** `up`: the readings written down that did not come back; `unlisted`: readings the check still finds abnormal that
+    were not on the list (past its 8, or abnormal only since). */
 const row = (id, fixed, written, found) => ({ case_id: id, fixed, cleared: found.cleared, partly: !!found.partly,
-  of: written.length, back: found.expected.filter((r) => r.back).length });
+  of: written.length, back: found.expected.filter((r) => r.back).length, up: found.expected.filter((r) => !r.back).map(name),
+  unlisted: found.still_abnormal.filter((r) => !written.map(name).includes(r)).length });
 
 /** Every real rollback in the lab; `fixed`: it was the culprit's. */
 export async function labRows(outages = fixture(LAB_FIXTURE)) {
@@ -34,7 +38,8 @@ export async function labRows(outages = fixture(LAB_FIXTURE)) {
     const before = cut(WINDOW_TICKS - 1);
     const written = await writtenOf(before, LAB_FROM);
     for (const { service, end } of outage.tests) {
-      rows.push(row(id, service === outage.culprit, written, await fixOf(before, cut(end), LAB_FROM, service, written)));
+      rows.push({ ...row(id, service === outage.culprit, written, await fixOf(before, cut(end), LAB_FROM, service, written)),
+        culprit: outage.culprit, decoy: outage.decoy });
     }
   }
   return rows;

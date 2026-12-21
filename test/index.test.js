@@ -1164,11 +1164,14 @@ test('a demo incident says its call graph was found and which deploy to roll bac
   // what fixed will look like, written from the demo store's own 10 minutes: in the request, back to the panel, on the run
   assert.deepEqual(requested.expected.map((r) => `${r.service} ${r.metric}`), ['email error_rate', 'checkout error_rate']);
   assert.deepEqual(store.get('run:OPS-2').expected, requested.expected);
-  assert.ok(filed[0].includes('What fixed will look like: ') && filed[0].includes('These 2 readings are abnormal now'), filed[0]);
+  assert.ok(filed[0].includes('What fixed will look like: ') && filed[0].includes('written now, before the rollback. These 2 readings are abnormal now'), filed[0]);
   const { fixCheck } = await call('verifyFix', {}, 'OPS-2');
   assert.equal(fixCheck.cleared, true);
   assert.deepEqual(fixCheck.expected.map((r) => [r.service, r.back]), [['email', true], ['checkout', true]]);
-  assert.match(comments.at(-1), /and it stopped\. Signed before the rollback: 2 readings had to come back under their limits, and 2 of 2 did \(email error rate is [\d.]+%, limit [\d.]+%; checkout error rate is [\d.]+%, limit [\d.]+%\)\. On your own store,/);
+  // signed: the record's rollback entry holds the list, and the words name it
+  assert.equal(store.get('run:OPS-2').expectedEntry, requested.expectedEntry);
+  assert.equal(fixCheck.expectedEntry, requested.expectedEntry);
+  assert.match(comments.at(-1), /and it stopped\. Signed before the rollback \(entry \d of the incident's record\): 2 readings had to come back under their limits, and 2 of 2 did \(email error rate is [\d.]+%, limit [\d.]+%; checkout error rate is [\d.]+%, limit [\d.]+%\)\. On your own store,/);
   assert.deepEqual(asked, []);
 });
 
@@ -1301,6 +1304,44 @@ test('a request filed before its record was kept is found through its summary; a
   await call('verifyFix', {}, 'INC-4');
   assert.ok(again.comments[0].text.endsWith(`The fix did not clear it. ${showed}`));
   assert.ok(!again.comments[0].text.includes('by itself'));
+});
+
+test("a rollback request on a team's store writes down what fixed will look like from one more read of the incident's 10 minutes; a store that does not answer costs the request only the list", async (t) => {
+  let description;
+  const filing = async (path, opts = {}) => {
+    const p = String(path);
+    if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Errors', project: { key: 'INC' } } });
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      description = JSON.stringify(JSON.parse(opts.body).fields.description);
+      return ok({ key: 'INC-5' }, 201);
+    }
+    return ok({}, 201);
+  };
+  store.set('run:INC-4', { ...AWAITING, rollbackKey: undefined });
+  loopFakes();
+  const read = sherlogFetch;
+  let queries = 0;
+  sherlogFetch = (url) => { queries += 1; return read(url); };
+  jira = filing;
+  const requested = await call('rollback', {}, 'INC-4');
+  assert.equal(queries, 4, 'the four readings, once');
+  // the recorded outage: email failing, and checkout, which calls it
+  assert.deepEqual(requested.expected.map((r) => [r.service, r.metric, r.healthy < r.limit && r.limit < r.now]), [['email', 'error_rate', true], ['checkout', 'error_rate', true]]);
+  assert.deepEqual(store.get('run:INC-4').expected, requested.expected);
+  assert.ok(description.includes('What fixed will look like: ') && description.includes('email') && description.includes('error rate: under '), description);
+  // the store hangs: after the budget the request is filed as it always was, with no list, and nothing is scored later
+  store.set('run:INC-4', { ...AWAITING, rollbackKey: undefined });
+  sherlogFetch = () => new Promise(() => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const waiting = call('rollback', {}, 'INC-4');
+  for (let hop = 0; hop < 50; hop += 1) await new Promise(setImmediate);
+  assert.equal(store.get('run:INC-4').rollbackKey, undefined, 'still reading');
+  t.mock.timers.tick(8 * 1000); // EXPECTED_BUDGET_MS (src/fix-check.js)
+  assert.deepEqual(await waiting, { key: 'INC-5', type: 'Task' });
+  assert.equal(store.get('run:INC-4').rollbackKey, 'INC-5');
+  assert.equal('expected' in store.get('run:INC-4'), false);
+  assert.ok(!description.includes('What fixed will look like'));
 });
 
 test('filing a rollback request keeps the way back to its incident, and files it with a summary the fallback reads', async (t) => {
