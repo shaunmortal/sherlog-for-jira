@@ -277,6 +277,15 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   In these windows it never said stopped when the outage had not: 0 of the 251 real windows where it had not stopped
   (at most 1.2% at 95% confidence, if they were independent). It did say not stopped after 11 of 29 real fixes.
   Then a person signs off with **Resolve without the fix check** and a reason.
+- **Where it can err the other way: a start stated late.** Every window above states its start exactly. The check
+  judges "back to normal" by the incident's own first 5 minutes, so when the outage was already under way in them (an
+  alert that trails it, an incident filed late), a reading that was bad then counts as normal. In a constructed case
+  (payment failing 12% of its requests from 2 minutes before the stated start, then its caller restarted) it says
+  stopped with payment still failing. Telling this from the telemetry was measured and not shipped
+  ([`eval/late-start.mjs`](../eval/late-start.mjs)): a guard on a latency or error rate that steps up inside the
+  healthy minutes flags that case and none of the simulator's 176 outages, but also 22 of RE2's 252 and 13 of RE3's
+  81, whose starts are exact. So it would hold back fix checks that are right. The panel says where the start came
+  from: when the outage began earlier, investigate again with the time it started.
 - **A third answer: "the outage's symptoms stopped".** When the check does not say stopped, it says this instead if
   the incident's own last minute had a latency or error rate abnormal, the service rolled back is back to normal,
   and every reading still abnormal is the CPU or memory of another service that reports its latency or error rate

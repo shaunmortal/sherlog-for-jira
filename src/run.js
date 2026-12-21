@@ -11,7 +11,7 @@ import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
 import { beganAt, deployOf } from './deploys.js';
-import { readLogs } from './loki.js';
+import { readLogsWhole } from './loki.js';
 import { LAG_SECONDS, datadogDocument, deployOfDatadog, readDatadog, readDatadogSeries, settled } from './datadog.js';
 import { REQUESTS, nothingStandsOut, quietLastMinute } from './nothing-stands-out.js';
 import { fromCreation, onsetOf } from './onset.js';
@@ -215,8 +215,8 @@ export async function withLogs(store, doc, guard, end, get, clock) {
   const inc = store.loki ? incidentOf(doc, guard) : null;
   if (!inc || inc.alarm === null) return { doc };
   try {
-    const logs = await readLogs(store.loki, inc.services, end, inc.now, get, { clock, rename: store.config?.rename });
-    return { doc: { ...doc, logs }, said: { read: true, lines: logs.length, services: new Set(logs.map((l) => l.service)).size } };
+    const { lines: logs, cut } = await readLogsWhole(store.loki, inc.services, end, inc.now, get, { clock, rename: store.config?.rename });
+    return { doc: { ...doc, logs }, said: { read: true, lines: logs.length, services: new Set(logs.map((l) => l.service)).size, ...(cut.length ? { cut } : {}) } };
   } catch (err) {
     console.log('sherlog logs not read, so the run goes on with the metrics alone', err?.message ?? err);
     return { doc, said: { read: false, why: String(err?.message ?? err) } };

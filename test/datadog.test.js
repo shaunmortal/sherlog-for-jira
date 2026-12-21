@@ -242,6 +242,17 @@ test('no version new in the look-back is said; no request before it, or no versi
   assert.equal(versionStarted(new Map([['v2', SINCE]]), BEGAN), null, 'first seen as the look-back starts: nothing served before it');
 });
 
+test("requests with no version tag (Datadog's N/A group) are no version: they neither name a deploy nor show that none was new", () => {
+  // every request untagged, all along: Datadog cannot say
+  assert.equal(versionStarted(new Map([['N/A', SINCE - 600]]), BEGAN), null);
+  // a build that dropped the tag began serving in the look-back: something started, and Datadog cannot name it
+  assert.equal(versionStarted(new Map([['2.4.1', SINCE - 600], ['N/A', BEGAN - 300]]), BEGAN), null);
+  // a tagged version that started in the look-back is still named, whether untagged requests began after it or before
+  assert.deepEqual(versionStarted(new Map([['2.4.1', SINCE - 600], ['n/a', BEGAN - 300], ['2.4.0', BEGAN - 900]]), BEGAN), { at: BEGAN - 900, version: '2.4.0' });
+  assert.deepEqual(versionStarted(new Map([['v1', SINCE - 600], ['N/A', BEGAN - 900], ['v2', BEGAN - 300]]), BEGAN), { at: BEGAN - 300, version: 'v2' });
+  assert.deepEqual(versionStarted(new Map([['v1', SINCE - 600], ['N/A', SINCE - 900]]), BEGAN), { at: null });
+});
+
 /** The versions answer: each [service, version, first second it served] with requests every 20 s from then to `to`. */
 const versionsAnswer = (rows, to = END) => ddAnswer(rows.map(([service, version, from]) => ddSeries([`service:${service}`, `version:${version}`],
   [[(from - 20) * 1000, 0], ...pointsEvery(20, () => 12, { from, to })])));

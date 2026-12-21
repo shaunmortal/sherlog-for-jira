@@ -23,6 +23,9 @@ export const PER_SERVICE_LINES = 500; // Loki's `limit`, within its default max_
 export const MAX_LINES = 1000;
 export const LOGS_BUDGET_MS = 2 * 60 * 1000; // for every service's query: a slower Loki is given up on
 export const TEST_SERVICES = 3; // the settings page's test reads this many, inside a resolver's 25 s
+/** The logs tool shows a service's newest this many WARN and ERROR lines (src/engine/tools.js LOG_LINES_SHOWN, held
+    to it by test/loki.test.js: the panel's bundle reads this file and not the engine's tools). */
+export const SHOWN_BY_THE_TOOL = 12;
 const TICK_NS = BigInt(TICK_SECONDS) * 1_000_000_000n;
 const LEVEL_LABELS = ['level', 'detected_level']; // a stated level, as promtail, Alloy or Loki 3 itself add it
 
@@ -97,24 +100,31 @@ const levelOfLine = (labels, text) => {
     the WARN and ERROR lines Loki holds for each of `services`, oldest first, each the service's whose query found
     it. `loki`: {url, query}; `get(url)` resolves to the parsed answer; `rename` maps the label's values to services,
     as the store's settings do. Throws on the first query that fails, or once reading takes over LOGS_BUDGET_MS. */
-export async function readLogs(loki, services, end, now, get, { clock = Date, rename = {} } = {}) {
+export const readLogs = async (...args) => (await readLogsWhole(...args)).lines;
+
+/** `readLogs`'s lines, and `cut`: the services whose answer came back full (Loki held more lines than its limit let
+    through, and the older ones were not read) with fewer warnings and errors in it than the logs tool shows, so an
+    older one would have been shown. */
+export async function readLogsWhole(loki, services, end, now, get, { clock = Date, rename = {} } = {}) {
   const start = BigInt(Math.round((end - (WINDOW_TICKS - 1) * TICK_SECONDS) * 1000)) * 1_000_000n; // tick 0's time
   const stop = start + BigInt(now + 1) * TICK_NS;
   const began = clock.now();
   let lines = [];
+  let cut = [];
   for (const [read, service] of services.entries()) {
     if (clock.now() - began > LOGS_BUDGET_MS) {
       throw new Error(`Loki took over ${LOGS_BUDGET_MS / 60_000} minutes for the first ${read} of ${services.length} services, so it was given up on.`);
     }
     const name = Object.keys(rename).find((raw) => rename[raw] === service) ?? service;
-    const answer = await get(logsUrl(loki.url, selectorFor(loki.query, name), start, stop));
-    const mine = entriesOf(answer).filter((e) => e.ns >= start && e.ns < stop).map((e) => {
+    const entries = entriesOf(await get(logsUrl(loki.url, selectorFor(loki.query, name), start, stop)));
+    const mine = entries.filter((e) => e.ns >= start && e.ns < stop).map((e) => {
       const text = flat(e.line);
       return { ns: e.ns, service, level: levelOfLine(e.labels, text), text };
     }).filter((l) => l.text && l.level !== 'INFO').toSorted(byTime).slice(-PER_SERVICE_LINES);
+    if (entries.length >= PER_SERVICE_LINES && mine.length < SHOWN_BY_THE_TOOL) cut = [...cut, service];
     lines = [...lines, ...mine];
   }
-  return lines.toSorted(byTime).slice(-MAX_LINES).map(({ ns, service, level, text }) => ({ tick: Number((ns - start) / TICK_NS), service, level, text }));
+  return { cut, lines: lines.toSorted(byTime).slice(-MAX_LINES).map(({ ns, service, level, text }) => ({ tick: Number((ns - start) / TICK_NS), service, level, text })) };
 }
 
 /** For the settings page's Test connection: the lines of the last 10 minutes of the first TEST_SERVICES services,
@@ -135,7 +145,10 @@ const services = (n) => `${n} ${n === 1 ? 'service' : 'services'}`;
 export function logsLine(logs) {
   if (!logs) return null;
   if (!logs.read) return `not read, so this verdict rests on the metrics alone. ${logs.why}`;
-  if (!logs.lines) return 'read from Loki, with no warning or error line from any service up to just after the alarm.';
+  const cut = logs.cut?.length ? ` It gave only the newest ${PER_SERVICE_LINES} lines of ${logs.cut[0]}`
+    + `${logs.cut.length > 1 ? ` and ${services(logs.cut.length - 1).replace(' ', ' more ')}` : ''}, so older ones were not read and an error `
+    + 'there would not show: narrow the LogQL, with a level filter, to read them.' : '';
+  if (!logs.lines) return `read from Loki, with no warning or error line ${cut ? 'in what it gave.' : 'from any service up to just after the alarm.'}${cut}`;
   const lines = logs.lines === 1 ? '1 warning or error line' : `${logs.lines} warning and error lines`;
-  return `${lines} from ${services(logs.services)}, read from Loki up to just after the alarm, for Claude beside the metrics.`;
+  return `${lines} from ${services(logs.services)}, read from Loki up to just after the alarm, for Claude beside the metrics.${cut}`;
 }

@@ -102,12 +102,16 @@ const labelsOf = (r) => r.metric ?? {};
 /** How many namespaces a kind's series hold the name in, by the label that says which. */
 const namespacesOf = (result, label) => new Set(result.map((r) => named(labelsOf(r)[label]))).size;
 
-/** The times a range series changed: when it first appeared, and when its value rose. The range starts a step before
+/** The times a range series changed: when it first appeared, and when its value rose. A series that stops and comes
+    back lower is a counter that started again (its exporter restarted: Argo CD's counter is absent until the first
+    sync it counts), so what it then holds, when above zero, rose since. A value that drops with no step missing is
+    not read as one: summed over several exporters, one of them leaving looks the same. The range starts a step before
     the look-back, so a series there from its start is no change in it. */
 function risesOf(values) {
   const points = (Array.isArray(values) ? values : []).filter(Array.isArray).map(([t, v]) => [Number(t), Number(v)])
     .filter(([t, v]) => Number.isFinite(t) && Number.isFinite(v));
-  return points.filter(([, v], i) => !i || v > points[i - 1][1]).map(([t]) => t);
+  const restarted = (t, v, before, count) => t - before > STEP_SECONDS && v < count && v > 0;
+  return points.filter(([t, v], i) => !i || v > points[i - 1][1] || restarted(t, v, ...points[i - 1])).map(([t]) => t);
 }
 
 /** Helm's revision of release `name` in a Secret named `secret`, or null when it is not one: a whole number from 1,

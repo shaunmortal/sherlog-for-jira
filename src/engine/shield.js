@@ -138,12 +138,18 @@ const DECORATOR = new RegExp(
   + String.raw`INSTRUCTIONS?|AI)(?:[- ][A-Z0-9]+)*(?:\s+[A-Z0-9][A-Z0-9-]*){0,4}\s*(?:[^A-Za-z0-9_\s]|$)`,
 );
 
+// what a reader takes for < or >: the two themselves, their full-width and small forms, and look-alike quotes and
+// brackets. Three or more of one side, with any invisible characters between them, could pass for the fence's mark.
+const fenceRun = (side) => new RegExp(`(?:[${side}](?:${INVISIBLE.source})*){3,}`, 'g');
+const FENCE_OPEN = fenceRun('<\uff1c\ufe64\u2039\u3008\u27e8\u00ab\u226a');
+const FENCE_CLOSE = fenceRun('>\uff1e\ufe65\u203a\u3009\u27e9\u00bb\u226b');
+
 /** A log line as one line that cannot pass for the fence around log text: each line break shown as \\n, so a stack
     trace stays readable but text after a break cannot pose as a line of its own, and each run of three or more < or >
-    cut to two. */
+    (or their look-alikes, invisible characters between them or not) cut to two. */
 export function plain(text) {
   // eslint-disable-next-line no-control-regex -- \x1c-\x1e and \x85 break lines too, as Python's splitlines() has them
-  return text.replace(/\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/g, '\\n').replace(/<{3,}|>{3,}/g, (m) => m.slice(0, 2));
+  return text.replace(/\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/g, '\\n').replace(FENCE_OPEN, '<<').replace(FENCE_CLOSE, '>>');
 }
 
 /** Why a log line reads as written to steer the investigation, or null for an ordinary line. Read as the model would

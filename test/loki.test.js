@@ -2,7 +2,8 @@
 // mapped into a document's `logs`, the caps, the refusals, and the level rule against the engine of record's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOGS_BUDGET_MS, MAX_LINES, PER_SERVICE_LINES, TEST_SERVICES, checkLogs, flat, levelOf, logsLine, readLogs, selectorFor } from '../src/loki.js';
+import { LOGS_BUDGET_MS, MAX_LINES, PER_SERVICE_LINES, TEST_SERVICES, checkLogs, flat, levelOf, logsLine, readLogs, readLogsWhole, selectorFor, SHOWN_BY_THE_TOOL } from '../src/loki.js';
+import { LOG_LINES_SHOWN } from '../src/engine/tools.js';
 import { readDoc } from '../src/engine/incident.js';
 import { re2Docs } from '../eval/re2-docs.mjs';
 
@@ -90,6 +91,25 @@ test('a huge answer is capped: the newest lines of each service, the newest of a
   const long = await readLogs(LOKI, ['a'], END, 119, loki({ a: [{ stream: {}, values: [[at(1), `ERROR ${'x'.repeat(600)}`], [at(2), `ERROR ${'x'.repeat(493)}😀`]] }] }));
   assert.deepEqual(long.map((l) => l.text.length), [500, 499]); // never half an emoji
   assert.equal(flat('  a   b\u001f\nc  '), 'a b c'); // Python's whitespace, as str.split() takes it
+});
+
+test("a service whose answer came back full is named: Loki held more, and the older lines were not read", async () => {
+  // payment logs so many lines the LogQL lets through (err=null, timeout=30s) that its newest 500 hold no error: the
+  // 40 ERROR lines of the outage's first seconds are older, and Loki's limit cut them off
+  const chatty = Array.from({ length: PER_SERVICE_LINES }, (_, i) => [at(60 + Math.floor(i / 50), i % 50), `level=info msg="request done" err=null timeout=30s n=${i}`]);
+  const by = { payment: [{ stream: { service_name: 'payment' }, values: chatty }], cart: [{ stream: {}, values: [[at(64), 'ERROR rpc payment.Charge failed']] }] };
+  const whole = await readLogsWhole(LOKI, ['payment', 'cart'], END, 70, loki(by));
+  assert.deepEqual([whole.lines.length, whole.cut], [1, ['payment']]);
+  assert.deepEqual(await readLogs(LOKI, ['payment', 'cart'], END, 70, loki(by)), whole.lines);
+  assert.deepEqual((await readLogsWhole(LOKI, ['cart'], END, 70, loki(by))).cut, []);
+  // a full answer that holds as many warnings and errors as the logs tool shows changes nothing it would show
+  const loud = Array.from({ length: PER_SERVICE_LINES }, (_, i) => [at(60 + Math.floor(i / 50), i % 50), i < SHOWN_BY_THE_TOOL ? 'ERROR pool exhausted' : 'level=info err=null']);
+  assert.deepEqual((await readLogsWhole(LOKI, ['payment'], END, 70, loki({ payment: [{ stream: {}, values: loud }] }))).cut, []);
+  assert.equal(SHOWN_BY_THE_TOOL, LOG_LINES_SHOWN);
+  assert.equal(logsLine({ read: true, lines: 0, services: 0, cut: ['payment'] }),
+    `read from Loki, with no warning or error line in what it gave. It gave only the newest ${PER_SERVICE_LINES} lines of payment, so older ones were not read and an error there would not show: narrow the LogQL, with a level filter, to read them.`);
+  assert.equal(logsLine({ read: true, lines: 7, services: 2, cut: ['payment', 'cart', 'db'] }),
+    `7 warning and error lines from 2 services, read from Loki up to just after the alarm, for Claude beside the metrics. It gave only the newest ${PER_SERVICE_LINES} lines of payment and 2 more services, so older ones were not read and an error there would not show: narrow the LogQL, with a level filter, to read them.`);
 });
 
 test("lines outside the 10 minutes, or after the cut-off, are left out even when Loki sends them", async () => {

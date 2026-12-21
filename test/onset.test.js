@@ -16,6 +16,7 @@ test('the earliest firing alert within the look-back is the start; pending, alwa
     alert('Errors', '2026-12-05T14:05:00+00:00'),
     alert('StillPending', '2026-12-05T13:50:00Z', 'pending'),
     alert('Watchdog', '2026-12-05T13:00:00Z', 'firing', { severity: 'none' }),
+    alert('CPUThrottlingHigh', '2026-12-05T12:35:00Z', 'firing', { severity: 'info' }), // kube-prometheus's, on some batch pod for hours
     alert('LongAgo', new Date((CREATED - LOOK_BACK_SECONDS - 60) * 1000).toISOString()),
     alert('AfterCreation', '2026-12-05T14:11:00Z'),
     alert('Garbled', 'not a time'),

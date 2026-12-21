@@ -13,11 +13,14 @@ const HEALTHY_MINUTES = 5; // Sherlog reads 10 minutes; the first 5 set what nor
 const TICKS_PER_MINUTE = 12;
 const MAX_ALERT_NAME_CHARS = 100;
 
+const NO_OUTAGE = ['none', 'info']; // severities that page nobody
+
 /** The earliest of `alerts` (a /api/v1/alerts answer's data.alerts) firing since the look-back before `created` (unix
-    seconds): {name, at}, or null. Severity "none" marks an alert that always fires (kube-prometheus's Watchdog). */
+    seconds): {name, at}, or null. Severity "none" marks an alert that always fires (kube-prometheus's Watchdog), and
+    "info" one that pages nobody (its CPUThrottlingHigh, on some pod for hours): neither is when an outage began. */
 export function earliestAlert(alerts, created) {
   const firing = alerts
-    .filter((a) => a?.state === 'firing' && a.labels?.severity !== 'none')
+    .filter((a) => a?.state === 'firing' && !NO_OUTAGE.includes(a.labels?.severity))
     .map((a) => ({ name: String(a.labels?.alertname || 'unnamed').slice(0, MAX_ALERT_NAME_CHARS), at: Date.parse(a.activeAt) / 1000 }))
     .filter((a) => a.at >= created - LOOK_BACK_SECONDS && a.at <= created) // an unreadable activeAt is NaN: left out
     .sort((a, b) => a.at - b.at);

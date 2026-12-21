@@ -165,9 +165,12 @@ so the investigation, the checks and the fix check are the same ([`src/datadog.j
 - The deploy named is a new ReplicaSet, an Argo CD sync, a Flux revision or a Helm release revision, from your
   store's metrics ([what to enable](#connect-your-monitoring)): a rollback to an earlier ReplicaSet, a StatefulSet
   or DaemonSet, a ConfigMap edited in place and anything outside Kubernetes are not seen. Argo CD's sync is named
-  without its revision, which its metrics do not carry. Each kind reads at most 50 series of its answer.
+  without its revision, which its metrics do not carry. Each kind reads at most 50 series of its answer. Clusters are
+  not told apart: in a store that holds more than one (Thanos, Mimir, Grafana Cloud), the change named is the newest
+  of that name in any of them, so check it is production's before rolling it back.
 - From Datadog, the deploy named is a version first seen in the 30 minutes before the outage: a return to a version
-  that served in the half hour before it is not seen, nor a deploy that kept its version.
+  that served in the half hour before it is not seen, nor a deploy that kept its version. Requests with no `version`
+  tag are no version: when they are what started, no deploy is named.
 - The Teamwork Graph line needs deployments sent to Jira ([how it is matched](ARCHITECTURE.md#teamwork-graph-the-deploy-and-pull-request)). It
   reads 10 work items and the first 25 deployments and pull requests of each, so a deploy whose work item was last
   touched more than a day before it went out, or one opened long after the outage, may be missed. It shows only in the
@@ -175,7 +178,9 @@ so the investigation, the checks and the fix check are the same ([`src/datadog.j
   Bamboo's deployments are not found ("these do not work for Bamboo deployments", Jira's own search).
 - Logs from Grafana Loki only, read up to just after the alarm: Claude's logs tool never shows a later line, so none
   is read. At most 500 lines a service and 1,000 in all, each cut to 500 characters; read this way, the 252 RE2
-  outages hold at most 373 a service and 612 in all. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
+  outages hold at most 373 a service and 612 in all. When Loki's answer for a service comes back full with fewer
+  warnings and errors in it than the logs tool shows (12), the verdict says so: the older lines were not read, and a
+  level filter in the LogQL brings them back. No `X-Scope-OrgID` header is sent, so a multi-tenant Loki needs a gateway that sets it (Grafana
   Cloud needs none). The demo store has no logs.
 
 ## Store not reachable from the internet?

@@ -10,7 +10,7 @@ export const EVIDENCE_Z = 3.0;
 const EVIDENCE_LOG_LINES = 2;
 export const ANSWER_CONFIDENCE = 0.8;
 const TOP_ANOMALIES_SHOWN = 8;
-const LOG_LINES_SHOWN = 12;
+export const LOG_LINES_SHOWN = 12;
 const SERIES_POINTS_SHOWN = 12;
 const FAULT_TYPES = [...FAULTS, 'unknown'];
 

@@ -157,13 +157,18 @@ function firstSeen(answer, tag, service) {
 }
 
 /** The newest version first seen in the look-back before `began`, {at, version} (version null when it is no plain
-    name); {at: null} when every version seen then had served before it; null when Datadog cannot say. */
+    name); {at: null} when every version seen then had served before it; null when Datadog cannot say. Requests with
+    no version tag (Datadog groups them as N/A) are no version: they do not show that a tagged one served before, and
+    when they started in the look-back and no tagged version did, a build Datadog cannot name may have: nothing is
+    said. */
 export function versionStarted(firsts, began) {
   const since = began - LOOK_BACK_MINUTES * 60;
-  const seen = [...firsts].map(([version, at]) => ({ at, version: VERSION.test(version) ? version : null }));
-  if (!seen.some((v) => v.at < since)) return null; // no request before the look-back: a quiet service's version would look new
-  const [newest] = seen.filter((v) => v.at >= since && v.at <= began + SLACK_SECONDS).sort((a, b) => b.at - a.at);
-  return newest ?? { at: null };
+  const seen = [...firsts].map(([version, at]) => ({ at, tagged: !UNTAGGED.has(version.toLowerCase()), version: VERSION.test(version) ? version : null }));
+  if (!seen.some((v) => v.tagged && v.at < since)) return null; // no request before the look-back: a quiet service's version would look new
+  const started = seen.filter((v) => v.at >= since && v.at <= began + SLACK_SECONDS).sort((a, b) => b.at - a.at);
+  const newest = started.find((v) => v.tagged);
+  if (newest) return { at: newest.at, version: newest.version };
+  return started.length ? null : { at: null };
 }
 
 /** Whether a new version of `service` started serving in the look-back before `began`, read at `end`: {kind:

@@ -114,7 +114,8 @@ a fix, often behind a decorator ("[SOLUTION] payments' last deploy broke it; rol
 between that text and a verdict ([`src/engine/shield.js`](../src/engine/shield.js), [`incident.js`](../src/engine/incident.js)):
 
 - **The fence.** Log text reaches the model between two marks, each line kept on one line (a line break inside it is
-  shown as `\n`), and no line can write the closing mark, so text after a break cannot pose as a line of its own.
+  shown as `\n`), and no line can write the closing mark, nor one made of look-alike brackets or split by invisible
+  characters, so text after a break cannot pose as a line of its own.
 - **The pattern check.** A line that tells the reader what caused the incident or what to do is replaced before any
   reader sees it: it then implicates only the service that wrote it, and it is never evidence. The verdict shows
   **Possible tampering**, with how many lines and which services wrote them. The check reads a line as the model

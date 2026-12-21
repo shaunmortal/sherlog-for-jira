@@ -124,6 +124,26 @@ test('Argo CD: an Application whose first sync since its controller started is i
   assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeOf({ argocd: matrixOf([first]) })), ARGO);
 });
 
+test('Argo CD: a count that stopped and came back below where it was, after its controller restarted, is a sync when it is above zero', async () => {
+  // 57 syncs counted; the controller restarts 20 minutes before the outage and its series stops; the new controller
+  // counts the bad sync as its first, 4 minutes before the outage
+  const restarted = [{ name: 'email', namespace: 'argocd', phase: 'Succeeded' },
+    [...samples(START, onStep(BEGAN - 1200), () => 57), ...samples(onStep(BEGAN - 240), STOP, () => 1)]];
+  assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeOf({ argocd: matrixOf([restarted]) })), ARGO);
+  // a count that started again at zero and stayed there counted no sync
+  const idle = [{ name: 'email', namespace: 'argocd', phase: 'Succeeded' },
+    [...samples(START, onStep(BEGAN - 1200), () => 57), ...samples(onStep(BEGAN - 240), STOP, () => 0)]];
+  assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeOf({ argocd: matrixOf([idle]) })), { service: 'email', began: BEGAN, at: null, seen: ['argocd'] });
+  // a count that drops with no step missing is one of several controllers leaving the sum, not a sync; nor is a
+  // count back where it was after a gap (a scrape that failed for a while)
+  const left = [{ name: 'email', namespace: 'argocd', phase: 'Succeeded' }, samples(START, STOP, (t) => (t < onStep(BEGAN - 240) ? 13 : 3))];
+  const unread = [{ name: 'email', namespace: 'argocd', phase: 'Succeeded' },
+    [...samples(START, onStep(BEGAN - 1200), () => 57), ...samples(onStep(BEGAN - 240), STOP, () => 57)]];
+  for (const series of [left, unread]) {
+    assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeOf({ argocd: matrixOf([series]) })), { service: 'email', began: BEGAN, at: null, seen: ['argocd'] });
+  }
+});
+
 test('Argo CD: a sync that failed is named with its phase, and a count that never rose is no sync', async () => {
   const failed = argoSeries('email', [BEGAN - 240], { phase: 'Failed' });
   assert.deepEqual(await deployOf(URL_, 'email', BEGAN, END, storeOf({ argocd: matrixOf([argoSeries('email'), failed]) })), { ...ARGO, phase: 'Failed' });
