@@ -152,7 +152,7 @@ export function quietWhy(nothing) {
 export const QUIET_RECORD = `Sherlog says nothing stands out, and does not ask Claude, when the strongest reading is under ${WEAK_Z} `
   + `standard deviations above its healthy level, or under ${CALM_Z} with no service's latency or error rate abnormal in the `
   + `last minute. On recordings held out when that rule was set, it said so for ${MEASURED.quiet.stopped} of ${MEASURED.quiet.of} `
-  + `quiet windows where the alarm fired, and wrongly for ${MEASURED.real.stopped} of ${MEASURED.real.of} real outages.`;
+  + `quiet windows where the alarm fired, and wrongly for ${MEASURED.real.stopped} of ${MEASURED.real.of} benchmark outages.`;
 
 /** Why the rule is off unless an admin turns it on: a start stated late puts the outage in the healthy minutes. */
 export const LATE_RECORD = `That was with each outage's start stated exactly. Stated ${MEASURED.late.seconds} s late, so that the `
@@ -347,6 +347,39 @@ function level(metric, value) {
 }
 
 /** The first look's suspects, one line each: "1. recommend: memory about 625 MB, normally 380 MB". */
+const TIER_SHOWN = 4; // boxes in one column of the picture, before "and 2 more"
+
+/** The picture's title, saying what plain code checked: how many services look broken and how many of them trace back
+    to the answer through the call graph, or once the fix is verified, that all are back to normal. */
+function spreadTitle({ answer, blast }, fixed) {
+  const n = blast.abnormal.length;
+  const k = blast.explained.length;
+  const both = n === 2;
+  if (fixed) return `With ${answer} rolled back, ${both ? 'both' : `all ${n}`} services are back to normal.`;
+  return `${n} services look broken, and ${k < n ? `${k} of them` : both ? 'both' : 'all of them'} trace back to ${answer}.`;
+}
+
+/** How the outage spread, for the picture under the verdict: the root cause, then the services it explains in columns,
+    each a call further away and saying which service it calls on the way. Green only when the fix check found every
+    reading back to normal. Null for a hand-over, an outage of one service, and a run that kept no spread. */
+export function spreadOf(run) {
+  const v = run.verdict || {};
+  if (!v.answer || !v.spread?.length || !v.blast) return null;
+  const fixed = run.fixCheck?.cleared === true;
+  const tiers = [...new Set(v.spread.map((s) => s.hops))].map((hops) => {
+    const tier = v.spread.filter((s) => s.hops === hops);
+    const shown = tier.slice(0, TIER_SHOWN).map((s) => ({ service: s.service, says: fixed ? 'Back to normal' : `Calls ${s.via}` }));
+    const more = tier.length - shown.length;
+    const via = [...new Set(tier.slice(TIER_SHOWN).map((s) => s.via))];
+    return more ? [...shown, { service: `and ${more} more`, says: fixed ? 'Back to normal' : `Call ${listOf(via)}` }] : shown;
+  });
+  const others = v.blast.abnormal.filter((s) => s !== v.answer && !v.blast.explained.includes(s));
+  return {
+    title: spreadTitle(v, fixed), cause: { service: v.answer, says: fixed ? 'Rolled back' : 'Root cause' }, tiers, fixed,
+    others: others.length && !fixed ? `Also abnormal, and not explained by ${v.answer}: ${listOf(others)}.` : null,
+  };
+}
+
 export function firstLookLines(firstLook) {
   return (firstLook?.suspects || []).map((s, i) => (
     `${i + 1}. ${s.service}: ${metricWord(s.metric)} about ${level(s.metric, s.now)}, normally ${level(s.metric, s.normal)}`));

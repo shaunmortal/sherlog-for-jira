@@ -3,7 +3,7 @@
 // logged when a store's alerts or the app's storage cannot be read. One example each, exact.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blastRadius, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
+import { blastRadius, spread, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
 import { readDoc, WINDOW_TICKS } from '../src/engine/incident.js';
 import { buildVerdict } from '../src/engine/tools.js';
 import { checkResolve, cleanReason } from '../src/gate.js';
@@ -122,4 +122,28 @@ test("a store whose alerts cannot be read is logged with the reason, and only a 
   const said = 'sherlog alerts not read, so the start is the creation time';
   assert.deepEqual(log.mock.calls.map((c) => c.arguments), [[said, 'not a /api/v1/alerts answer'], [said, 'not a /api/v1/alerts answer'],
     [said, 'not a /api/v1/alerts answer'], [said, 'Your monitoring store answered 404.'], [said, 'refused']]);
+});
+
+// --- how the outage spread, for the picture under the verdict ------------------------------------------------------
+
+/** Every service slowed but those named healthy, and the spread from `service` over what it explains. */
+const spreadFrom = (calls, service, healthy = []) => {
+  const inc = incident(calls, Object.fromEntries(Object.keys(calls).map((s) => [s, healthy.includes(s) ? readings() : loud('latency_ms')])));
+  return spread(inc, service, blastRadius(inc, service).explained);
+};
+
+test('each caller is given with the service it calls that leads to the cause, nearest first', () => {
+  // front moved as far as the rest and is listed first in the graph: only the hops put it last
+  assert.deepEqual(spreadFrom({ front: ['checkout'], checkout: ['cart'], cart: ['cache'], cache: [] }, 'cache'), [
+    { service: 'cart', via: 'cache', hops: 1 }, { service: 'checkout', via: 'cart', hops: 2 }, { service: 'front', via: 'checkout', hops: 3 },
+  ]);
+});
+
+test('the shortest way to the cause counts when a service has two', () => {
+  const web = spreadFrom({ web: ['cart', 'cache'], cart: ['cache'], cache: [] }, 'cache').find((s) => s.service === 'web');
+  assert.deepEqual(web, { service: 'web', via: 'cache', hops: 1 });
+});
+
+test('a service the cause does not explain, a healthy caller and the cause itself are left out of the spread', () => {
+  assert.deepEqual(spreadFrom({ web: ['cache'], cache: [], mail: [], cron: ['cache'] }, 'cache', ['cron']).map((s) => s.service), ['web']);
 });

@@ -39,7 +39,7 @@ export function trailOf(events) {
   }));
 }
 
-const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model', 'unreached', 'tampering'];
+const VERDICT_FIELDS = ['answer', 'escalation', 'ticket_note', 'customer_update', 'update_flags', 'why_not', 'route', 'model', 'unreached', 'tampering', 'spread'];
 
 /** The parts of a Sherlog verdict a person or Rovo needs, and nothing that quotes the telemetry. */
 export function summarizeVerdict(v) {

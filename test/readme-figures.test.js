@@ -288,7 +288,7 @@ test('what a verdict says outside its measured record is what the records give, 
   const [graph] = ways;
   for (const w of ways) assert.deepEqual(w, graph, 'the README says the same whichever way they are read');
   assert.equal(graph.wrongAlone, 0, 'the README says none wrong');
-  says(`it shows on **${graph.shown} of the 252 real outages (${graph.rightAlone} of them right answers given alone, none wrong`
+  says(`it shows on **${graph.shown} of the 252 benchmark outages (${graph.rightAlone} of them right answers given alone, none wrong`
     + ` and ${graph.handedOver} handed over)**, the same whether read from metrics with the call graph, without it or with Loki's logs`);
   assert.deepEqual([quiet.named[1], quiet.veryLikely[1], hidden.named[1]],
     [f.re2.controlsAi.noFault.answered, f.re2.controlsAi.noFault.veryLikely, f.re2.controlsAi.rootHidden.answered]);

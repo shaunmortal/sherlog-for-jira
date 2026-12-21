@@ -4,7 +4,7 @@
 // eval/records, and a test keeps them equal). Shown in words and bands rather than the model's own number, which it
 // rounds: 0.85 in 93 of the 252.
 
-export const SOURCE = '252 real outages';
+export const SOURCE = '252 benchmark outages';
 export const BANDS = [
   { min: 0.85, words: 'very likely', right: 165, of: 167 },
   { min: 0.8, words: 'likely', right: 43, of: 47 },
@@ -34,12 +34,12 @@ export const bandOf = (confidence) => BANDS.find((b) => (confidence || 0) >= b.m
 /** "very likely", "likely" or "unsure". */
 export const sureWords = (confidence) => bandOf(confidence).words;
 
-/** What that band has meant: "when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages)". Those
+/** What that band has meant: "when Sherlog was this sure, it was right 165 times in 167 (on 252 benchmark outages)". Those
     runs read the services' logs too; a run from a team's monitoring reads metrics only, so it quotes the metrics-only
     runs. */
 export function sureRecord(confidence, kind) {
   const b = bandOf(confidence);
   if (kind !== 'monitoring') return `when Sherlog was this sure, it was right ${b.right} times in ${b.of} (on ${SOURCE})`;
   const m = METRICS_ONLY[BANDS.indexOf(b)];
-  return `when Sherlog was this sure, it was right ${m.right} times in ${m.of} (real outages, read from metrics alone)`;
+  return `when Sherlog was this sure, it was right ${m.right} times in ${m.of} (benchmark outages, read from metrics alone)`;
 }

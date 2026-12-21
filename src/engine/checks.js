@@ -97,6 +97,16 @@ function pathTo(inc, caller, callee) {
   return seen.has(callee) ? seen.get(callee).slice(0, -1) : null;
 }
 
+/** How the outage spread from `service` to each other service it explains: `via`, the service that one calls on its
+    shortest way to it, and how many calls away it is, nearest first. For the panel's picture: the engine of record has
+    no such part, and no answer depends on it. */
+export function spread(inc, service, explained) {
+  return explained.filter((s) => s !== service).map((s) => {
+    const between = pathTo(inc, s, service);
+    return { service: s, via: between[0] ?? service, hops: between.length + 1 };
+  }).sort((a, b) => a.hops - b.hops);
+}
+
 const rstrip = (s, chars) => s.replace(new RegExp(`[${chars.replace(/[\]\\^-]/g, '\\$&')}]+$`), '');
 
 /** For every suspect below the answer, the first plain-code reason it is not the cause. */

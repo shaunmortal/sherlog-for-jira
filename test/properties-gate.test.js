@@ -182,7 +182,7 @@ holds('every confidence from 0 to 1, and a missing one, falls in one band: the h
   assert.equal(sureWords(confidence), band.words);
   assert.equal(sureRecord(confidence), `when Sherlog was this sure, it was right ${band.right} times in ${band.of} (on ${SOURCE})`);
   const m = METRICS_ONLY[BANDS.indexOf(band)];
-  assert.equal(sureRecord(confidence, 'monitoring'), `when Sherlog was this sure, it was right ${m.right} times in ${m.of} (real outages, read from metrics alone)`);
+  assert.equal(sureRecord(confidence, 'monitoring'), `when Sherlog was this sure, it was right ${m.right} times in ${m.of} (benchmark outages, read from metrics alone)`);
 });
 
 holds('a surer suspect never gets less sure words, nor a worse record, from logs or from metrics alone', [probability, probability], (a, b) => {
@@ -203,7 +203,7 @@ test('the bands start at 0, fall in order, and together count every one of the 2
   for (let i = 1; i < BANDS.length; i += 1) assert.ok(BANDS[i - 1].min > BANDS[i].min);
   assert.ok(BANDS.every((b) => b.right >= 0 && b.right <= b.of));
   assert.equal(BANDS.reduce((sum, b) => sum + b.of, 0), 252);
-  assert.equal(SOURCE, '252 real outages');
+  assert.equal(SOURCE, '252 benchmark outages');
   assert.deepEqual(BANDS.map((b) => b.words), ['very likely', 'likely', 'unsure']);
   assert.equal(METRICS_ONLY.length, BANDS.length);
   assert.ok(METRICS_ONLY.every((b) => b.right >= 0 && b.right <= b.of));

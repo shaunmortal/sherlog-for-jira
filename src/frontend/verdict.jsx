@@ -10,6 +10,7 @@ import { deployLine, graphDeployParts } from '../deploys.js';
 import { title, whereLine } from '../report.js';
 import { warning } from '../engine/shield.js';
 import { ReadingChart } from './evidence.jsx';
+import { SpreadMap } from './spread.jsx';
 import { WideTable } from './wide-table.jsx';
 import {
   ANYWAY_NOTE, QUIET_RECORD, callsLine, checksOf, citedBy, decisionOf, duelWords, evidenceLine, firstLookVersus, outsideRecord, readOf,
@@ -22,7 +23,7 @@ const look = (ok) => (ok === true ? 'success' : ok === false ? 'removed' : 'defa
 const LOZENGE_MAX = 320; // UI Kit's default of 200 px cuts "✓ Explains all 3 abnormal services"
 const tabBody = xcss({ paddingBlockStart: 'space.150' });
 
-/** "Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages)." */
+/** "Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 benchmark outages)." */
 const howSure = (confidence, kind) => `${sentence(sureWords(confidence))}: ${sureRecord(confidence, kind)}.`;
 const sureLook = (words) => (words === 'very likely' ? 'success' : words === 'likely' ? 'inprogress' : 'moved');
 
@@ -44,6 +45,7 @@ export function DecisionLine({ run, children = null }) {
       {run.verdict?.tampering && <SectionMessage appearance="warning" title="Possible tampering"><Text>{warning(run.verdict.tampering)}</Text></SectionMessage>}
       {d.why && <Text>{d.why}</Text>}
       {evidenceLine(run) && <Text>{evidenceLine(run)}</Text>}
+      <SpreadMap run={run} />
     </Stack>
   );
 }

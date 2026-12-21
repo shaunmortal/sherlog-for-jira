@@ -32,7 +32,7 @@ const HIDE_HOW_SURE = 'Hide how sure, and from what';
 const DONE_EVIDENCE = "Latency of cache went from about 2.03 ms when healthy to 402 ms just after the alarm; 2 of Sherlog's 3 read-only calls show it abnormal, each checked by plain code.";
 const PAYMENT_EVIDENCE = "Error rate of payment went from about 0.2% when healthy to 31% just after the alarm; 1 of Sherlog's 2 read-only calls shows it abnormal, checked by plain code.";
 
-test('a finished verdict opens with one line and the checks it passed; what how sure has meant on real outages is one click away', async () => {
+test('a finished verdict opens with one line and the checks it passed; what how sure has meant on benchmark outages is one click away', async () => {
   const { panel, line } = await verdictOf(DONE);
   // a sample is nobody's system to roll back, so the review is its next step: its button waits under the space picker
   assert.deepEqual(line, ['Root cause: cache', 'Very likely']);
@@ -43,7 +43,7 @@ test('a finished verdict opens with one line and the checks it passed; what how 
   assert.equal(panel.all('LineChart').length, 1);
   assert.ok(panel.within(panel.all('TabPanel')[0]).all('LineChart').length === 1);
   assert.deepEqual(panel.lozenges().slice(0, 3), ['Very likely', '✓ Evidence checked by code', '✓ Explains all 4 abnormal services']);
-  const calibration = 'Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 real outages).';
+  const calibration = 'Very likely: when Sherlog was this sure, it was right 165 times in 167 (on 252 benchmark outages).';
   assert.ok(!panel.text().includes(calibration));
   await panel.click(HOW_SURE);
   const words = panel.text().split('\n');
@@ -110,7 +110,7 @@ test('a hand-over names no root cause: its line says so, then why and whom to lo
   assert.equal(panel.text().split('\n')[line.length], 'The model was under 80% sure, so Sherlog names no cause. Look at cache first.');
   assert.ok(!panel.headings().some((h) => h.startsWith('Root cause')));
   await panel.click(HOW_SURE);
-  assert.match(panel.text(), /^Unsure: when Sherlog was this sure, it was right 24 times in 38 \(on 252 real outages\)\.$/m);
+  assert.match(panel.text(), /^Unsure: when Sherlog was this sure, it was right 24 times in 38 \(on 252 benchmark outages\)\.$/m);
   assert.deepEqual(panel.texts('Tab'), ['Why', 'Ruled out', 'Evidence', 'Drafts']);
   const ruledOut = panel.within(panel.all('TabPanel')[1]);
   assert.match(ruledOut.text(), /^Sherlog handed this to a person, so it ruled nothing out\.$/m);
@@ -251,7 +251,7 @@ test('above the fold: the line with how sure and its one button, what the step d
     'This files a request to roll back payment through your change process, with the evidence. Sherlog changes nothing itself: a person approves.',
     '✓ Evidence checked by code', '✓ Explains all 3 abnormal services', '✓ Re-checked by Claude Opus',
   ]);
-  const calibration = 'Very likely: when Sherlog was this sure, it was right 267 times in 268 (real outages, read from metrics alone).';
+  const calibration = 'Very likely: when Sherlog was this sure, it was right 267 times in 268 (benchmark outages, read from metrics alone).';
   const provenance = 'Sherlog investigation from your monitoring. Investigated by itself when the incident was created, from your monitoring.';
   const closed = () => !panel.text().includes(calibration) && !panel.text().includes(provenance);
   const [disclosure] = panel.rowOf(HOW_SURE);

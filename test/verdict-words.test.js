@@ -316,7 +316,7 @@ test('when nothing stood out, the next step is to have Claude investigate anyway
 
 test('what the rule is and what it has meant, in the words the panel and the settings page show', () => {
   assert.match(QUIET_RECORD, /under 10 standard deviations .* or under 30 with no service's latency or error rate abnormal in the last minute\./);
-  assert.match(QUIET_RECORD, /it said so for 134 of 148 quiet windows where the alarm fired, and wrongly for 11 of 192 real outages\.$/);
+  assert.match(QUIET_RECORD, /it said so for 134 of 148 quiet windows where the alarm fired, and wrongly for 11 of 192 benchmark outages\.$/);
   assert.equal(LATE_RECORD, "That was with each outage's start stated exactly. Stated 60 s late, so that the healthy minutes already held "
     + 'the outage, it said so wrongly for 188 of 240.');
 });

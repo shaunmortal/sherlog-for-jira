@@ -31,12 +31,16 @@ const AROUND = { 'signoff:get': { signoff: null }, seenBefore: { matches: [] }, 
   'record:export': { attached: 'sherlog-record-OPS-12-20261204T140200Z.json', words: RECORD.words } };
 const SOURCE = { connected: true, demo: true, auto: true };
 
+/** A verdict with how its outage spread, so the picture is drawn: red and amber, then green once the fix is verified. */
+const SPREAD = { ...FROM_MONITORING, verdict: { ...FROM_MONITORING.verdict, spread: [{ service: 'checkout', via: 'payment', hops: 1 }, { service: 'frontend', via: 'checkout', hops: 2 }] } };
+
 /** The issue panel's states, each as `get` and the rest answer it. */
 export const PANEL = {
   'running': { ...PANEL_OPENS, get: RUNNING },
   'verdict very likely, fix verified': { ...PANEL_OPENS, ...AROUND, seenBefore: SEEN,
-    get: { ...FROM_MONITORING, rollbackKey: 'OPS-42', fixCheck: VERIFIED },
+    get: { ...SPREAD, rollbackKey: 'OPS-42', fixCheck: VERIFIED },
     history: [{ ...slim('run:OPS-12', { ...DONE, feedback: { right: true, cause: null } }), updatedAt: at - 60 * MINUTE }] },
+  'verdict with how the outage spread': { ...PANEL_OPENS, ...AROUND, get: SPREAD },
   'handed to a person': { ...PANEL_OPENS, ...AROUND, get: HANDED },
   'nothing stands out': { ...PANEL_OPENS, ...AROUND, get: QUIET },
   'outside the measured record': { ...PANEL_OPENS, ...AROUND, get: { ...FROM_MONITORING, quietLastMinute: true } },

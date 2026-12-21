@@ -26,7 +26,7 @@ run.
 
 | Held-out test set | Sherlog: the true cause ranked first | For comparison |
 |---|---:|---|
-| RCAEval RE2: 252 real outages on three microservice systems | **92.5%** | Best of six published methods we re-ran on the same cases (CIRCA on 168 of them): multi-source n-sigma 81.0%, then n-sigma 80.2%. Sherlog's own no-AI rule, same inputs: 82.9% |
+| RCAEval RE2: 252 benchmark outages on three microservice systems | **92.5%** | Best of six published methods we re-ran on the same cases (CIRCA on 168 of them): multi-source n-sigma 81.0%, then n-sigma 80.2%. Sherlog's own no-AI rule, same inputs: 82.9% |
 | OPS-Lite: Kubernetes, 261 test cases | **84.3%** | Best published 35.0%. n-sigma on the same inputs: 45.7% |
 | RCABench (FSE 2026): Kubernetes, 152 test cases | **79.6%** | Best published 37% in its paper (52.6% in a later re-run). n-sigma on the same inputs: 23.4% |
 | A bank's production telemetry: 158 faults (DejaVu, FSE 2022) | **79.1%** | No-AI rule 65.8%. A random forest trained on the bank's own labelled faults: 84% |
@@ -176,7 +176,7 @@ the first look and costs no model call; the resolve gate treats it as a hand-ove
 
 - **What it would change in Claude's answers.** On the design quiet windows it stops 23 of the 28 services Claude
   named on its own (12 of the 13 said "very likely"); with the cause out of sight, 9 of 27 (4 of 13). On the app
-  path's 60 real outages it stops none of the 50 right answers given alone, only 2 hand-overs; without the call
+  path's 60 benchmark outages it stops none of the 50 right answers given alone, only 2 hand-overs; without the call
   graph, 1 of the 2 wrong answers and none of the 43 right ones. Held out, the engine of record's runs with logs
   would lose 5 of their 157 right answers alone (5 of 208 on all 252), and on the 13 outages it stops the no-AI
   first look still shows the cause first in 5. Claude on this app's path on held-out cases is not measured yet:
@@ -214,7 +214,7 @@ error rate by the engine's own rules, with nothing tuned and no model call
 - **What it counts.** "Likely" at most: of the services Claude named on its own at "very likely" (each wrong, on a
   quiet window or with the cause out of sight), and of its right answers given alone at "very likely" on real
   outages, how many it would have said "likely". Hand over: the same, of every service named and every right answer
-  given alone. Design: the 60 cases Claude ran on this app's path, the real outages counted over metrics with the
+  given alone. Design: the 60 cases Claude ran on this app's path, the outages counted over metrics with the
   call graph, without it, and with Loki's logs. Held out: the other 192 outages, with the engine of record's
   verdicts, as the protocol fixed when Claude had not run this app's path on them. The design column counts the
   13 runs that had failed with no answer as they ran again ([above](#a-failed-run-is-not-an-answer)).
@@ -240,7 +240,7 @@ Rovo's answer and in the rollback request it says instead: "No service's latency
 last minute read. Sherlog's measured record covers outages that show there; on quiet windows like this it named a
 service on its own 22 times in 37. Check before acting." The side glance says "Outside Sherlog's measured record:
 check before acting." Measured with no model call on the records above ([`eval/score.mjs`](../eval/score.mjs)
-`outsideFigures`), it shows on **15 of the 252 real outages (14 of them right answers given alone, none wrong and
+`outsideFigures`), it shows on **15 of the 252 benchmark outages (14 of them right answers given alone, none wrong and
 1 handed over)**, the same whether read from metrics with the call graph, without it or with Loki's logs; and on
 **22 of the 28 wrong names on quiet windows** (12 of the 13 said "very likely"), and on 5 of the 27 with the cause
 out of sight. So it asks a person to check 14 right answers in 252, and flags most of the services Claude named on
