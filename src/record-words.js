@@ -48,7 +48,10 @@ const WORDS = {
   verdict: verdictWords,
   'investigation-failed': (d) => `Investigation failed: ${d.error}`,
   // `expects`: the readings written down then that must come back under their limits (src/run.js expectedOf)
+  // `after`: the rollback before it, which did not stop the outage; `wrongFirst`: a demo incident's wrong one, on purpose
   'rollback-requested': (d) => `Rollback of ${d.service} requested: ${d.change}${changeWords(d.deploy)}`
+    + `${d.after ? `, after the rollback of ${d.after.service} (${d.after.change}) did not stop the outage` : ''}`
+    + `${d.wrongFirst ? ' (demo: a wrong service, rolled back first on purpose)' : ''}`
     + `${d.expects?.length ? `; what fixed will look like written down: ${d.expects.length} reading${d.expects.length === 1 ? '' : 's'} to come back` : ''}`,
   // a check that cleared has none still abnormal; `held`: how many of the readings written down came back
   'fix-check': (d) => `Fix check: ${FIX[d.result]}${list(d.stillAbnormal)}${d.held ? `; ${d.held.back} of ${d.held.of} written down came back` : ''}`,

@@ -39,6 +39,11 @@ test('a refusal says what Sherlog found and the next step in its panel', () => {
   const partly = words({ ...ANSWERED, rollbackKey: 'INC-2', fixCheck: { cleared: false, partly: true } });
   assert.match(partly, /^After the rollback of checkout, Sherlog's fix check found the outage's symptoms stopped but other readings still abnormal, so it has not verified the fix\. .*click Check again/);
   assert.doesNotMatch(partly, /still going/);
+  // in a chain of rollbacks the rollback named is the one whose fix was checked, not the root cause first named
+  const next = { ...ANSWERED, rollbackKey: 'INC-3', rollbackOf: 'cache', tried: [{ service: 'checkout', rollbackKey: 'INC-2' }] };
+  assert.match(words({ ...next, fixCheck: { cleared: false, service: 'cache' } }), /^Sherlog's fix check found the outage still going after the rollback of cache\. /);
+  assert.match(words({ ...next, fixCheck: { cleared: false, partly: true, service: 'cache' } }), /^After the rollback of cache, Sherlog's fix check found the outage's symptoms stopped /);
+  assert.match(words(next), /^Sherlog named checkout as the root cause and has not seen a fix work yet\. .*click Verify the fix/);
 });
 
 test('the gate lets the transition through when storage cannot be read, and reads a sign-off only when it matters', async (t) => {

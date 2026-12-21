@@ -1306,6 +1306,73 @@ test('a request filed before its record was kept is found through its summary; a
   assert.ok(!again.comments[0].text.includes('by itself'));
 });
 
+test("on a team's store, a rollback that did not stop the outage is followed by the next request; the rollback that works judges the first answer wrong", async () => {
+  store.set('run:INC-4', AWAITING);
+  store.set('rollback:INC-5', { issueKey: 'INC-4' });
+  loopFakes(false);
+  await call('verifyFix', {}, 'INC-4');
+  const first = store.get('run:INC-4').fixCheck; // Sherlog named checkout; email, which it calls, is what broke
+  assert.deepEqual([first.cleared, first.service, first.named, first.next.next], [false, 'checkout', undefined, 'email']);
+  const filed = [];
+  const filing = (fake) => async (path, opts = {}, as = 'app') => {
+    const p = String(path);
+    if (p.includes('fields=summary,project')) return ok({ fields: { summary: 'Orders fail', project: { key: 'INC' } } });
+    if (p.includes('createmeta')) return ok({ issueTypes: [{ id: '2', name: 'Task' }] });
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      filed.push(JSON.parse(opts.body).fields);
+      return ok({ key: 'INC-6' }, 201);
+    }
+    return fake(path, opts, as);
+  };
+  jira = filing(jira);
+  const next = await call('rollback', { next: true }, 'INC-4');
+  assert.deepEqual(next, { key: 'INC-6', type: 'Task', service: 'email', tried: [{ service: 'checkout', rollbackKey: 'INC-5', next: first.next }] });
+  assert.equal(filed[0].summary, 'Roll back email: next suspect for INC-4 (Sherlog)');
+  const words = JSON.stringify(filed[0].description);
+  assert.ok(words.includes('A rollback for INC-4 (Orders fail) did not stop the outage, and its fix check said to look next at '), words);
+  assert.ok(!words.includes('Which deploy') && !words.includes('What fixed will look like')); // no deploy of email was named, and no list was written
+  const run = store.get('run:INC-4');
+  assert.deepEqual([run.rollbackKey, run.rollbackOf, 'fixCheck' in run, run.tried], ['INC-6', 'email', false, next.tried]);
+  assert.deepEqual(store.get('rollback:INC-6'), { issueKey: 'INC-4' });
+  assert.match((await call('rollback', { next: true }, 'INC-4')).error, /^A next rollback can be requested once a fix check found the outage still going/);
+  assert.equal(filed.length, 1);
+  // the first request, moved to done again, is no longer this incident's: nothing is checked
+  const fixed = loopFakes(true);
+  await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS, { id: '10170' }), SITE);
+  assert.deepEqual([fixed.checks, 'fixCheck' in store.get('run:INC-4')], [0, false]);
+  // the next one done: checked by itself, and the outage stopped. Sherlog had named another service, and says so of itself
+  await index.onIssueUpdated(movedTo('INC-6', DONE_STATUS, { summary: 'Roll back email: next suspect for INC-4 (Sherlog)', id: '10171' }), SITE);
+  const second = store.get('run:INC-4').fixCheck;
+  assert.deepEqual([second.cleared, second.service, second.named, second.tried, second.auto], [true, 'email', 'checkout', ['checkout'], 'INC-6']);
+  assert.equal(fixed.comments.at(-1).text, 'Checked by itself when INC-6 was resolved. After the team rolled back email, every reading is back to normal: the fix worked. '
+    + 'Rolled back before it, and the outage went on: checkout. Sherlog had named checkout as the root cause: this fix check counts that answer as wrong.');
+  assert.deepEqual(fixed.comments.slice(-2).map((c) => c.on), ['INC-4', 'INC-6']);
+  // nowhere to go after a fix that worked
+  assert.match((await call('rollback', { next: true }, 'INC-4')).error, /^A next rollback can be requested once/);
+});
+
+test('a fix check still reading when the next rollback is requested keeps nothing: it read the rollback before', async () => {
+  store.set('run:INC-4', AWAITING);
+  const seen = loopFakes(false);
+  const reading = sherlogFetch;
+  const chained = { ...AWAITING, rollbackKey: 'INC-6', rollbackOf: 'email', tried: [{ service: 'checkout', rollbackKey: 'INC-5' }] };
+  sherlogFetch = async (url) => {
+    store.set('run:INC-4', chained); // the next request, filed while the store is read
+    return reading(url);
+  };
+  assert.equal((await call('verifyFix', {}, 'INC-4')).error, 'The next rollback was requested while the fix was checked. Check the fix when that rollback is done.');
+  assert.deepEqual(store.get('run:INC-4'), chained);
+  assert.deepEqual(seen.comments, []);
+});
+
+test("a wrong service is rolled back first on purpose only on a demo incident; anywhere else the request is refused, and a filed request is answered as before", async () => {
+  store.set('run:INC-4', { ...AWAITING, rollbackKey: undefined, verdict: { ...AWAITING.verdict, blast: { abnormal: ['checkout', 'email'], explained: ['checkout', 'email'] } } });
+  assert.equal((await call('rollback', { wrongFirst: true }, 'INC-4')).error, 'A wrong service can be rolled back first on a demo incident whose outage reached more than its root cause.');
+  store.set('run:INC-4', AWAITING);
+  assert.deepEqual(await call('rollback', { wrongFirst: true }, 'INC-4'), { key: 'INC-5' });
+  assert.deepEqual(await call('rollback', {}, 'INC-4'), { key: 'INC-5' });
+});
+
 test("a rollback request on a team's store writes down what fixed will look like from one more read of the incident's 10 minutes; a store that does not answer costs the request only the list", async (t) => {
   let description;
   const filing = async (path, opts = {}) => {

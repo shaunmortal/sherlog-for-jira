@@ -374,11 +374,11 @@ const TIER_SHOWN = 4; // boxes in one column of the picture, before "and 2 more"
 
 /** The picture's title, saying what plain code checked: how many services look broken and how many of them trace back
     to the answer through the call graph, or once the fix is verified, that all are back to normal. */
-function spreadTitle({ answer, blast }, fixed) {
+function spreadTitle({ answer, blast }, fixed, rolledBack = answer) {
   const n = blast.abnormal.length;
   const k = blast.explained.length;
   const both = n === 2;
-  if (fixed) return `With ${answer} rolled back, ${both ? 'both' : `all ${n}`} services are back to normal.`;
+  if (fixed) return `With ${rolledBack} rolled back, ${both ? 'both' : `all ${n}`} services are back to normal.`;
   return `${n} services look broken, and ${k < n ? `${k} of them` : both ? 'both' : 'all of them'} trace back to ${answer}.`;
 }
 
@@ -389,16 +389,19 @@ export function spreadOf(run) {
   const v = run.verdict || {};
   if (!v.answer || !v.spread?.length || !v.blast) return null;
   const fixed = run.fixCheck?.cleared === true;
+  // the rollback that stopped the outage: the root cause's, unless the incident's chain of rollbacks ended on another
+  const rolledBack = (fixed && run.fixCheck.service) || v.answer;
+  const back = (service) => (service === rolledBack ? 'Rolled back' : 'Back to normal');
   const tiers = [...new Set(v.spread.map((s) => s.hops))].map((hops) => {
     const tier = v.spread.filter((s) => s.hops === hops);
-    const shown = tier.slice(0, TIER_SHOWN).map((s) => ({ service: s.service, says: fixed ? 'Back to normal' : `Calls ${s.via}` }));
+    const shown = tier.slice(0, TIER_SHOWN).map((s) => ({ service: s.service, says: fixed ? back(s.service) : `Calls ${s.via}` }));
     const more = tier.length - shown.length;
     const via = [...new Set(tier.slice(TIER_SHOWN).map((s) => s.via))];
     return more ? [...shown, { service: `and ${more} more`, says: fixed ? 'Back to normal' : `Call ${listOf(via)}` }] : shown;
   });
   const others = v.blast.abnormal.filter((s) => s !== v.answer && !v.blast.explained.includes(s));
   return {
-    title: spreadTitle(v, fixed), cause: { service: v.answer, says: fixed ? 'Rolled back' : 'Root cause' }, tiers, fixed,
+    title: spreadTitle(v, fixed, rolledBack), cause: { service: v.answer, says: fixed ? back(v.answer) : 'Root cause' }, tiers, fixed,
     others: others.length && !fixed ? `Also abnormal, and not explained by ${v.answer}: ${listOf(others)}.` : null,
   };
 }

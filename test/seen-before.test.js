@@ -168,6 +168,10 @@ test('an earlier incident whose rollback did not stop the outage says where its 
 
   assert.deepEqual(seen.matches.map((m) => [m.issueKey, m.fixHeld, m.pointedAt]),
     [['INC-3', true, undefined], ['INC-2', false, undefined], ['INC-1', false, 'cache']]);
+  // a fix that another service's rollback brought did not hold for the root cause named: that service is where it pointed
+  store.set('run:INC-3', run({ ago: 10, fixCheck: { cleared: true, service: 'cache', named: 'checkout', tried: ['checkout'] } }));
+  assert.deepEqual((await call('seenBefore')).matches.map((m) => [m.issueKey, m.fixHeld, m.pointedAt])[0], ['INC-3', false, 'cache']);
+  store.set('run:INC-3', run({ ago: 10, fixCheck: { cleared: true } }));
   assert.equal(seenLine(seen), "Seen before: checkout's memory, 3 earlier incidents: INC-3 (fix verified), INC-2 (fix did not clear it), "
     + 'INC-1 (fix did not clear it; its fix check said to look next at cache).');
   const doc = toPirAdf(run(), { key: 'INC-9', summary: 'Checkout is down' }, seen);

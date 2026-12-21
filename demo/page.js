@@ -16,7 +16,7 @@ const open = (href) => { window.location.hash = href.split('/').at(-1).replace('
 window.sherlog = { invoke, open }; // what the frames call (frame.js)
 
 const incident = () => site.issues.at(0);
-const change = () => site.issues.find((i) => i.fields.issuetype.name === 'Change');
+const change = () => site.issues.findLast((i) => i.fields.issuetype.name === 'Change'); // the latest request: a wrong rollback is followed by the next
 let run = null; // the incident's run, as the panel last saw it
 
 // --- the steps, each with what a person should see ---------------------------------------------------------------

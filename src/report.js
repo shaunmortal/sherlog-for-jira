@@ -91,19 +91,30 @@ export const fixLine = (fix) => (fix ? `${fix.auto ? `Checked by itself when ${f
 /** After the team's rollback, did the outage stop? Then the readings written down before it, scored (heldLine). */
 function fixFound(fix) {
   const held = heldLine(fix);
+  const chain = chainLine(fix);
   if (fix.method === 'replay') {
     return fix.cleared
-      ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped.${held} On your own store, this check reads the store again after your rollback.`
-      : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.${held}${rollbackShowed(fix)}`;
+      ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped.${held}${chain} On your own store, this check reads the store again after your rollback.`
+      : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.${held}${rollbackShowed(fix)}${chain}`;
   }
   const still = metricsInWords((fix.stillAbnormal || []).join(', '));
-  if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.${held}`;
+  if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.${held}${chain}`;
   // not a verified fix: the resolve gate still waits (src/run.js symptomsStopped)
   if (fix.partly) {
     return `After the team rolled back ${fix.service}, the outage's symptoms stopped and ${fix.service} is back to normal: no `
-      + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.${held}`;
+      + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.${held}${chain}`;
   }
-  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.${held}${rollbackShowed(fix)}`;
+  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.${held}${rollbackShowed(fix)}${chain}`;
+}
+
+/** Where this check stands in the incident's chain of rollbacks (src/fix-check.js keepFix). `fix.tried`: the services
+    rolled back before this one, whose fix checks found the outage still going. `fix.named`: the root cause Sherlog
+    named, when this rollback is of another service: once that rollback stops the outage, the answer was wrong, and
+    Sherlog says so of itself (src/dashboard.js judgementOf counts it). */
+function chainLine(fix) {
+  const before = fix.tried?.length ? ` Rolled back before it, and the outage went on: ${fix.tried.join(', ')}.` : '';
+  const wrong = fix.cleared && fix.named ? ` Sherlog had named ${fix.named} as the root cause: this fix check counts that answer as wrong.` : '';
+  return `${before}${wrong}`;
 }
 
 const EXPECTED_NAMED = 3; // readings named in a sentence, before "and 2 more"
@@ -136,7 +147,7 @@ function heldLine(fix) {
 
 /** A rollback that did not stop the outage is an experiment with a result: what it showed, and where to look next
     (`fix.next`, src/run.js lookNext: plain code on what is still abnormal, never a second verdict). */
-function rollbackShowed(fix) {
+export function rollbackShowed(fix) {
   const { back, next, explains, of, through } = fix.next ?? {};
   if (!fix.next) return '';
   const accounts = of === 1 ? 'it is the one service still abnormal' : `it accounts for ${explains} of the ${of} services still abnormal`;
@@ -293,6 +304,14 @@ export function whyNot(state, service) {
   return `${service} was not among Sherlog's suspects (${suspects}), so nothing pointed at it.`;
 }
 
+/** The rollbacks before the last one, each with what its fix check showed (`run.tried`, src/fix-check.js): for the
+    review and for the next rollback request. Nothing when there were none. */
+function triedParts(tried) {
+  if (!tried?.length) return [];
+  return [para(strong('Rolled back before, and the outage went on')),
+    bullets(tried.map((t) => [code(t.service), text(` (${t.rollbackKey}).${rollbackShowed({ service: t.service, next: t.next })}`)]))];
+}
+
 /** A post-incident review for Confluence (ADF), written from a finished run and the issue it belongs to, with the
     earlier incidents that had the same root cause (`seen`, src/seen-before.js) and the incident's signed record
     (`record`, src/record.js checkedRecord). */
@@ -319,7 +338,9 @@ export function toPirAdf(state, issue, seen = null, record = null) {
   }
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(heading('Proof'), para(text(rb)));
-  if (state.fixCheck) content.push(heading('The fix, checked'), para(text(fixLine(state.fixCheck))));
+  if (state.fixCheck || state.tried?.length) {
+    content.push(heading('The fix, checked'), ...triedParts(state.tried), ...(state.fixCheck ? [para(text(fixLine(state.fixCheck)))] : []));
+  }
   const whyNot = Object.entries(v.why_not || {});
   if (whyNot.length) content.push(heading('What was ruled out'), ruledOut(whyNot));
   if (state.truth) content.push(para(text(truthLine(state.truth))));
@@ -346,37 +367,50 @@ export function toPirAdf(state, issue, seen = null, record = null) {
 /** A rollback request for the team's change process (Jira ADF): what to roll back, why, what was ruled out, and
     that a person decides. Sherlog files it; it changes nothing itself. `graph`, the production deploy and pull request
     Teamwork Graph showed the person filing it (src/teamwork-graph.js), with their links. */
-export function toRollbackAdf(state, issue, graph = null, expected = null) {
+export function toRollbackAdf(state, issue, graph = null, expected = null, chain = null) {
   const v = state.verdict || {};
   const top = v.causes?.[0];
+  const service = chain?.service ?? v.answer;
+  const tried = chain?.tried ?? [];
   const undo = changeToUndo(state); // the change named for the answer, by its kind and revision, when it is sure
-  const content = [
+  // a request for another service than the root cause named says why it is asked, and claims none of the answer's evidence
+  const content = service !== v.answer ? [
+    para(strong('Proposed change: '), text('roll back '), code(service), text(' to its last good version.')),
+    chain.wrongFirst
+      ? para(text('Sherlog named '), code(v.answer), text(` as the root cause of ${issue.key} (${issue.summary}), not `), code(service),
+        text(`. This request rolls back ${service} first on purpose, on the demo store, to show what Sherlog says when a rollback does not stop the outage.`))
+      : para(text(`A rollback for ${issue.key} (${issue.summary}) did not stop the outage, and its fix check said to look next at `), code(service),
+        text('. Plain code read what was still abnormal: no AI was asked, and this is where to look next, not a second verdict.')),
+  ] : [
     para(strong('Proposed change: '), text('roll back '), code(v.answer), text(` to its last good version${undo ? `: undo ${undo}` : ''}.`)),
     para(text(`Sherlog found `), code(v.answer), text(` to be the root cause of ${issue.key} (${issue.summary}). How sure: `
       + `${howSure(top, state)}. Plain code checked every call cited for it.`)),
     ...(outsideRecord(state) ? [para(text(OUTSIDE_RECORD))] : []),
   ];
-  const deployed = deployLine(state); // the deploy this request is about, or that the store saw none
-  if (graph) content.push(para(strong('Deployed: '), ...graphDeployParts(graph).map((p) => (p.href ? link(p.text, p.href) : text(p.text)))));
-  if (deployed) content.push(para(strong('Which deploy: '), text(deployed)));
-  if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
-  if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
-  const whyNot = Object.entries(v.why_not || {});
-  if (whyNot.length) content.push(para(strong('Ruled out')), ruledOut(whyNot));
-  // written now, before the rollback: the fix check is scored against this list. That the record holds it is said
+  if (service === v.answer) {
+    const deployed = deployLine(state); // the deploy this request is about, or that the store saw none
+    if (graph) content.push(para(strong('Deployed: '), ...graphDeployParts(graph).map((p) => (p.href ? link(p.text, p.href) : text(p.text)))));
+    if (deployed) content.push(para(strong('Which deploy: '), text(deployed)));
+    if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
+    if (top?.verify_note) content.push(para(strong('Checked by code: '), text(top.verify_note)));
+    const whyNot = Object.entries(v.why_not || {});
+    if (whyNot.length) content.push(para(strong('Ruled out')), ruledOut(whyNot));
+  }
+  content.push(...triedParts(tried));
+  // written before the first rollback: every fix check is scored against this list. That the record holds it is said
   // where it is known (expectedLine, heldLine): this text is filed before the record's entry is written
   if (expected?.length) {
-    content.push(para(strong('What fixed will look like: '), text('written now, before the rollback. '
-      + `${expected.length === 1 ? 'This reading is' : `These ${expected.length} readings are`} ${expected.length >= EXPECTED_KEPT ? 'the most ' : ''}abnormal now and must come back under `
+    content.push(para(strong('What fixed will look like: '), text(`${tried.length ? 'written before the first rollback, and it still stands. ' : 'written now, before the rollback. '}`
+      + `${expected.length === 1 ? 'This reading is' : `These ${expected.length} readings are`} ${expected.length >= EXPECTED_KEPT ? 'the most ' : ''}${tried.length ? 'abnormal in the incident' : 'abnormal now'} and must come back under `
       + `${expected.length === 1 ? 'its limit' : 'their limits'}; the fix check is scored against this list, and still judges every other reading.`)),
     bullets(expected.map((r) => [code(r.service), text(` ${readingName(r).slice(r.service.length + 1)}: under ${level(r.metric, r.limit)} `
-      + `(now ${level(r.metric, r.now)}, about ${level(r.metric, r.healthy)} when healthy)`)])));
+      + `(${tried.length ? 'in the incident' : 'now'} ${level(r.metric, r.now)}, about ${level(r.metric, r.healthy)} when healthy)`)])));
   }
   if (state.demo) {
     content.unshift(panel('note', para(strong('Demo: '), text("this request comes from Sherlog's demo monitoring store, a simulated shop. "
       + 'Nothing on your systems needs rolling back; marking it done shows how Sherlog checks a fix.'))));
   }
-  content.push(panel('warning', para(text('Sherlog changed nothing. Confirm with the team that owns '), code(v.answer),
+  content.push(panel('warning', para(text('Sherlog changed nothing. Confirm with the team that owns '), code(service),
     text(', then approve or decline this request through your change process.'))));
   // only a run from monitoring has a store to read again (src/triggers.js, onIssueUpdated)
   if (state.kind === 'monitoring') {

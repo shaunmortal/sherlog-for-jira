@@ -357,6 +357,15 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
     never "the cause is".
   - The rule was written before it was run on these records, and no figure moved it. No real rollback of a wrong
     service is recorded outside the lab's 10.
+- **The next rollback, one click.** After a fix check that says where to look next, the panel's next step is a
+  rollback request for that service: at most three requests an incident, never twice for one service. The rollback
+  before it stays on the incident, in the review and in the signed record, with what its fix check showed. What fixed
+  will look like is written once, before the first rollback, and every later check is scored against it. When the
+  rollback that stops the outage is not of the service Sherlog named, Sherlog says so of itself: that fix check counts
+  its answer as wrong, in the panel, the review and **Accuracy here**. On the demo store, simulated: after each of the
+  40 wrong rollbacks, the rollback of the service it pointed at then stopped the outage in 40 of 40, which holds by
+  construction once it points at the root. On a real system the chain is as good as where the check points (the
+  figures above): it is not measured end to end on a real running system.
 - **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
   without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
   the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 40 holds by construction.

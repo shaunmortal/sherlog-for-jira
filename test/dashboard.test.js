@@ -117,6 +117,15 @@ test("a verdict is judged by the team's word first, then a fix check, then a lab
   assert.deepEqual(judgementOf(team('A-1', { feedback: { right: false }, fixCheck: { cleared: true } })), { by: 'team', right: false });
   assert.deepEqual(judgementOf(team('A-1', { fixCheck: { cleared: true }, rollback: { proves: false } })), { by: 'fix', right: true });
   assert.deepEqual(judgementOf(team('A-1', { fixCheck: { cleared: false } })), { by: 'fix', right: false });
+  // a chain of rollbacks: the answer is wrong once its own rollback left the outage going, or another service's stopped it
+  assert.deepEqual(judgementOf(team('A-1', { tried: [{ service: 'checkout' }] })), { by: 'fix', right: false });
+  assert.deepEqual(judgementOf(team('A-1', { tried: [{ service: 'checkout' }], fixCheck: { cleared: true, service: 'cache', named: 'checkout' } })), { by: 'fix', right: false });
+  assert.deepEqual(judgementOf(team('A-1', { fixCheck: { cleared: true, service: 'cache', named: 'checkout' } })), { by: 'fix', right: false });
+  // another service rolled back first (a demo's wrong one, on purpose) judges nothing; the answer's own rollback then does
+  assert.equal(judgementOf(team('A-1', { fixCheck: { cleared: false, service: 'cart', named: 'checkout' } })), null);
+  assert.equal(judgementOf(team('A-1', { tried: [{ service: 'cart' }] })), null);
+  assert.deepEqual(judgementOf(team('A-1', { tried: [{ service: 'cart' }], fixCheck: { cleared: true, service: 'checkout', tried: ['cart'] } })), { by: 'fix', right: true });
+  assert.deepEqual(judgementOf(team('A-1', { tried: [{ service: 'cart' }], fixCheck: { cleared: false, service: 'checkout', tried: ['cart'] } })), { by: 'fix', right: false });
   assert.deepEqual(judgementOf(team('A-1', { rollback: { proves: true } })), { by: 'rollback', right: true });
   assert.deepEqual(judgementOf(team('A-1', { rollback: { proves: false } })), { by: 'rollback', right: false });
   assert.equal(judgementOf(team('A-1', { fixCheck: { cleared: false, partly: true } })), null, 'symptoms that stopped judge nothing');
@@ -193,6 +202,14 @@ test('repeat culprits: a service named more than once in the same world as "Seen
   ]);
   assert.deepEqual(repeatCulprits(runs.slice(3, 5).reverse()).map((c) => c.service), ['cart']);
   assert.deepEqual(repeatCulprits([team('A-1')]), []);
+  // a fix that another service's rollback brought is not this root cause's fix
+  const chained = { fixCheck: { cleared: true, service: 'cache', named: 'checkout' } };
+  assert.deepEqual(repeatCulprits([team('A-1', chained), team('A-2', { fixCheck: { cleared: true } })]),
+    [{ service: 'checkout', demo: false, times: 2, checked: 2, cleared: 1 }]);
+  // what the dashboard keeps of a chain of rollbacks: the services whose rollback did not stop the outage, nothing more
+  assert.deepEqual(slim('run:A-1', { kind: 'monitoring', phase: 'done', verdict: { answer: 'checkout', causes: [] },
+    tried: [{ service: 'checkout', rollbackKey: 'A-2', next: { back: false, next: 'cache' } }] }).tried, [{ service: 'checkout' }]);
+  assert.equal('tried' in team('A-1'), false);
   assert.equal(culpritLine({ service: 'checkout', demo: false, times: 3, checked: 2, cleared: 1 }),
     'checkout: root cause of 3 incidents · the fix cleared it 1 of 2 times it was checked');
   assert.equal(culpritLine({ service: 'cart', demo: true, times: 2, checked: 0, cleared: 0 }),

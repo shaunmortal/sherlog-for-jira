@@ -14,7 +14,7 @@ import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, lokiGet
 
 class Superseded extends Error {}
 // what a person's own steps keep on a finished run: the team's word, the rollback request, the fix check, the review
-const THEIRS = ['feedback', 'rollbackKey', 'fixCheck', 'pirUrl'];
+const THEIRS = ['feedback', 'rollbackKey', 'rollbackOf', 'tried', 'expected', 'expectedEntry', 'fixCheck', 'pirUrl'];
 const JOB_RETRIES = 3; // tries again later while Atlassian's Claude is busy, then gives up plainly
 const clock = { now: () => Date.now(), sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 

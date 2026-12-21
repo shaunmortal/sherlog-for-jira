@@ -3,6 +3,7 @@
 // reason. Everywhere else the transition goes through, and by default also whenever Sherlog cannot be read, so an
 // outage ticket is never trapped by the tool meant to help close it. A Jira admin can make it stricter in settings
 // (gateMode). Plain values only, so the panel can share it.
+import { rolledBackOf } from './rollback.js';
 
 export const MIN_REASON = 10;
 const MAX_REASON = 500;
@@ -58,9 +59,9 @@ export function gateDecision(run, signoff, duties = null) {
       + 'check. In the Sherlog panel on this incident, choose Resolve without the fix check and say what fixed it.' };
   }
   const found = !run.fixCheck ? `Sherlog named ${service} as the root cause and has not seen a fix work yet`
-    : run.fixCheck.partly ? `After the rollback of ${service}, Sherlog's fix check found the outage's symptoms stopped `
+    : run.fixCheck.partly ? `After the rollback of ${rolledBackOf(run)}, Sherlog's fix check found the outage's symptoms stopped `
       + 'but other readings still abnormal, so it has not verified the fix'
-      : `Sherlog's fix check found the outage still going after the rollback of ${service}`;
+      : `Sherlog's fix check found the outage still going after the rollback of ${rolledBackOf(run)}`;
   const next = run.fixCheck ? 'click Check again' : run.rollbackKey ? 'click Verify the fix' : 'request the rollback, then Verify the fix';
   return { result: false, errorMessage: `${found}. In the Sherlog panel on this incident, ${next}, or choose Resolve without the fix check and give a reason.` };
 }

@@ -81,9 +81,10 @@ export function definePanel(resolver) {
       return { error: 'The replay could not be run. Try again in a minute.' };
     }
   });
-  resolver.define('rollback', forEditors('error', async ({ context }) => {
+  // `next`: the request after a rollback that did not stop the outage; `wrongFirst`: a demo incident's wrong one, on purpose
+  resolver.define('rollback', forEditors('error', async ({ payload, context }) => {
     try {
-      return await requestRollback(issueKeyOf(context), context.cloudId);
+      return await requestRollback(issueKeyOf(context), context.cloudId, { next: payload?.next === true, wrongFirst: payload?.wrongFirst === true });
     } catch (err) {
       console.error('sherlog rollback request failed', err);
       return { error: 'The request could not be filed. Try again in a minute.' };

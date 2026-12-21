@@ -167,7 +167,70 @@ test('a rollback that did not stop the outage shows what it proved and where to 
     text: 'After the team rolled back payment, still abnormal: payment error rate, ledger error rate. The fix did not clear it. What the rollback showed: '
       + "payment is still abnormal, and so is ledger, which it calls: payment's trouble may come from ledger. Look next at ledger: it accounts for 2 of "
       + 'the 2 services still abnormal.' }]);
-  assert.deepEqual(step.decision(), [...LINE, 'Check again']);
+  // where the check says to look next is one click away: that request is the step now, and checking again stays beside it
+  assert.deepEqual(step.decision(), [...LINE, 'Request a rollback of ledger', 'Check again']);
+  assert.deepEqual(step.primaries(), ['Request a rollback of ledger']);
+  assert.match(step.text(), /^The rollback of payment did not stop the outage\. One click files the next request, for ledger, where its fix check says to look\.$/m);
+  // the list of what fixed will look like is spoken of only when one was written at the first request
+  const listed = await show(NextStep, { ...REQUESTED, fixCheck: failed, expected: [{ service: 'payment', metric: 'error_rate', healthy: 0.01, limit: 0.05, was: 0.4 }] });
+  assert.match(listed.text(), /where its fix check says to look; what fixed will look like was written before the first rollback, and still stands\.$/m);
+});
+
+test('after a rollback that did not stop the outage, one click files the next request: the first stays listed, and the fix check starts over', async () => {
+  const next = { back: false, next: 'ledger', explains: 2, of: 2 };
+  const failed = { ...fixCheck(false), stillAbnormal: ['payment error_rate', 'ledger error_rate'], next };
+  const tried = [{ service: 'payment', rollbackKey: 'OPS-42', next }];
+  answer({ ...NO_SIGNOFF, rollback: { key: 'OPS-43', type: 'Change', service: 'ledger', tried },
+    verifyFix: { fixCheck: { ...fixCheck(true), service: 'ledger', tried: ['payment'], named: 'payment' } } });
+  const step = await show(NextStep, { ...REQUESTED, fixCheck: failed });
+  await step.click('Request a rollback of ledger');
+  assert.deepEqual(calls.find((c) => c.key === 'rollback').payload, { next: true });
+  assert.deepEqual(step.messages(), []); // the first rollback's check is no longer this incident's fix check
+  assert.deepEqual(step.decision(), [...LINE, 'Verify the fix']);
+  assert.match(step.text(), /^Rolled back first: payment \(OPS-42\)\. The outage went on\.$/m);
+  assert.match(step.text(), /^Rollback of ledger requested: OPS-43, linked to this incident\.$/m);
+  assert.deepEqual(step.all('Link').slice(0, 2).map((l) => l.props.href), ['/browse/OPS-42', '/browse/OPS-43']);
+  assert.match(step.text(), /^Sherlog also checks by itself when OPS-43 is moved to a done status\./m);
+  await step.click('Verify the fix');
+  // the rollback that worked was not of the service Sherlog named, and Sherlog says so of itself
+  assert.deepEqual(step.messages(), [{ title: 'The fix is verified', appearance: 'success',
+    text: 'After the team rolled back ledger, every reading is back to normal: the fix worked. Rolled back before it, and the outage went on: payment. '
+      + 'Sherlog had named payment as the root cause: this fix check counts that answer as wrong.' }]);
+  // a request Jira refuses says why, and the failed check stays
+  answer({ ...NO_SIGNOFF, rollback: { error: 'Jira refused the request (403).' } });
+  const refused = await show(NextStep, { ...REQUESTED, fixCheck: failed });
+  await refused.click('Request a rollback of ledger');
+  assert.match(refused.text(), /^Jira refused the request \(403\)\.$/m);
+  assert.equal(refused.messages().length, 1);
+  // nothing more to ask for once that service was rolled back too, or after three requests
+  const again = await show(NextStep, { ...REQUESTED, rollbackKey: 'OPS-43', rollbackOf: 'ledger', tried,
+    fixCheck: { ...failed, service: 'ledger', next: { back: false, next: 'payment', explains: 1, of: 2 } } });
+  assert.deepEqual(again.decision(), [...LINE, 'Check again']);
+});
+
+test("a demo incident's replayed wrong rollback can be filed for real, to follow the loop: only before any request", async () => {
+  const REPLAY = 'Demo: replay a wrong rollback';
+  const FILE = 'Demo: roll back checkout first, for real';
+  const whatIf = { cleared: false, service: 'checkout', method: 'replay', stillAbnormal: ['checkout error_rate', 'payment error_rate'],
+    next: { back: false, next: 'payment', explains: 2, of: 2 } };
+  const demo = { ...FROM_MONITORING, demo: true, verdict: { ...FROM_MONITORING.verdict, blast: { abnormal: ['payment', 'checkout'], explained: ['payment', 'checkout'] } } };
+  answer({ ...NO_SIGNOFF, wrongRollback: { whatIf }, rollback: { key: 'OPS-42', type: 'Task', service: 'checkout' } });
+  const step = await show(NextStep, demo);
+  assert.ok(!step.buttons().includes(FILE)); // offered with the replay it files, never before it
+  await step.click(REPLAY);
+  assert.ok(step.buttons().includes(FILE));
+  assert.match(step.text(), /Files this wrong rollback on the demo incident, to follow the loop: the fix check, where to look next, and the next request\./);
+  await step.click(FILE);
+  assert.deepEqual(calls.find((c) => c.key === 'rollback').payload, { wrongFirst: true });
+  assert.deepEqual(step.messages(), []); // the replay's message goes: the rollback is the incident's own now
+  assert.deepEqual(step.decision(), [...LINE, 'Verify the fix']);
+  assert.match(step.text(), /^Rollback of checkout requested: OPS-42, linked to this incident\.$/m);
+  assert.ok(!step.buttons().includes(FILE));
+  // once a rollback was requested the replay keeps nothing, as before, and offers no filing
+  const requested = await show(NextStep, { ...demo, rollbackKey: 'OPS-41' });
+  await requested.click(REPLAY);
+  assert.equal(requested.messages().length, 1);
+  assert.ok(!requested.buttons().includes(FILE));
 });
 
 test("a fix check that finds the outage's symptoms stopped says so, names what is still abnormal elsewhere, and can be checked again", async () => {

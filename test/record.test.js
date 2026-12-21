@@ -483,3 +483,62 @@ test('a review whose record is broken says which entry fails, with no chain head
   assert.ok(!unread.content.some((n) => n.type === 'heading' && n.content[0].text === 'Record'));
   assert.ok(logged.mock.calls.some((c) => c.arguments[0] === 'sherlog record not read for the review'));
 });
+
+test("a demo incident's chain of rollbacks: a wrong one first on purpose, the fix check that points back, the next request, the fix verified; each an entry, and the review tells it", async () => {
+  const sent = demoLoop();
+  await investigate('OPS-2');
+  const filed = [];
+  const comments = [];
+  const loop = jira;
+  jira = async (path, opts = {}, as = 'app') => {
+    const p = String(path);
+    if (p.endsWith('/rest/api/3/issue') && opts.method === 'POST') {
+      filed.push(JSON.parse(opts.body).fields);
+      return ok({ key: `OPS-${2 + filed.length}` }, 201);
+    }
+    if (p.endsWith('/comment') && opts.method === 'POST') comments.push(JSON.stringify(JSON.parse(opts.body).body));
+    return loop(path, opts, as);
+  };
+  // nothing to follow before a rollback was asked for and checked
+  assert.match((await call('rollback', { next: true })).error, /^A next rollback can be requested once a fix check found the outage still going and said where to look next\.$/);
+  // checkout calls email, so the outage reached it: rolled back first, on purpose
+  const wrong = await call('rollback', { wrongFirst: true });
+  assert.deepEqual([wrong.key, wrong.service, wrong.tried, wrong.expectedEntry], ['OPS-3', 'checkout', undefined, 3]);
+  assert.equal(filed[0].summary, '[Demo store] Roll back checkout: wrong on purpose, demo for OPS-2 (Sherlog)');
+  assert.ok(JSON.stringify(filed[0].description).includes('This request rolls back checkout first on purpose, on the demo store'));
+  assert.deepEqual([store.get('run:OPS-2').rollbackKey, store.get('run:OPS-2').rollbackOf], ['OPS-3', 'checkout']);
+  assert.match((await call('rollback', { next: true })).error, /^A next rollback can be requested once/); // not checked yet
+  const first = (await call('verifyFix')).fixCheck;
+  assert.deepEqual([first.cleared, first.service, first.named, first.tried], [false, 'checkout', 'email', undefined]);
+  assert.deepEqual(first.next, { back: false, next: 'email', explains: 2, of: 2 });
+  // the next request, where the check pointed: the first is kept, the fix check starts over, the signed list stands
+  const next = await call('rollback', { next: true });
+  assert.deepEqual(next, { key: 'OPS-4', type: 'Task', service: 'email', tried: [{ service: 'checkout', rollbackKey: 'OPS-3', next: first.next }] });
+  assert.equal(filed[1].summary, '[Demo store] Roll back email: root cause of OPS-2 (Sherlog)');
+  const asked = JSON.stringify(filed[1].description);
+  assert.ok(asked.includes('Rolled back before, and the outage went on') && asked.includes('written before the first rollback, and it still stands.'), asked);
+  const run = store.get('run:OPS-2');
+  assert.deepEqual([run.rollbackKey, run.rollbackOf, 'fixCheck' in run, run.expectedEntry], ['OPS-4', 'email', false, 3]);
+  assert.deepEqual(run.expected, wrong.expected);
+  assert.deepEqual(run.tried, next.tried);
+  assert.deepEqual(store.get('rollback:OPS-4'), { issueKey: 'OPS-2' });
+  assert.match((await call('rollback', { next: true })).error, /^A next rollback can be requested once/); // asked twice
+  const second = (await call('verifyFix')).fixCheck;
+  assert.deepEqual([second.cleared, second.service, second.named, second.tried], [true, 'email', undefined, ['checkout']]);
+  assert.equal(second.expected.every((r) => r.back), true);
+  assert.match(comments.at(-1), /with email rolled back, and it stopped\. Signed before the rollback \(entry 3 of the incident's record\): .* Rolled back before it, and the outage went on: checkout\. On your own store,/);
+  // each step is an entry of the signed record, and the record is intact
+  const lines = entriesOf('OPS-2').map((e) => entryLine(e).split(' · ')[2]);
+  assert.equal(lines.length, 6);
+  assert.ok(lines[2].startsWith('Rollback of checkout requested: OPS-3 (demo: a wrong service, rolled back first on purpose); what fixed will look like written down: '), lines[2]);
+  assert.equal(lines[3], 'Fix check: the outage was still going (checkout error_rate, email error_rate); 0 of 2 written down came back');
+  assert.equal(lines[4], 'Rollback of email requested: OPS-4, for ReplicaSet email-xljqzn26qq in namespace shop, after the rollback of checkout (OPS-3) did not stop the outage');
+  assert.match(lines[5], /^Fix check: the outage stopped; (\d) of \1 written down came back$/);
+  assert.equal((await call('record:check')).ok, true);
+  // the review tells the chain: what was rolled back first and what that showed, then the fix
+  await call('pir', { spaceId: '98305' });
+  const review = JSON.stringify(sent.pages.at(-1));
+  assert.ok(review.includes('Rolled back before, and the outage went on'), review);
+  assert.ok(review.includes(" (OPS-3). What the rollback showed: checkout is still abnormal, and so is email, which it calls: checkout's trouble may come from email. Look next at email"));
+  assert.ok(review.includes('Rolled back before it, and the outage went on: checkout.'));
+});

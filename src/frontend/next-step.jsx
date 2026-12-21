@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Button, Inline, Label, Link, SectionMessage, Select, Stack, Text } from '@forge/react';
 import { invoke } from '@forge/bridge';
 import { expectedLine, fixLine } from '../report.js';
+import { nextRollbackOf, wrongFirstOf } from '../rollback.js';
 import { FirstLook } from './evidence.jsx';
 import { SignOff } from './signoff.jsx';
 import { DecisionLine, HowSure, VerdictChecks } from './verdict.jsx';
@@ -48,10 +49,18 @@ function Anyway({ run, onChange }) {
   );
 }
 
+const NOT_FILED = 'The request could not be filed. Try again in a minute.';
+
+/** A filed rollback request's answer as what it changes on the run: its key; the service, when it is not simply the
+    root cause named; the list written before the first rollback; and, for a request after a rollback that did not
+    stop the outage, the rollbacks before it, with the fix check starting over. */
+const filedOf = (r) => (r.key ? { rollbackKey: r.key, ...(r.service ? { rollbackOf: r.service } : {}),
+  ...(r.expected ? { expected: r.expected, expectedEntry: r.expectedEntry } : {}), ...(r.tried ? { tried: r.tried, fixCheck: undefined } : {}) } : null);
+
 /** File the rollback through the team's own change process. */
 function RequestRollback({ run, onChange }) {
-  const { busy, note, call } = useCall(run, onChange, 'The request could not be filed. Try again in a minute.');
-  const request = () => call('rollback', undefined, (r) => (r.key ? { rollbackKey: r.key, ...(r.expected ? { expected: r.expected, expectedEntry: r.expectedEntry } : {}) } : null));
+  const { busy, note, call } = useCall(run, onChange, NOT_FILED);
+  const request = () => call('rollback', undefined, filedOf);
   return (
     <Stack space="space.100">
       <DecisionLine run={run}>
@@ -68,11 +77,18 @@ function VerifyFix({ run, onChange }) {
   const { busy, note, call } = useCall(run, onChange, 'The fix could not be checked. Try again in a minute.');
   // the reply also carries the charted reading with its outline after the rollback, when the store gave one
   const verify = () => call('verifyFix', undefined, (r) => (r.fixCheck ? { fixCheck: r.fixCheck, reading: r.reading ?? run.reading } : null));
+  // a rollback that did not stop the outage said where to look next: one click files that request, and the check starts over
+  const next = nextRollbackOf(run);
+  const filing = useCall(run, onChange, NOT_FILED);
+  const requestNext = () => filing.call('rollback', { next: true }, filedOf);
   return (
     <Stack space="space.100">
       <DecisionLine run={run}>
-        <Button appearance="primary" isDisabled={busy} onClick={verify}>{busy ? 'Checking…' : run.fixCheck ? 'Check again' : 'Verify the fix'}</Button>
+        {next && <Button appearance="primary" isDisabled={busy || filing.busy} onClick={requestNext}>{filing.busy ? 'Filing…' : `Request a rollback of ${next}`}</Button>}
+        <Button appearance={next ? 'default' : 'primary'} isDisabled={busy || filing.busy} onClick={verify}>{busy ? 'Checking…' : run.fixCheck ? 'Check again' : 'Verify the fix'}</Button>
       </DecisionLine>
+      {next && <Text>{`The rollback of ${run.fixCheck.service} did not stop the outage. One click files the next request, for ${next}, where its fix check says to look${run.expected?.length ? '; what fixed will look like was written before the first rollback, and still stands' : ''}.`}</Text>}
+      {filing.note && <Text>{filing.note}</Text>}
       <Text>{run.demo ? 'Sherlog replays the demo outage with the service rolled back and checks whether the outage stops.' : 'When the rollback is done, Sherlog reads your monitoring again and checks whether the outage stopped.'}</Text>
       <Text size="small">{`Sherlog also checks by itself when ${run.rollbackKey} is moved to a done status. That can take a few minutes: open this incident again to see it.`}</Text>
       {note && <Text>{note}</Text>}
@@ -134,7 +150,10 @@ function DoneSoFar({ run }) {
   return (
     <>
       {run.pirUrl && <Link href={run.pirUrl} openNewTab>Open the post-incident review in Confluence</Link>}
-      {run.rollbackKey && <Text>Rollback requested: <Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>}
+      {(run.tried ?? []).map((t) => (
+        <Text key={t.rollbackKey}>{`Rolled back first: ${t.service} (`}<Link href={`/browse/${t.rollbackKey}`}>{t.rollbackKey}</Link>). The outage went on.</Text>
+      ))}
+      {run.rollbackKey && <Text>{run.rollbackOf ? `Rollback of ${run.rollbackOf} requested: ` : 'Rollback requested: '}<Link href={`/browse/${run.rollbackKey}`}>{run.rollbackKey}</Link>, linked to this incident.</Text>}
       {run.rollbackKey && !run.fixCheck && run.expected?.length > 0 && <Text size="small">{expectedLine(run.expected, run.expectedEntry)}</Text>}
       {run.fixCheck && (
         <SectionMessage {...fixMessage(run.fixCheck)}>
@@ -155,6 +174,12 @@ export function NextStep({ run, onChange, automatic = null }) {
   const [replaying, setReplaying] = useState(false);
   const [whatIf, setWhatIf] = useState(null); // a demo incident's wrong rollback, replayed: shown here and kept nowhere
   const step = skipped ? (run.pirUrl ? 'done' : 'review') : nextStepOf(run);
+  // on a demo incident with no request yet, the replayed wrong rollback can be filed for real, to follow the whole loop
+  const filing = useCall(run, onChange, NOT_FILED);
+  const wrongFirst = () => filing.call('rollback', { wrongFirst: true }, (r) => {
+    if (r.key) setWhatIf(null);
+    return filedOf(r);
+  });
   const replay = async () => {
     setReplaying(true);
     const r = /** @type {{ whatIf?: object, error?: string }} */ (await invoke('wrongRollback').catch(() => null));
@@ -180,6 +205,13 @@ export function NextStep({ run, onChange, automatic = null }) {
           <Text size="small">A replay on the demo store, to show what a rollback of the wrong service looks like. It is not this incident's fix check, and nothing is kept.</Text>
         </SectionMessage>
       )}
+      {whatIf?.fix && wrongFirstOf(run) === whatIf.fix.service && (
+        <Inline space="space.100" alignBlock="center" shouldWrap>
+          <Button isDisabled={filing.busy} onClick={wrongFirst}>{filing.busy ? 'Filing…' : `Demo: roll back ${whatIf.fix.service} first, for real`}</Button>
+          <Text size="small">Files this wrong rollback on the demo incident, to follow the loop: the fix check, where to look next, and the next request.</Text>
+        </Inline>
+      )}
+      {filing.note && <Text>{filing.note}</Text>}
       {whatIf?.error && <Text>{whatIf.error}</Text>}
       <HowSure run={run} automatic={automatic} />
       <SignOff run={run}>{quiet.length ? quiet : null}</SignOff>

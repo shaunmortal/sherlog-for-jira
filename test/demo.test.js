@@ -41,6 +41,26 @@ test("on every bundled outage Claude's recorded replies fit the app's requests, 
   assert.ok(Object.keys(recorded.replies).length >= app.roots.length * 2);
 });
 
+test('a wrong rollback filed for real: its fix check points at the root, the next request is one call, and the loop closes on a record of 6', async () => {
+  app.answerWith(null, 0);
+  app.pick(0);
+  const { key, run } = await investigated();
+  const wrong = await app.invoke('rollback', { wrongFirst: true }, key);
+  assert.notEqual(wrong.service, run.verdict.answer);
+  await app.finish(wrong.key); // checked by itself: the outage went on
+  const failed = (await app.invoke('get', null, key)).fixCheck;
+  assert.deepEqual([failed.cleared, failed.service, failed.next.next], [false, wrong.service, run.verdict.answer]);
+  const next = await app.invoke('rollback', { next: true }, key);
+  assert.deepEqual([next.service, next.tried.map((t) => t.rollbackKey)], [run.verdict.answer, [wrong.key]]);
+  await app.finish(wrong.key); // the first request moved again is no longer this incident's: nothing is checked
+  assert.equal('fixCheck' in (await app.invoke('get', null, key)), false);
+  await app.finish(next.key);
+  const after = (await app.invoke('get', null, key)).fixCheck;
+  assert.deepEqual([after.cleared, after.auto, after.tried, after.named], [true, next.key, [wrong.service], undefined]);
+  const record = await app.invoke('record:check', null, key);
+  assert.deepEqual([record.ok, record.count], [true, 6]);
+});
+
 test('Claude made to blame a healthy service: both models are refused by the code check and a person decides', async () => {
   app.answerWith(app.blaming('email'), 0);
   app.pick(app.roots.indexOf('cache'));

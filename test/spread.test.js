@@ -56,6 +56,12 @@ test('once the fix is verified, every service is said to be back to normal', () 
   assert.equal(said.title, 'With cache rolled back, all 4 services are back to normal.');
   assert.equal(said.cause.says, 'Rolled back');
   assert.deepEqual([...new Set(said.tiers.flat().map((s) => s.says))], ['Back to normal']);
+  // the rollback that stopped it was another service's (the incident's chain of rollbacks): that one is the one rolled back
+  const other = said.tiers.flat()[0].service;
+  const chained = spreadOf(fixed({ cleared: true, service: other, named: 'cache', tried: ['cache'], stillAbnormal: [] }));
+  assert.equal(chained.title, `With ${other} rolled back, all 4 services are back to normal.`);
+  assert.equal(chained.cause.says, 'Back to normal');
+  assert.deepEqual(chained.tiers.flat().filter((s) => s.says === 'Rolled back').map((s) => s.service), [other]);
 });
 
 test('a fix that did not clear it, or only stopped the symptoms, turns nothing green', () => {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canRequestRollback, pickWorkType } from '../src/rollback.js';
+import { MAX_ROLLBACKS, canRequestRollback, nextRollbackOf, pickWorkType, rolledBackOf, wrongFirstOf } from '../src/rollback.js';
 import { toRollbackAdf } from '../src/report.js';
 
 const types = (...names) => names.map((name, i) => ({ id: String(i + 1), name, subtask: name === 'Sub-task' }));
@@ -117,4 +117,80 @@ test("a name that says the work was not carried out, in any case and spelling; a
   for (const name of ['Cancel', 'Cancelled', 'CANCELED', 'Declined', 'Decline', 'Rejected', "Won't Do", 'WON’T FIX', 'wont fix', 'Duplicate',
     'Close as duplicate', 'Abandoned', 'Withdrawn', 'Withdraw request']) assert.equal(notCarriedOut(name), true, name);
   for (const name of ['Done', 'Resolved', 'Close', 'Closed', 'Completed', 'Mitigated', 'Fixed', '', undefined, null]) assert.equal(notCarriedOut(name), false, String(name));
+});
+
+test('the next rollback is the service a failed fix check pointed at: once per service, three requests at most', () => {
+  const next = { back: false, next: 'ledger', explains: 2, of: 2 };
+  const failed = { phase: 'done', kind: 'monitoring', verdict: { answer: 'payment' }, rollbackKey: 'INC-5',
+    fixCheck: { cleared: false, service: 'payment', next } };
+  assert.equal(rolledBackOf(failed), 'payment');
+  assert.equal(rolledBackOf({ ...failed, rollbackOf: 'ledger' }), 'ledger');
+  assert.equal(rolledBackOf(null), null);
+  assert.equal(nextRollbackOf(failed), 'ledger');
+  assert.equal(nextRollbackOf({ ...failed, kind: 'upload' }), 'ledger'); // checked from the files of the 10 minutes after
+  assert.equal(nextRollbackOf({ ...failed, fixCheck: { cleared: true, service: 'payment' } }), null); // the outage stopped
+  assert.equal(nextRollbackOf({ ...failed, fixCheck: { cleared: false, partly: true, next } }), null); // symptoms stopped: it points nowhere
+  assert.equal(nextRollbackOf({ ...failed, fixCheck: { cleared: false, next: { back: false, next: null } } }), null); // nowhere to look
+  assert.equal(nextRollbackOf({ ...failed, fixCheck: { cleared: false } }), null);
+  assert.equal(nextRollbackOf({ ...failed, fixCheck: undefined }), null); // not checked yet
+  assert.equal(nextRollbackOf({ ...failed, rollbackKey: undefined }), null);
+  assert.equal(nextRollbackOf({ ...failed, phase: 'investigating' }), null);
+  assert.equal(nextRollbackOf({ ...failed, kind: 'drill' }), null); // the lab's own rollback, nothing of the team's
+  assert.equal(nextRollbackOf(null), null);
+  // never back to a service already rolled back for this incident
+  assert.equal(nextRollbackOf({ ...failed, rollbackOf: 'ledger', tried: [{ service: 'payment', rollbackKey: 'INC-5' }],
+    fixCheck: { cleared: false, service: 'ledger', next: { back: false, next: 'payment' } } }), null);
+  assert.equal(nextRollbackOf({ ...failed, fixCheck: { cleared: false, next: { back: true, next: 'payment' } } }), null);
+  // the second request can be followed by a third, and that is the last
+  const second = { ...failed, rollbackKey: 'INC-6', rollbackOf: 'ledger', tried: [{ service: 'payment', rollbackKey: 'INC-5' }],
+    fixCheck: { cleared: false, service: 'ledger', next: { back: false, next: 'db' } } };
+  assert.equal(nextRollbackOf(second), 'db');
+  assert.equal(MAX_ROLLBACKS, 3);
+  assert.equal(nextRollbackOf({ ...second, rollbackOf: 'db', tried: [...second.tried, { service: 'ledger', rollbackKey: 'INC-6' }],
+    fixCheck: { cleared: false, service: 'db', next: { back: false, next: 'queue' } } }), null);
+});
+
+test('a wrong service can be rolled back first on purpose only on a demo incident, before any request, when the outage reached another service', () => {
+  const demo = { phase: 'done', kind: 'monitoring', demo: true,
+    verdict: { answer: 'email', blast: { abnormal: ['email', 'checkout', 'web'], explained: ['email', 'checkout', 'web'] } } };
+  assert.equal(wrongFirstOf(demo), 'checkout'); // the first other service the answer explains
+  assert.equal(wrongFirstOf({ ...demo, demo: false }), null);
+  assert.equal(wrongFirstOf({ ...demo, kind: 'upload' }), null);
+  assert.equal(wrongFirstOf({ ...demo, rollbackKey: 'OPS-3' }), null);
+  assert.equal(wrongFirstOf({ ...demo, phase: 'investigating' }), null);
+  assert.equal(wrongFirstOf({ ...demo, verdict: { answer: 'email', blast: { abnormal: ['email'], explained: ['email'] } } }), null);
+  assert.equal(wrongFirstOf({ ...demo, verdict: { answer: 'email' } }), null);
+  assert.equal(wrongFirstOf(null), null);
+});
+
+test('the way back from a next request, and from a demo wrong one, is read from the summary Sherlog gave it too', () => {
+  assert.equal(incidentInSummary('Roll back ledger: next suspect for INC-4 (Sherlog)'), 'INC-4');
+  assert.equal(incidentInSummary('[Demo store] Roll back checkout: wrong on purpose, demo for OPS-12 (Sherlog)'), 'OPS-12');
+  assert.equal(incidentInSummary('Roll back ledger: next suspect of INC-4 (Sherlog)'), null);
+  assert.equal(incidentInSummary('Roll back ledger: next suspect for INC-4'), null);
+});
+
+test('a next request says which rollback did not stop the outage and what it showed, and claims none of the first answer\'s evidence', () => {
+  const run = { phase: 'done', kind: 'monitoring', verdict: { answer: 'payment', why_not: { ledger: 'it only stores what payment sends' },
+    causes: [{ service: 'payment', confidence: 0.85, reason: 'Errors started in payment.', verified: true, evidence: ['c1'], verify_note: 'c1 shows payment abnormal' }] } };
+  const tried = [{ service: 'payment', rollbackKey: 'INC-5', next: { back: false, next: 'ledger', explains: 2, of: 2 } }];
+  const expected = [{ service: 'payment', metric: 'error_rate', healthy: 0.002, now: 0.31, limit: 0.0091 }];
+  const words = JSON.stringify(toRollbackAdf(run, { key: 'INC-4', summary: 'Errors across the shop' }, null, expected, { service: 'ledger', tried, wrongFirst: false }));
+  assert.ok(words.includes('A rollback for INC-4 (Errors across the shop) did not stop the outage, and its fix check said to look next at '), words);
+  assert.ok(words.includes('Plain code read what was still abnormal: no AI was asked, and this is where to look next, not a second verdict.'));
+  assert.ok(words.includes('Rolled back before, and the outage went on'));
+  assert.ok(words.includes(" (INC-5). What the rollback showed: payment is still abnormal, and so is ledger, which it calls: payment's trouble may come from ledger. Look next at ledger: it accounts for 2 of the 2 services still abnormal."));
+  assert.ok(words.includes('written before the first rollback, and it still stands. This reading is abnormal in the incident and must come back under its limit'));
+  assert.ok(words.includes('(in the incident 31%, about 0.2% when healthy)'), words);
+  assert.ok(!words.includes('Errors started in payment.') && !words.includes('Ruled out') && !words.includes('How sure'));
+  assert.ok(words.includes('Confirm with the team that owns ') && words.includes('"text":"ledger"'));
+  // on a demo incident, a wrong service rolled back first on purpose says so
+  const wrong = JSON.stringify(toRollbackAdf({ ...run, demo: true }, { key: 'INC-4', summary: 'Errors' }, null, expected, { service: 'ledger', tried: [], wrongFirst: true }));
+  assert.ok(wrong.includes('This request rolls back ledger first on purpose, on the demo store, to show what Sherlog says when a rollback does not stop the outage.'));
+  assert.ok(wrong.includes('written now, before the rollback. This reading is abnormal now'));
+  assert.ok(!wrong.includes('Rolled back before'));
+  // back to the root cause after a wrong one: the answer's own request, with the rollback before it listed
+  const back = JSON.stringify(toRollbackAdf(run, { key: 'INC-4', summary: 'Errors' }, null, expected,
+    { service: 'payment', tried: [{ service: 'ledger', rollbackKey: 'INC-5' }], wrongFirst: false }));
+  assert.ok(back.includes('Errors started in payment.') && back.includes('Ruled out') && back.includes('Rolled back before, and the outage went on') && back.includes(' (INC-5).'));
 });

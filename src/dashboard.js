@@ -43,6 +43,7 @@ export function slim(key, run) {
     duel: run.duel?.score ? { score: run.duel.score } : null,
     truth: run.truth ? { root: run.truth.root, aiRight: !!run.truth.aiRight } : null,
     fixCheck: run.fixCheck ?? null,
+    ...(run.tried?.length ? { tried: run.tried.map(({ service }) => ({ service })) } : {}), // earlier rollbacks that did not stop it
     rollbackRequested: !!run.rollbackKey, // that the team asked for it, not the request's key
   };
 }
@@ -53,9 +54,20 @@ export function slim(key, run) {
 export function judgementOf(run) {
   if (run.phase !== 'done' || !rootOf(run)) return null;
   if (run.feedback) return { by: 'team', right: !!run.feedback.right };
-  if (run.fixCheck && !run.fixCheck.partly) return { by: 'fix', right: !!run.fixCheck.cleared };
+  const fixed = byFix(run);
+  if (fixed !== null) return { by: 'fix', right: fixed };
   if (run.rollback) return { by: 'rollback', right: !!run.rollback.proves };
   return null;
+}
+
+/** What the fix checks say of the root cause named: wrong once its own rollback left the outage going (now, or
+    earlier in the incident's chain of rollbacks: `tried`), or once another service's rollback stopped it (`named`,
+    src/fix-check.js keepFix); right when its own rollback stopped it; null while neither is known. */
+function byFix(run) {
+  const fix = run.fixCheck;
+  const root = rootOf(run);
+  if ((run.tried ?? []).some((t) => t.service === root) || (fix && !fix.cleared && !fix.partly && !fix.named)) return false;
+  return fix?.cleared ? !fix.named : null;
 }
 
 /** Totals over finished runs; each count comes with what it is out of. */
@@ -218,7 +230,8 @@ export function repeatCulprits(runs) {
   }
   return [...groups.values()].filter((g) => g.length > 1)
     .map((g) => ({ service: rootOf(g[0]), demo: worldOf(g[0]) === 'demo', times: g.length,
-      checked: g.filter((r) => r.fixCheck).length, cleared: g.filter((r) => r.fixCheck?.cleared).length }))
+      // a fix that another service's rollback brought is not this root cause's fix
+      checked: g.filter((r) => r.fixCheck).length, cleared: g.filter((r) => r.fixCheck?.cleared && !r.fixCheck.named).length }))
     .sort((a, b) => b.times - a.times || Number(a.demo) - Number(b.demo) || a.service.localeCompare(b.service));
 }
 

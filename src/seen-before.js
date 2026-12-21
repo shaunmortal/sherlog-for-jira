@@ -25,12 +25,13 @@ export function matchesOf(current, runs) {
 
 /** After an earlier incident's rollback did not stop the outage: the service its fix check said to look at next
     (src/run.js lookNext), else null. */
-const pointedAt = (r) => (r.fixCheck && !r.fixCheck.cleared ? r.fixCheck.next?.next ?? null : null);
+const pointedAt = (r) => (!r.fixCheck ? null : r.fixCheck.cleared ? (r.fixCheck.named ? r.fixCheck.service : null) : r.fixCheck.next?.next ?? null);
 
 /** One earlier incident as the panel, the review and Rovo show it. */
 const shown = (r, summary, metric) => ({
   issueKey: r.issueKey, summary, at: r.updatedAt, service: rootOf(r), answered: !!r.verdict.answer, metric: r.metric,
-  sameReading: sameReading(r, metric), fixHeld: r.fixCheck ? !!r.fixCheck.cleared : null, review: r.pirUrl,
+  // a fix that another service's rollback brought did not hold for this root cause: that service is where it pointed
+  sameReading: sameReading(r, metric), fixHeld: r.fixCheck ? !!r.fixCheck.cleared && !r.fixCheck.named : null, review: r.pirUrl,
   ...(pointedAt(r) ? { pointedAt: pointedAt(r) } : {}),
 });
 

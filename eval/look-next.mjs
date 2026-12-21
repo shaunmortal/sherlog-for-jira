@@ -43,6 +43,23 @@ export async function demoRows() {
   return rows;
 }
 
+/** The chain a wrong rollback starts on the demo store (src/fix-check.js requestRollback, `next`): each outage with each
+    other service rolled back first, then the service that check pointed at, through the app's own replay. `stopped`:
+    the chains whose second rollback stopped the outage. */
+export async function demoChains() {
+  const chains = { wrong: 0, pointed: 0, stopped: 0 };
+  for (const { hour, root } of DEMO.outages) {
+    const at = hour * HOUR_SECONDS + HOUR_SECONDS / 2;
+    for (const service of SERVICES.filter((s) => s !== root)) {
+      const next = (await verifyDemoFix(at, service)).next?.next;
+      chains.wrong += 1;
+      if (next) chains.pointed += 1;
+      if (next && (await verifyDemoFix(at, next)).cleared) chains.stopped += 1;
+    }
+  }
+  return chains;
+}
+
 /** Every RE2 outage 3 minutes on with nothing fixed, the recorded run's first suspect taken as rolled back; `named`:
     the run named it as the root cause, so a team could have asked for its rollback. A run with no suspect is left out. */
 export async function re2Rows(docs = re2Docs(), cases = fixture(RE2_FIXTURE)) {
@@ -77,4 +94,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(`${name}: of ${wrong.of} rollbacks of a service that was not the cause, it pointed at the cause in ${wrong.cause}, at another service in `
       + `${wrong.another}, at none in ${wrong.none}; of ${right.of} of the cause itself that did not clear, it named another service in ${right.another}`);
   }
+  const chains = await demoChains();
+  console.log(`demo store, the chain: of ${chains.wrong} wrong rollbacks, the check pointed somewhere in ${chains.pointed}, and the next rollback stopped the outage in ${chains.stopped}`);
 }

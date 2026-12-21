@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { demoRows, figures, labRows, re2Rows } from '../eval/look-next.mjs';
+import { demoChains, demoRows, figures, labRows, re2Rows } from '../eval/look-next.mjs';
 
 const docs = ['README.md', 'docs/ACCURACY.md'].map((path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\s+/g, ' ')).join(' ');
 const says = (text) => assert.ok(docs.includes(text), `the README or docs/ACCURACY.md should say "${text}"`);
@@ -17,6 +17,10 @@ test('after a real rollback of a wrong service, the fix check points at the culp
   const demo = figures(await demoRows());
   assert.deepEqual(demo, { wrong: { of: 40, cause: 40, another: 0, none: 0 }, right: { of: 0, another: 0 } });
   says(`at the root in ${demo.wrong.cause} of ${demo.wrong.of}`);
+  // the chain: each wrong rollback followed by the next request, for the service its check pointed at
+  const chains = await demoChains();
+  assert.deepEqual(chains, { wrong: 40, pointed: 40, stopped: 40 });
+  says(`the rollback of the service it pointed at then stopped the outage in ${chains.stopped} of ${chains.wrong}`);
 });
 
 test("on RE2 with nothing fixed, the recorded run's first suspect taken as rolled back: the figures the docs give", async () => {

@@ -31,10 +31,14 @@ export const saveRun = (issueKey, run) => kvs.transact()
 /** Add `patch` to an issue's run as it is in storage now, read again just before the write: a step that took seconds
     (a work item filed, a page written) then never writes its older copy of the run over what another step kept
     meanwhile. Null, and nothing written, when the run it was for (`requestId`) has been replaced by a newer one. */
-export async function patchRun(issueKey, requestId, patch) {
+export const patchRun = (issueKey, requestId, patch) => replaceRun(issueKey, requestId, (now) => ({ ...now, ...patch }));
+
+/** The stored run as `change` makes it from what is stored now, for the same request: null, and nothing written, when
+    there is none or a newer run took over. */
+export async function replaceRun(issueKey, requestId, change) {
   const now = await readRun(issueKey);
   if (!now || now.requestId !== requestId) return null;
-  const next = { ...now, ...patch };
+  const next = change(now);
   await kvs.set(runKey(issueKey), next);
   return next;
 }

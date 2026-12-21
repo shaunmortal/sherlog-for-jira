@@ -13,6 +13,32 @@ export function canRequestRollback(run) {
   return run?.phase === 'done' && !!run.verdict?.answer && !NOT_THEIRS.has(run.kind) && !run.rollbackKey;
 }
 
+/** The service the filed rollback request is for: the root cause Sherlog named, unless the request says another
+    (`rollbackOf`): the one a rollback that did not stop the outage pointed at, or, on a demo incident, a wrong one
+    rolled back first on purpose. */
+export const rolledBackOf = (run) => run?.rollbackOf ?? run?.verdict?.answer ?? null;
+
+/** Rollback requests one incident can have: the first, and two more where a fix check pointed. */
+export const MAX_ROLLBACKS = 3;
+
+/** The service a next rollback can be requested for, else null: the last rollback's fix check found the outage still
+    going and said where to look next (src/run.js lookNext), that service was not rolled back for this incident yet,
+    and fewer than MAX_ROLLBACKS were asked for. Symptoms that stopped point nowhere. */
+export function nextRollbackOf(run) {
+  const fix = run?.fixCheck;
+  const next = fix && !fix.cleared && !fix.partly ? fix.next?.next ?? null : null;
+  if (!next || run.phase !== 'done' || !run.rollbackKey || NOT_THEIRS.has(run.kind)) return null;
+  const rolledBack = [...(run.tried ?? []).map((t) => t.service), rolledBackOf(run)];
+  return rolledBack.includes(next) || rolledBack.length >= MAX_ROLLBACKS ? null : next;
+}
+
+/** A service the outage only reached: the first other one the answer explains, else null. */
+export const reachedOnlyOf = (run) => (run?.verdict?.blast?.explained ?? []).find((s) => s !== run.verdict.answer) ?? null;
+
+/** On a demo incident only, before any request: the service to roll back first on purpose, a wrong one, to see the
+    whole loop when a rollback does not stop the outage. Null anywhere else. */
+export const wrongFirstOf = (run) => (run?.demo && run.kind === 'monitoring' && canRequestRollback(run) ? reachedOnlyOf(run) : null);
+
 /** The work type to file it as: a Change where the project has one, else a Task, else any work item but a sub-task.
     `skipChange` is for the retry when a Change's required fields refused a plain request. */
 export function pickWorkType(types, { skipChange = false } = {}) {
@@ -66,7 +92,7 @@ export function moveId(event) {
 }
 
 // the summary a request was filed with: "Roll back checkout: root cause of INC-4 (Sherlog)"
-const FILED_FOR = /: root cause of ([A-Z][A-Z0-9_]+-\d+) \(Sherlog\)$/;
+const FILED_FOR = /: (?:root cause of|next suspect for|wrong on purpose, demo for) ([A-Z][A-Z0-9_]+-\d+) \(Sherlog\)$/;
 
 /** For a request filed before its record was kept: the incident its summary names. A hint only, since anyone can
     write a summary: the incident's own run must name the request back before anything is checked. */
