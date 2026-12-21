@@ -23,7 +23,7 @@ let run = null; // the incident's run, as the panel last saw it
 const STEPS = [
   ['File the incident', () => 'Press File the incident, below.', () => !!incident()],
   ['Read the verdict', () => 'Sherlog is reading the monitoring. The cause comes with its evidence and how the outage spread.', () => run?.phase === 'done'],
-  ['Request the rollback', () => 'Sherlog files a change request. It changes nothing itself.', () => !!change()],
+  ['Request the rollback', () => 'Sherlog files a change request. It changes nothing itself. To see a wrong fix caught first, press Demo: replay a wrong rollback.', () => !!change()],
   ['Finish the rollback', () => `Open ${change()?.key ?? 'the change'} and complete it, as your team would.`, () => change()?.fields.status.name === 'Completed'],
   ['See the fix checked', () => 'Back on the incident, Sherlog has checked by itself, and the map is green.', () => !!run?.fixCheck?.cleared],
   ['Write the review', () => 'One click writes the post-incident review.', () => site.pages.length > 0],

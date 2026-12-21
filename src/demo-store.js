@@ -85,6 +85,6 @@ export function demoGet(at, rolledBack = null) {
     service rolled back. It says stopped or went on, never that only the symptoms stopped: the root's rollback replays
     the outage without its fault, and any other service's leaves it as it was. */
 export async function verifyDemoFix(end, service) {
-  const found = await verifyStoreFix({ url: DEMO_URL, demo: true }, end, end, demoGet(end), 0, null, null, demoGet(end, service));
+  const found = await verifyStoreFix({ url: DEMO_URL, demo: true }, end, end, demoGet(end), 0, null, service, demoGet(end, service));
   return { ...found, method: 'replay' };
 }

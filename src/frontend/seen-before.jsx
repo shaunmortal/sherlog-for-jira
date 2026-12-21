@@ -23,6 +23,7 @@ export function SeenBefore({ run }) {
           <Link href={`/browse/${m.issueKey}`}>{m.issueKey}</Link>
           <Text>{`${m.summary} · ${new Date(m.at).toLocaleString()} · ${seenCause(m)}`}</Text>
           <Lozenge appearance={fixLook(m.fixHeld)}>{seenFix(m.fixHeld)}</Lozenge>
+          {m.pointedAt && <Text size="small">{`Its fix check said to look next at ${m.pointedAt}.`}</Text>}
           {m.review && <Link href={m.review} openNewTab>Its review</Link>}
         </Inline>
       ))}

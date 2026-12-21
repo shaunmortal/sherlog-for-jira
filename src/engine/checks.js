@@ -9,7 +9,7 @@ import { EVIDENCE_Z } from './tools.js';
 const PROPAGATING = ['latency_ms', 'error_rate'];
 
 /** The service and everything that calls it, directly or through others. */
-function upstream(service, callers) {
+export function upstream(service, callers) {
   const reach = new Set([service]);
   const todo = [service];
   while (todo.length) {
@@ -169,7 +169,7 @@ export function updateFlags(update, services) {
 
 // --- after a rollback: has the outage stopped? (fixcheck.py) -----------------------------------------------------
 
-const RECENT_TICKS = 12; // the last minute of readings
+export const RECENT_TICKS = 12; // the last minute of readings
 
 /** 'service metric' for every reading whose last minute in `after` is still far above its healthy baseline in
     `before`, the incident investigated, or that `after` no longer reports (a fix nobody can see is not cleared).

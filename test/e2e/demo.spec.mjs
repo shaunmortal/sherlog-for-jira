@@ -58,6 +58,12 @@ test('the whole loop: the verdict, the rollback request, the fix checked by itse
   await expect(app.getByRole('heading', { name: /^Root cause: payment, deployed/ })).toBeVisible();
   await expect(step(page)).toHaveText('Request the rollback');
   await check(page, 'the verdict');
+  // what the fix check says when the wrong service is rolled back, replayed and kept nowhere: the loop goes on as it was
+  await app.getByRole('button', { name: 'Demo: replay a wrong rollback' }).click();
+  await expect(app.getByText('Demo: had checkout been rolled back instead')).toBeVisible();
+  await expect(app.getByText(/checkout's trouble may come from payment\. Look next at payment: it accounts for 2 of the 2 services still abnormal\./)).toBeVisible();
+  await check(page, 'a wrong rollback replayed');
+  await expect(step(page)).toHaveText('Request the rollback');
   await app.getByRole('button', { name: 'Request a rollback' }).click();
   await page.locator('#site').getByRole('link', { name: 'OPS-2' }).click();
   await check(page, 'the rollback request');

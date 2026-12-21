@@ -50,7 +50,7 @@ import { re2Docs } from './re2-docs.mjs';
 import { fixture } from './recorded.mjs';
 
 export const RE2_FIXTURE = 'fixcheck-re2.json.gz';
-const LAB_FIXTURE = 'fixcheck-lab.json.gz';
+export const LAB_FIXTURE = 'fixcheck-lab.json.gz';
 const LATE_TICKS = 36; // 3 minutes after the outage's window
 const RECENT_TICKS = 12; // the last minute, the one the check judges
 const FAULT_Z = EVIDENCE_Z;
@@ -59,7 +59,7 @@ const FLOOR_MIN = 1e-6;
 const INDICATOR = { cpu: 'cpu', mem: 'mem', disk: 'diskio', socket: 'socket', delay: 'latency_ms', loss: 'latency_ms' };
 const RE2_METRICS = ['latency_ms', 'error_rate', 'cpu', 'mem']; // what eval/app-path.mjs serves of an RE2 case
 const LAB_METRICS = ['latency_ms', 'error_rate', 'cpu_pct', 'memory_mb'];
-const LAB_FROM = Object.fromEntries(LAB_METRICS.map((m) => [m, [m, 1]]));
+export const LAB_FROM = Object.fromEntries(LAB_METRICS.map((m) => [m, [m, 1]]));
 const HOUR_SECONDS = 3600;
 
 const mapSeries = (series, f) => Object.fromEntries(Object.entries(series).map(([s, ms]) => [s, Object.fromEntries(Object.entries(ms).map(([m, v]) => [m, f(v, s, m)]))]));
@@ -79,8 +79,9 @@ async function verdict(checking) {
 
 /** The app's fix check on a team store that holds `before` for the incident's 10 minutes and `after` for the last 10,
     `service` rolled back. */
-const check = (before, after, from, service = null) => verdict(verifyStoreFix({ url: 'https://prom.example', config: { queries: QUERIES, calls: before.calls } },
-  END, END, storeOf(before, from), 0, null, service, storeOf(after, from)));
+export const fixOf = (before, after, from, service = null) => verifyStoreFix({ url: 'https://prom.example', config: { queries: QUERIES, calls: before.calls } },
+  END, END, storeOf(before, from), 0, null, service, storeOf(after, from));
+const check = (before, after, from, service = null) => verdict(fixOf(before, after, from, service));
 
 // --- RCAEval RE2 ------------------------------------------------------------------------------------------------
 
@@ -145,9 +146,12 @@ function re2Fixture(dir) {
 
 // --- the engine of record's lab -----------------------------------------------------------------------------
 
+/** The 10 minutes of a lab outage's recording that end at tick `end`: its own window ends at WINDOW_TICKS - 1. */
+export const labWindow = ({ calls, series }) => (end) => ({ calls, series: mapSeries(series, (v) => v.slice(end + 1 - WINDOW_TICKS, end + 1)) });
+
 /** Each real rollback of one lab outage, checked on the 10 minutes ending 2 minutes after it. */
 export async function labRows(id, { calls, culprit, decoy, series, tests }) {
-  const cut = (end) => ({ calls, series: mapSeries(series, (v) => v.slice(end + 1 - WINDOW_TICKS, end + 1)) });
+  const cut = labWindow({ calls, series });
   const before = cut(WINDOW_TICKS - 1);
   const rows = [];
   for (const { service, end } of tests) {

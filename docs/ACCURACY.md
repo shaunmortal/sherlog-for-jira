@@ -320,6 +320,28 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
     abnormal had its own latency or errors up in the incident, or reports neither.
   - The rule was set with these records in view, not held out. The engine of record's own rollback check forgives
     any CPU or memory still up once latency and errors end; this one asks more, for windows like those 19.
+- **When it says not stopped: what the rollback showed.** A rollback that did not stop the outage is an experiment
+  with a result, and plain code reads it (no AI, never a second verdict) from what is still abnormal against the
+  incident's healthy baseline. If the service rolled back reads normal now, the cause is elsewhere or it was only part
+  of it, and the service to look at next is the one still abnormal that accounts for the most of the others (itself,
+  and its callers when its own latency or error rate is up). If it is still abnormal, only a service it calls, itself
+  slow or failing, can be behind it; when there is none it names nobody and says to check that the rollback took
+  effect. For example: "What the rollback showed: checkout is still abnormal, and so is email, which it calls:
+  checkout's trouble may come from email. Look next at email: it accounts for 2 of the 2 services still abnormal."
+  Measured in [`eval/look-next.mjs`](../eval/look-next.mjs), on the windows above:
+  - A real running system: after the 10 real rollbacks of a wrong service, it pointed at the culprit in 10 of 10.
+  - The demo store, simulated: at the root in 40 of 40.
+  - RE2, where nothing was fixed: the first suspect of this app's recorded run is taken as rolled back, and the
+    readings 3 minutes on are read. On the 6 outages where the run had named a wrong root cause, the only ones whose
+    rollback a team could have asked for, it pointed at the true cause in 6 of 6. Over all 29 wrong first suspects,
+    hand-overs included: the true cause in 15, another service in 9, nobody in 5.
+  - What it costs, when the cause itself was rolled back and readings stayed abnormal. In the lab, after 2 of the 11
+    real fixes the check did not clear, it named the service whose memory was still up, though the outage had
+    stopped. On RE2, where nothing was fixed (as after a rollback that did not take effect), it named another service
+    after 11 of the 206 root causes named rightly (18 of all 222 right first suspects). So it says "look next at",
+    never "the cause is".
+  - The rule was written before it was run on these records, and no figure moved it. No real rollback of a wrong
+    service is recorded outside the lab's 10.
 - **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
   without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
   the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 40 holds by construction.

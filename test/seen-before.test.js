@@ -157,6 +157,23 @@ test('at most five are listed, the same reading first, with how many more and wh
   assert.equal(seen.sameReading, false, 'INC-1 read abnormal in CPU, so the reading is not named for them all');
 });
 
+test('an earlier incident whose rollback did not stop the outage says where its fix check pointed next', async () => {
+  store.set('run:INC-9', run());
+  store.set('run:INC-1', run({ ago: 30, fixCheck: { cleared: false, service: 'checkout', next: { back: true, next: 'cache', explains: 2, of: 2 } } }));
+  store.set('run:INC-2', run({ ago: 20, fixCheck: { cleared: false, service: 'checkout', next: { back: false, next: null } } }));
+  store.set('run:INC-3', run({ ago: 10, fixCheck: { cleared: true } }));
+  searching({ 'INC-1': 'One', 'INC-2': 'Two', 'INC-3': 'Three' });
+
+  const seen = await call('seenBefore');
+
+  assert.deepEqual(seen.matches.map((m) => [m.issueKey, m.fixHeld, m.pointedAt]),
+    [['INC-3', true, undefined], ['INC-2', false, undefined], ['INC-1', false, 'cache']]);
+  assert.equal(seenLine(seen), "Seen before: checkout's memory, 3 earlier incidents: INC-3 (fix verified), INC-2 (fix did not clear it), "
+    + 'INC-1 (fix did not clear it; its fix check said to look next at cache).');
+  const doc = toPirAdf(run(), { key: 'INC-9', summary: 'Checkout is down' }, seen);
+  assert.match(texts(doc), /INC-1, 2026-12-05 09:30 UTC: root cause checkout's memory\. Fix did not clear it; its fix check said to look next at cache\./);
+});
+
 test('nothing is seen before a run that has not finished, and storage and Jira are not asked', async () => {
   store.set('run:INC-9', { ...run(), phase: 'investigating' });
   store.set('run:INC-1', run({ ago: 30 }));

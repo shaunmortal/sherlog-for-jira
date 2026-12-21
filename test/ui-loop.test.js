@@ -81,6 +81,29 @@ test('the quiet actions share one row: skip to the review, and resolve without t
   assert.equal(step.headings().at(-1), 'Resolve without the fix check');
 });
 
+test('a demo incident offers to replay a wrong rollback, and shows what the fix check says of it; a real one does not', async () => {
+  const REPLAY = 'Demo: replay a wrong rollback';
+  const whatIf = { cleared: false, service: 'checkout', method: 'replay', stillAbnormal: ['checkout error_rate', 'payment error_rate'],
+    next: { back: false, next: 'payment', explains: 2, of: 2 } };
+  answer({ ...NO_SIGNOFF, wrongRollback: { whatIf } });
+  const real = await show(NextStep, FROM_MONITORING);
+  assert.ok(!real.text().includes(REPLAY));
+  const step = await show(NextStep, { ...FROM_MONITORING, demo: true });
+  assert.deepEqual(step.rowOf(QUIET[0]).map(([label]) => label), [QUIET[0], REPLAY, QUIET[1]]);
+  await step.click(REPLAY);
+  assert.deepEqual(step.messages(), [{ title: 'Demo: had checkout been rolled back instead', appearance: 'information',
+    text: 'Demo store: Sherlog replayed the outage with checkout rolled back, and it went on (checkout error rate, payment error rate). The fix did not work. '
+      + "What the rollback showed: checkout is still abnormal, and so is payment, which it calls: checkout's trouble may come from payment. Look next at payment: "
+      + "it accounts for 2 of the 2 services still abnormal.A replay on the demo store, to show what a rollback of the wrong service looks like. It is not this "
+      + "incident's fix check, and nothing is kept." }]); // two paragraphs, read here as one run of text
+  assert.deepEqual(step.decision(), [...LINE, 'Request a rollback']); // the incident's own next step is as it was
+  // a replay that cannot be run says why
+  answer({ ...NO_SIGNOFF, wrongRollback: { error: 'This outage reached no service but payment, so there is no other one to roll back.' } });
+  const alone = await show(NextStep, { ...FROM_MONITORING, demo: true });
+  await alone.click(REPLAY);
+  assert.match(alone.text(), /^This outage reached no service but payment, so there is no other one to roll back\.$/m);
+});
+
 test('a rollback request Jira refuses says why and the step stays; a call that fails says to try again', async () => {
   answer({ ...NO_SIGNOFF, rollback: { error: 'You cannot create work items in OPS, so the request could not be filed.' } });
   const step = await show(NextStep, FROM_MONITORING);
@@ -110,6 +133,18 @@ test('a fix that did not clear it is a warning, and the fix can be checked again
   await step.click('Verify the fix');
   assert.deepEqual(step.messages(), [{ title: 'The fix did not clear it', appearance: 'warning',
     text: 'After the team rolled back payment, still abnormal: payment error rate. The fix did not clear it.' }]);
+  assert.deepEqual(step.decision(), [...LINE, 'Check again']);
+});
+
+test('a rollback that did not stop the outage shows what it proved and where to look next, in the same warning', async () => {
+  const failed = { ...fixCheck(false), stillAbnormal: ['payment error_rate', 'ledger error_rate'], next: { back: false, next: 'ledger', explains: 2, of: 2 } };
+  answer({ ...NO_SIGNOFF, verifyFix: { fixCheck: failed, reading: FROM_MONITORING.reading } });
+  const step = await show(NextStep, REQUESTED);
+  await step.click('Verify the fix');
+  assert.deepEqual(step.messages(), [{ title: 'The fix did not clear it', appearance: 'warning',
+    text: 'After the team rolled back payment, still abnormal: payment error rate, ledger error rate. The fix did not clear it. What the rollback showed: '
+      + "payment is still abnormal, and so is ledger, which it calls: payment's trouble may come from ledger. Look next at ledger: it accounts for 2 of "
+      + 'the 2 services still abnormal.' }]);
   assert.deepEqual(step.decision(), [...LINE, 'Check again']);
 });
 
@@ -258,7 +293,7 @@ const EARLIER = [
   { issueKey: 'OPS-7', summary: 'Orders failing', at: Date.UTC(2026, 11, 1, 9, 30), service: 'payment', answered: true,
     metric: 'error_rate', sameReading: true, fixHeld: true, review: 'https://x.atlassian.net/wiki/spaces/OPS/pages/7' },
   { issueKey: 'OPS-5', summary: 'Checkout errors', at: Date.UTC(2026, 10, 24, 18, 0), service: 'payment', answered: true,
-    metric: 'error_rate', sameReading: true, fixHeld: false, review: null },
+    metric: 'error_rate', sameReading: true, fixHeld: false, review: null, pointedAt: 'cache' },
   { issueKey: 'OPS-3', summary: 'Slow orders', at: Date.UTC(2026, 10, 20, 14, 5), service: 'payment', answered: false,
     metric: 'latency_ms', sameReading: false, fixHeld: null, review: null },
 ];
@@ -272,6 +307,7 @@ test('seen before: each earlier incident a link, with its cause and reading, whe
     'Seen before: payment, 5 earlier incidents',
     'OPS-7', `Orders failing · ${when(EARLIER[0])} · root cause payment's error rate`, 'Fix verified', 'Its review',
     'OPS-5', `Checkout errors · ${when(EARLIER[1])} · root cause payment's error rate`, 'Fix did not clear it',
+    'Its fix check said to look next at cache.',
     'OPS-3', `Slow orders · ${when(EARLIER[2])} · first suspect payment's latency`, 'Fix not checked',
     'And 2 more.',
   ]);

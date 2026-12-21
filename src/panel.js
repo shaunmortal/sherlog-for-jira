@@ -7,7 +7,7 @@ import { MAX_ATTACHMENT_BYTES } from './auto.js';
 import { cleanFeedback } from './feedback.js';
 import { isPractice, isRealIncident } from './demo.js';
 import { start } from './start.js';
-import { requestRollback, verifyFix } from './fix-check.js';
+import { replayWrongRollback, requestRollback, verifyFix } from './fix-check.js';
 import { listSpaces, writeReview } from './review.js';
 import { seenBefore } from './seen-before.js';
 import { graphDeployOf } from './teamwork-graph.js';
@@ -72,6 +72,15 @@ export function definePanel(resolver) {
       return { error: err instanceof SherlogError ? err.message : 'The fix could not be checked. Try again in a minute.' };
     }
   }));
+  // a replay on the demo store that keeps nothing, so anyone who sees the incident may run it
+  resolver.define('wrongRollback', async ({ context }) => {
+    try {
+      return await replayWrongRollback(issueKeyOf(context));
+    } catch (err) {
+      console.error('sherlog wrong-rollback replay failed', err);
+      return { error: 'The replay could not be run. Try again in a minute.' };
+    }
+  });
   resolver.define('rollback', forEditors('error', async ({ context }) => {
     try {
       return await requestRollback(issueKeyOf(context), context.cloudId);

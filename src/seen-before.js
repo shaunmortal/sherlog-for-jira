@@ -23,10 +23,15 @@ export function matchesOf(current, runs) {
     .sort((a, b) => same(b) - same(a) || b.updatedAt - a.updatedAt);
 }
 
+/** After an earlier incident's rollback did not stop the outage: the service its fix check said to look at next
+    (src/run.js lookNext), else null. */
+const pointedAt = (r) => (r.fixCheck && !r.fixCheck.cleared ? r.fixCheck.next?.next ?? null : null);
+
 /** One earlier incident as the panel, the review and Rovo show it. */
 const shown = (r, summary, metric) => ({
   issueKey: r.issueKey, summary, at: r.updatedAt, service: rootOf(r), answered: !!r.verdict.answer, metric: r.metric,
   sameReading: sameReading(r, metric), fixHeld: r.fixCheck ? !!r.fixCheck.cleared : null, review: r.pirUrl,
+  ...(pointedAt(r) ? { pointedAt: pointedAt(r) } : {}),
 });
 
 /** "Seen before" for `issueKey`'s run: at most SEEN_SHOWN earlier incidents the person asking can see, and how many

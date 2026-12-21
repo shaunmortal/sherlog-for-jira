@@ -92,7 +92,7 @@ function fixFound(fix) {
   if (fix.method === 'replay') {
     return fix.cleared
       ? `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it stopped. On your own store, this check reads the store again after your rollback.`
-      : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.`;
+      : `Demo store: Sherlog replayed the outage with ${fix.service} rolled back, and it went on${fix.stillAbnormal?.length ? ` (${metricsInWords(fix.stillAbnormal.join(', '))})` : ''}. The fix did not work.${rollbackShowed(fix)}`;
   }
   const still = metricsInWords((fix.stillAbnormal || []).join(', '));
   if (fix.cleared) return `After the team rolled back ${fix.service}, every reading is back to normal: the fix worked.`;
@@ -101,15 +101,35 @@ function fixFound(fix) {
     return `After the team rolled back ${fix.service}, the outage's symptoms stopped and ${fix.service} is back to normal: no `
       + `latency or error rate is abnormal. Still abnormal elsewhere: ${still}. Check those before resolving.`;
   }
-  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.`;
+  return `After the team rolled back ${fix.service}, still abnormal: ${still || 'the alarm'}. The fix did not clear it.${rollbackShowed(fix)}`;
+}
+
+/** A rollback that did not stop the outage is an experiment with a result: what it showed, and where to look next
+    (`fix.next`, src/run.js lookNext: plain code on what is still abnormal, never a second verdict). */
+function rollbackShowed(fix) {
+  const { back, next, explains, of, through } = fix.next ?? {};
+  if (!fix.next) return '';
+  const accounts = of === 1 ? 'it is the one service still abnormal' : `it accounts for ${explains} of the ${of} services still abnormal`;
+  if (back) {
+    return ` What the rollback showed: ${fix.service} reads normal now and other readings are still abnormal, so the cause is `
+      + `elsewhere, or ${fix.service} was only part of it. Look next at ${next}: ${accounts}.`;
+  }
+  if (next) {
+    return ` What the rollback showed: ${fix.service} is still abnormal, and so is ${next}, which it calls${through ? ' through other services' : ''}: ${fix.service}'s `
+      + `trouble may come from ${next}. Look next at ${next}: ${accounts}.`;
+  }
+  return ` What the rollback showed: ${fix.service} is still abnormal, and nothing it calls is slow or failing. Check that the `
+    + 'rollback took effect; if it did, the fault is not in what was rolled back.';
 }
 
 const truthLine = (t) => (t ? `What was really broken: ${truthWords(t)}` : null);
 
 // --- incident memory: earlier incidents with the same root cause (src/seen-before.js) -----------------------------
 
-/** Whether an earlier incident's fix held: true, false, or null when it was never checked. */
-export const seenFix = (held) => (held === true ? 'Fix verified' : held === false ? 'Fix did not clear it' : 'Fix not checked');
+/** Whether an earlier incident's fix held: true, false, or null when it was never checked. `next`: after a rollback
+    that did not stop the outage, the service its fix check said to look at next. */
+export const seenFix = (held, next = null) => (held === true ? 'Fix verified'
+  : held === false ? `Fix did not clear it${next ? `; its fix check said to look next at ${next}` : ''}` : 'Fix not checked');
 
 /** An earlier incident's cause and reading: "root cause checkout's memory", "first suspect cart". */
 export const seenCause = (m) => `${m.answered ? 'root cause' : 'first suspect'} ${m.service}${m.metric ? `'s ${metricsInWords(m.metric)}` : ''}`;
@@ -124,7 +144,7 @@ export const seenTitle = (seen) => `Seen before: ${seenWhat(seen)}, ${earlier(se
 /** For Rovo, one line: "Seen before: …: INC-3 (fix verified), INC-1 (fix not checked)". Null when nothing came before. */
 export function seenLine(seen) {
   if (!seen?.matches.length) return null;
-  const listed = seen.matches.map((m) => `${m.issueKey} (${seenFix(m.fixHeld).toLowerCase()})`).join(', ');
+  const listed = seen.matches.map((m) => `${m.issueKey} (${seenFix(m.fixHeld, m.pointedAt).toLowerCase()})`).join(', ');
   return `${seenTitle(seen)}: ${listed}${seen.more ? `, and ${seen.more} more` : ''}.`;
 }
 
@@ -138,7 +158,7 @@ function seenSection(seen) {
     { type: 'heading', attrs: { level: 2 }, content: [text('Seen before')] },
     para(text(`${earlier(total)} on this site pointed at the same cause, ${seenWhat(seen)}.`
       + `${seen.more ? ` The ${seen.matches.length} most alike, the same reading first:` : ''}`)),
-    bullets(seen.matches.map((m) => [text(`${m.issueKey}, ${when(m.at)}: ${seenCause(m)}. ${seenFix(m.fixHeld)}.`),
+    bullets(seen.matches.map((m) => [text(`${m.issueKey}, ${when(m.at)}: ${seenCause(m)}. ${seenFix(m.fixHeld, m.pointedAt)}.`),
       ...(m.review ? [text(' '), link('Its review', m.review)] : [])])),
   ];
 }

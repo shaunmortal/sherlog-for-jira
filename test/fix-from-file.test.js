@@ -159,7 +159,9 @@ test('the 10 minutes after a rollback that did not stop the outage say the fix d
   assert.deepEqual(withoutMethod(file.run.fixCheck), withoutMethod(fromStore.run.fixCheck));
   assert.deepEqual(file.said.map((c) => c.on), ['INC-4', 'INC-5']);
   assert.deepEqual(file.said.map((c) => c.text), fromStore.said.map((c) => c.text));
-  assert.match(file.said[0].text, /^After the team rolled back email, still abnormal: .+\. The fix did not clear it\.$/);
+  // email, the cause, was rolled back and is still failing: no other service is named
+  assert.match(file.said[0].text, /^After the team rolled back email, still abnormal: .+\. The fix did not clear it\. What the rollback showed: email is still abnormal, and nothing it calls is slow or failing\. Check that the rollback took effect; if it did, the fault is not in what was rolled back\.$/);
+  assert.deepEqual(file.run.fixCheck.next, { back: false, next: null });
   assert.deepEqual([file.proof, fromStore.proof], ['fix_failed', 'fix_failed']);
   assert.deepEqual(file.run.reading, fromStore.run.reading);
 });

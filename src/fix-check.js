@@ -98,6 +98,23 @@ export async function verifyFix(issueKey, auto = null) {
   return keepFix(issueKey, run, found, { auto, ownReadings: !store.demo, read: { incidentEnd: end, afterEnd } });
 }
 
+/** On a demo incident only: what the fix check would say had the team rolled back, instead of the root cause Sherlog
+    named, a service the outage only reached (the first other one its answer explains). The demo store replays it
+    in the app, with no AI and nothing of the team's read. Nothing is kept: it is not the incident's fix check, so the
+    resolve gate, the dashboard and the record never see it. */
+export async function replayWrongRollback(issueKey) {
+  const run = await readRun(issueKey);
+  const answer = run?.verdict?.answer;
+  if (!run?.demo || run.kind !== 'monitoring' || !answer || run.end == null) {
+    return { error: 'A wrong rollback can be replayed on a demo incident whose root cause Sherlog named.' };
+  }
+  const service = (run.verdict.blast?.explained ?? []).find((s) => s !== answer);
+  if (!service) return { error: `This outage reached no service but ${answer}, so there is no other one to roll back.` };
+  const found = await verifyDemoFix(run.end, service);
+  return { whatIf: { cleared: !!found.cleared, service, method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8),
+    ...(found.next ? { next: found.next } : {}) } };
+}
+
 /** A fix check's result, kept on the incident's run, indexed for JQL, and said on the incident and on the rollback
     request, whatever it was read from, and written to the incident's record with `read`, what was read (when each
     window ends, or which files). `ownReadings`: it read the team's own readings, whose outline after the rollback goes
@@ -105,7 +122,9 @@ export async function verifyFix(issueKey, auto = null) {
 async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, read = null } = {}) {
   // `partly`: the outage's symptoms stopped, said as such and never a verified fix (src/run.js symptomsStopped)
   const fixCheck = { at: Date.now(), cleared: !!found.cleared, ...(found.partly ? { partly: true } : {}), service: run.verdict.answer,
-    method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}) };
+    method: found.method, stillAbnormal: (found.still_abnormal || []).slice(0, 8), ...(auto ? { auto } : {}),
+    // what a rollback that did not stop the outage showed, and where to look next (src/run.js lookNext)
+    ...(found.next ? { next: found.next } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
   const now = await readRun(issueKey);
   if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
@@ -116,7 +135,7 @@ async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, 
   await kvs.set(runKey(issueKey), checked);
   await indexVerdict(issueKey, checked);
   await note(issueKey, 'fix-check', { requestId: run.requestId, result: fixCheck.cleared ? 'cleared' : fixCheck.partly ? 'partly' : 'still going',
-    service: fixCheck.service, method: fixCheck.method, stillAbnormal: fixCheck.stillAbnormal, auto, read });
+    service: fixCheck.service, method: fixCheck.method, stillAbnormal: fixCheck.stillAbnormal, auto, read, ...(fixCheck.next ? { next: fixCheck.next } : {}) });
   const body = oneLine(`${fixLine(fixCheck)}${auto && !fixCheck.cleared ? SETTLING : ''}`);
   for (const key of [issueKey, run.rollbackKey]) {
     await postInternal(key, body).catch((err) => console.error('sherlog fix comment failed', key, err));

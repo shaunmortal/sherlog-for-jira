@@ -899,6 +899,33 @@ test("a demo incident's fix is checked on the demo store in the app, with no sto
   assert.deepEqual(asked, []);
 });
 
+test('a demo incident replays a wrong rollback: a service the outage only reached, what that showed, and nothing kept', async () => {
+  const asked = [];
+  sherlogFetch = async (url) => {
+    asked.push(url);
+    throw new Error('no network in tests');
+  };
+  const run = { phase: 'done', kind: 'monitoring', demo: true, end: 1765000000, updatedAt: 1, requestId: 'R1',
+    verdict: { answer: 'email', causes: [], blast: { abnormal: ['email', 'checkout'], explained: ['email', 'checkout'] } } };
+  store.set('run:OPS-1', run);
+  const { whatIf } = await call('wrongRollback', {}, 'OPS-1');
+  // checkout calls email: rolled back instead, it is still failing, and the replay points back at email
+  assert.deepEqual([whatIf.cleared, whatIf.service, whatIf.method], [false, 'checkout', 'replay']);
+  assert.ok(whatIf.stillAbnormal.includes('email error_rate'), `${whatIf.stillAbnormal}`);
+  assert.deepEqual(whatIf.next, { back: false, next: 'email', explains: 2, of: 2 });
+  // it is not the incident's fix check: the run is as it was, nothing is said on the incident, nothing leaves the app
+  assert.deepEqual(store.get('run:OPS-1'), run);
+  assert.deepEqual(asked, []);
+  // only on a demo incident whose root cause Sherlog named, and only when the outage reached another service
+  store.set('run:OPS-1', { ...run, demo: false });
+  assert.match((await call('wrongRollback', {}, 'OPS-1')).error, /on a demo incident whose root cause Sherlog named/);
+  store.set('run:OPS-1', { ...run, verdict: { causes: [] } });
+  assert.match((await call('wrongRollback', {}, 'OPS-1')).error, /on a demo incident whose root cause Sherlog named/);
+  store.set('run:OPS-1', { ...run, verdict: { answer: 'email', causes: [], blast: { abnormal: ['email'], explained: ['email'] } } });
+  assert.equal((await call('wrongRollback', {}, 'OPS-1')).error, 'This outage reached no service but email, so there is no other one to roll back.');
+  assert.match((await call('wrongRollback', {}, 'OPS-404')).error, /on a demo incident/);
+});
+
 test('the new-incident trigger leaves a demo incident alone, which starts its own run', async () => {
   store.set('source', { url: DEMO_URL, auto: true, demo: true });
   await index.onIssueCreated({ issue: { key: 'OPS-1', fields: { issuetype: { name: 'Incident' }, labels: ['sherlog-demo'] } } }, { cloudId: 'c1' });
@@ -1249,7 +1276,11 @@ test('a request filed before its record was kept is found through its summary; a
   await index.onIssueUpdated(movedTo('INC-5', DONE_STATUS), SITE);
   assert.equal(store.get('run:INC-4').fixCheck.cleared, false);
   assert.equal(store.get('run:INC-4').fixCheck.auto, 'INC-5');
-  assert.match(seen.comments[1].text, /^Checked by itself when INC-5 was resolved\. .*The fix did not clear it\. Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident\.$/);
+  // the rollback is an experiment with a result: the demo broke email, and checkout, which calls it, was rolled back
+  const showed = "What the rollback showed: checkout is still abnormal, and so is email, which it calls: checkout's trouble may come from email. Look next at email: it accounts for 2 of the 2 services still abnormal.";
+  assert.equal(seen.comments[1].text, 'Checked by itself when INC-5 was resolved. After the team rolled back checkout, still abnormal: checkout error rate, '
+    + `email error rate. The fix did not clear it. ${showed} Readings can take a few minutes to settle after a rollback: check again in the Sherlog panel on the incident.`);
+  assert.deepEqual(store.get('run:INC-4').fixCheck.next, { back: false, next: 'email', explains: 2, of: 2 });
   assert.equal(seen.properties.at(-1).proof, 'fix_failed');
   assert.deepEqual(store.get('rollback:INC-5'), { issueKey: 'INC-4', checked: '10154' });
   // reopened, rolled back properly and done again: a new move, so it is checked again
@@ -1260,7 +1291,7 @@ test('a request filed before its record was kept is found through its summary; a
   store.set('run:INC-4', AWAITING);
   const again = loopFakes(false);
   await call('verifyFix', {}, 'INC-4');
-  assert.ok(again.comments[0].text.endsWith('The fix did not clear it.'));
+  assert.ok(again.comments[0].text.endsWith(`The fix did not clear it. ${showed}`));
   assert.ok(!again.comments[0].text.includes('by itself'));
 });
 

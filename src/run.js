@@ -4,9 +4,10 @@
 // Atlassian-hosted Claude; a drill runs in Sherlog's own lab, which holds nothing of the team's.
 import { SherlogError } from './sherlog.js';
 import { investigateAuto, patient } from './engine/agent.js';
-import { hasBaseline, stillAbnormal } from './engine/checks.js';
+import { RECENT_TICKS, hasBaseline, stillAbnormal, upstream } from './engine/checks.js';
 import { METRICS, readDoc, zscoreRanking } from './engine/incident.js';
 import { fetchDocument } from './engine/prometheus.js';
+import { fmean } from './engine/pynum.js';
 import { EVIDENCE_Z } from './engine/tools.js';
 import { firstLookOf, outlineAfter, readingOf } from './evidence.js';
 import { findGraph, foundSummary, withGraph } from './callgraph.js';
@@ -356,8 +357,43 @@ function baselineOf(doc, onsetGuard) {
 function fixFound(before, after, reading, method, service) {
   const still = stillAbnormal(before, after);
   const outline = outlineAfter(after, reading);
-  return { cleared: !still.length, ...(symptomsStopped(before, still, service) ? { partly: true } : {}), still_abnormal: still,
-    method, ...(outline ? { after: outline } : {}) };
+  const partly = symptomsStopped(before, still, service);
+  const next = still.length && !partly ? lookNext(before, after, still, service) : null;
+  return { cleared: !still.length, ...(partly ? { partly: true } : {}), still_abnormal: still,
+    method, ...(outline ? { after: outline } : {}), ...(next ? { next } : {}) };
+}
+
+/** A rollback that did not stop the outage is an experiment with a result: where it says to look next, from what is
+    still abnormal against the incident's healthy baseline (no AI). `back`: the rolled-back service's own readings are
+    all normal again, so it was not all of the outage, and any service still abnormal may be the rest. Not `back`: the
+    rollback changed nothing for it, so only a service it calls, itself slow or failing, can be what slows it. `next`
+    is the one of those that explains the most of the services still abnormal (itself, and its callers when its own
+    latency or error rate is abnormal: the engine's graph ranking, src/engine/checks.js), the more abnormal first
+    among equals; null when there is none: then the rollback may not have taken effect, or the fault is not in what
+    was rolled back. `through`: it calls `next` only through other services. Nothing is said when a reading of the
+    rolled-back service has no data now, nor that nothing it calls is failing when one of those cannot be seen. Names
+    hold no space (readDoc checks them). Measured on real and replayed rollbacks of the wrong service in
+    eval/look-next.mjs. */
+export function lookNext(before, after, still, service) {
+  if (!service || !Object.hasOwn(before.measured, service)) return null;
+  const read = still.map((r) => r.split(' ')).filter(([, , gone]) => !gone); // a reading with no data now says nothing
+  const abnormal = [...new Set(read.map(([s]) => s))];
+  const hurting = new Set(read.filter(([, m]) => REQUESTS.includes(m)).map(([s]) => s));
+  const explains = (s) => (hurting.has(s) ? abnormal.filter((a) => upstream(s, before.callers).has(a)).length : 1);
+  const called = (s) => s !== service && upstream(s, before.callers).has(service); // by the rolled-back service, itself or through others
+  const z = (s) => Math.max(...read.filter(([name]) => name === s).map(([, m]) => {
+    const [mean, std] = before.stats.get(`${s}|${m}`);
+    return (fmean(after.series[s][m].slice(-RECENT_TICKS)) - mean) / std;
+  }));
+  const own = still.map((r) => r.split(' ')).filter(([s]) => s === service);
+  if (own.some(([, , gone]) => gone)) return null; // its own readings cannot all be seen now: the rollback showed nothing
+  const back = !own.length;
+  const suspects = back ? abnormal : abnormal.filter((s) => hurting.has(s) && called(s));
+  const [next] = [...suspects].sort((a, b) => explains(b) - explains(a) || z(b) - z(a));
+  // nothing to point at: only readings with no data now are left, or a service it calls cannot be seen now
+  if (!next && (back || still.some((r) => r.endsWith(')') && called(r.split(' ')[0])))) return null;
+  if (!next) return { back, next: null };
+  return { back, next, explains: explains(next), of: abnormal.length, ...(!back && !before.callees[service].includes(next) ? { through: true } : {}) };
 }
 
 // what may still be abnormal when the symptoms stopped: CPU and memory, by a store's names and by the app's own

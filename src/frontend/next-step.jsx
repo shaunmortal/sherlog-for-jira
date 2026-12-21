@@ -151,7 +151,19 @@ function DoneSoFar({ run }) {
     fix check. `automatic` says why the run started with nobody pressing a button. */
 export function NextStep({ run, onChange, automatic = null }) {
   const [skipped, setSkipped] = useState(false); // the team goes straight to the review: no rollback, or not yet
+  const [replaying, setReplaying] = useState(false);
+  const [whatIf, setWhatIf] = useState(null); // a demo incident's wrong rollback, replayed: shown here and kept nowhere
   const step = skipped ? (run.pirUrl ? 'done' : 'review') : nextStepOf(run);
+  const replay = async () => {
+    setReplaying(true);
+    const r = /** @type {{ whatIf?: object, error?: string }} */ (await invoke('wrongRollback').catch(() => null));
+    setReplaying(false);
+    setWhatIf(r?.whatIf ? { fix: r.whatIf } : { error: r?.error || 'The replay could not be run. Try again in a minute.' });
+  };
+  const quiet = [
+    ['anyway', 'rollback', 'verify'].includes(step) && <Button key="skip" appearance="subtle" onClick={() => setSkipped(true)}>Skip to the post-incident review</Button>,
+    run.demo && run.verdict?.answer && <Button key="replay" appearance="subtle" isDisabled={replaying} onClick={replay}>{replaying ? 'Replaying…' : 'Demo: replay a wrong rollback'}</Button>,
+  ].filter(Boolean);
   return (
     <Stack space="space.100">
       {step === 'anyway' && <Anyway run={run} onChange={onChange} />}
@@ -161,12 +173,15 @@ export function NextStep({ run, onChange, automatic = null }) {
       {step === 'done' && <DecisionLine run={run} />}
       <VerdictChecks run={run} />
       <DoneSoFar run={run} />
+      {whatIf?.fix && (
+        <SectionMessage appearance="information" title={`Demo: had ${whatIf.fix.service} been rolled back instead`}>
+          <Text>{fixLine(whatIf.fix)}</Text>
+          <Text size="small">A replay on the demo store, to show what a rollback of the wrong service looks like. It is not this incident's fix check, and nothing is kept.</Text>
+        </SectionMessage>
+      )}
+      {whatIf?.error && <Text>{whatIf.error}</Text>}
       <HowSure run={run} automatic={automatic} />
-      <SignOff run={run}>
-        {['anyway', 'rollback', 'verify'].includes(step) && (
-          <Button appearance="subtle" onClick={() => setSkipped(true)}>Skip to the post-incident review</Button>
-        )}
-      </SignOff>
+      <SignOff run={run}>{quiet.length ? quiet : null}</SignOff>
     </Stack>
   );
 }

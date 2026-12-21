@@ -129,6 +129,28 @@ test('what the fix check found reads plainly, for a team store and for the demo 
     fixCheck: { cleared: true, service: 'db', method: 'replay' } }), /stopped/);
 });
 
+test('a rollback that did not stop the outage is read as an experiment: what it showed, and where to look next', () => {
+  const failed = { cleared: false, service: 'cart', method: 'monitoring', stillAbnormal: ['cart latency_ms', 'db latency_ms'] };
+  const before = 'After the team rolled back cart, still abnormal: cart latency, db latency. The fix did not clear it.';
+  // cart is still abnormal, and a service it calls is too
+  assert.equal(fixLine({ ...failed, next: { back: false, next: 'db', explains: 2, of: 2 } }), `${before} What the rollback showed: cart is `
+    + "still abnormal, and so is db, which it calls: cart's trouble may come from db. Look next at db: it accounts for 2 of the 2 services still abnormal.");
+  assert.match(fixLine({ ...failed, next: { back: false, next: 'db', explains: 2, of: 3, through: true } }),
+    /cart is still abnormal, and so is db, which it calls through other services: cart's trouble may come from db\. Look next at db: it accounts for 2 of the 3 services still abnormal\.$/);
+  assert.match(fixLine({ ...failed, next: { back: true, next: 'db', explains: 2, of: 3 } }),
+    /cart reads normal now and other readings are still abnormal, so the cause is elsewhere, or cart was only part of it\. Look next at db: it accounts for 2 of the 3 services still abnormal\.$/);
+  // cart is still abnormal and nothing it calls is: no other service is named
+  assert.equal(fixLine({ ...failed, next: { back: false, next: null } }), `${before} What the rollback showed: cart is still abnormal, and `
+    + 'nothing it calls is slow or failing. Check that the rollback took effect; if it did, the fault is not in what was rolled back.');
+  // cart reads normal now and other readings are still abnormal: in the demo's replay too, and said as the one service when it is
+  assert.equal(fixLine({ cleared: false, service: 'cart', method: 'replay', stillAbnormal: ['db latency_ms'], next: { back: true, next: 'db', explains: 1, of: 1 } }),
+    'Demo store: Sherlog replayed the outage with cart rolled back, and it went on (db latency). The fix did not work. What the rollback showed: cart reads '
+    + 'normal now and other readings are still abnormal, so the cause is elsewhere, or cart was only part of it. Look next at db: it is the one service still abnormal.');
+  // a check that ran by itself says it first, and Rovo is told the same line
+  const run = { ...DONE, kind: 'monitoring', rollback: null, rollbackKey: 'OPS-2', fixCheck: { ...failed, next: { back: false, next: 'db', explains: 2, of: 2 } } };
+  assert.ok(toText(run).includes('Look next at db: it accounts for 2 of the 2 services still abnormal.'));
+});
+
 // the comment on the incident and its rollback request is this line (src/fix-check.js keepFix; test/fix-from-file.test.js)
 test("a fix check whose symptoms stopped says so and names what is still abnormal elsewhere, to Rovo and in the review", () => {
   const fixCheck = { cleared: false, partly: true, service: 'payment', method: 'monitoring', stillAbnormal: ['cache memory', 'cache cpu'] };

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { checkStore, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
+import { checkStore, lookNext, readStore, runLocal, runStore, verifyFileFix, verifyStoreFix, PROGRESS_MS, RUN_DEADLINE_MS, runDrill, summarizeVerdict, trailOf } from '../src/run.js';
 import { CHEAP, STRONG } from '../src/engine/agent.js';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
 import { beganAt } from '../src/deploys.js';
@@ -447,6 +447,68 @@ test("a fix check whose symptoms stopped says so, and never clears: only another
   assert.deepEqual(verifyFileFix(INCIDENT, docOf(['cache memory_mb', 'cache cpu_pct']), null, 'pay').partly, true);
   // everything back to normal is a verified fix, and nothing more
   assert.deepEqual(verifyFileFix(INCIDENT, docOf([]), null, 'pay'), { cleared: true, still_abnormal: [], method: 'upload' });
+});
+
+// --- a rollback that did not stop the outage: what it showed, and where to look next (lookNext) ---------------------
+
+const STILL_FAILING = docOf(['pay error_rate', 'api error_rate']); // pay's errors still reach api; cache has settled
+
+test('the wrong service rolled back and still abnormal: the service it calls that is still failing is where to look next', () => {
+  assert.deepEqual(verifyFileFix(INCIDENT, STILL_FAILING, null, 'api'), { cleared: false, still_abnormal: ['api error_rate', 'pay error_rate'],
+    method: 'upload', next: { back: false, next: 'pay', explains: 2, of: 2 } });
+});
+
+test('the wrong service rolled back and reading normal now: of what is still abnormal, the one that explains the most', () => {
+  // pay explains itself and api, which calls it; api explains only itself
+  assert.deepEqual(verifyFileFix(INCIDENT, STILL_FAILING, null, 'cache').next, { back: true, next: 'pay', explains: 2, of: 2 });
+  // a service whose memory alone is up slows nobody down: it explains itself, not the caller that is failing
+  assert.equal(verifyFileFix(INCIDENT, docOf(['api error_rate', 'pay memory_mb']), null, 'cache').next.explains, 1);
+});
+
+test('a service the rolled-back one calls only through others is named as such; one that cannot be seen now stops the pointer', () => {
+  const chain = (doc) => ({ ...doc, calls: { api: ['pay'], pay: ['cache'], cache: [] } }); // api calls pay, which calls cache
+  const failing = chain(docOf(['api error_rate', 'cache error_rate']));
+  assert.deepEqual(verifyFileFix(failing, failing, null, 'api').next, { back: false, next: 'cache', explains: 2, of: 2, through: true });
+  const direct = chain(docOf(['pay error_rate', 'cache error_rate']));
+  assert.deepEqual(verifyFileFix(direct, direct, null, 'pay').next, { back: false, next: 'cache', explains: 2, of: 2 });
+  // pay, which api calls, reports no error rate now: that nothing api calls is failing cannot be said
+  const all = { api: Object.keys(HEALTHY), pay: Object.keys(HEALTHY), cache: Object.keys(HEALTHY) };
+  const unseen = verifyFileFix(docOf(['api error_rate'], all), docOf(['api error_rate'], { ...all, pay: ['latency_ms', 'cpu_pct', 'memory_mb'] }), null, 'api');
+  assert.deepEqual(unseen.still_abnormal, ['api error_rate', 'pay error_rate (no data now)']);
+  assert.equal('next' in unseen, false);
+  // cache, which api does not call, cannot be seen: what api calls can, and none of it is failing
+  const elsewhere = verifyFileFix(docOf(['api error_rate'], all), docOf(['api error_rate'], { ...all, cache: ['latency_ms', 'cpu_pct', 'memory_mb'] }), null, 'api');
+  assert.deepEqual(elsewhere.next, { back: false, next: null });
+});
+
+test('among services that explain as much, the more abnormal one is looked at first', () => {
+  const louder = (service) => {
+    const doc = docOf(['pay latency_ms', 'cache latency_ms']);
+    return { ...doc, series: { ...doc.series, [service]: { ...doc.series[service], latency_ms: doc.series[service].latency_ms.map((v, t) => (t >= 90 ? 3 * v : v)) } } };
+  };
+  const incident = docOf(['pay latency_ms', 'cache latency_ms', 'api latency_ms']);
+  assert.equal(verifyFileFix(incident, louder('cache'), null, 'api').next.next, 'cache');
+  assert.equal(verifyFileFix(incident, louder('pay'), null, 'api').next.next, 'pay');
+});
+
+test('the right service rolled back and nothing changed: nothing it calls is failing, so no other service is named', () => {
+  assert.deepEqual(verifyFileFix(INCIDENT, STILL_FAILING, null, 'pay').next, { back: false, next: null });
+  // a caller that is still failing is no reason to look at it: slowness does not travel down to what a service calls
+  assert.deepEqual(verifyFileFix(INCIDENT, docOf(['pay error_rate', 'api error_rate', 'cache error_rate']), null, 'pay').next, { back: false, next: null });
+});
+
+test('nothing is said of where to look when the fix cleared, when only the symptoms stopped, or when the rollback cannot be read', () => {
+  assert.equal('next' in verifyFileFix(INCIDENT, docOf([]), null, 'pay'), false);
+  assert.equal('next' in verifyFileFix(INCIDENT, docOf(['cache memory_mb']), null, 'pay'), false); // partly
+  assert.equal('next' in verifyFileFix(INCIDENT, STILL_FAILING, null, null), false); // nobody said what was rolled back
+  assert.equal('next' in verifyFileFix(INCIDENT, STILL_FAILING, null, 'billing'), false); // a service the telemetry does not hold
+  // a reading of the rolled-back service has no data now: whether it came back cannot be seen
+  const blind = docOf(['pay error_rate', 'api error_rate'], { api: ['latency_ms', 'cpu_pct', 'memory_mb'], pay: Object.keys(HEALTHY), cache: Object.keys(HEALTHY) });
+  const seen = docOf(['pay error_rate', 'api error_rate', 'cache memory_mb'], { api: Object.keys(HEALTHY), pay: Object.keys(HEALTHY), cache: Object.keys(HEALTHY) });
+  assert.deepEqual(verifyFileFix(seen, blind, null, 'api').still_abnormal, ['api error_rate (no data now)', 'pay error_rate']);
+  assert.equal('next' in verifyFileFix(seen, blind, null, 'api'), false);
+  // only readings with no data are left beside a rolled-back service that reads normal: nothing to point at
+  assert.equal(lookNext({ measured: { api: [], pay: [] }, callers: { api: [], pay: ['api'] } }, null, ['pay error_rate (no data now)'], 'api'), null);
 });
 
 test("the symptoms did not stop while any latency or error rate is abnormal, or the rolled-back service's own readings", () => {
