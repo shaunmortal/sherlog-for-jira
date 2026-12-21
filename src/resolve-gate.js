@@ -2,8 +2,8 @@
 // and the sign-off that lets a person resolve without the fix check.
 import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
-import { MIN_REASON, checkResolve, cleanReason, gateMode, gateRefusedKey, needsFixCheck, signedOff, signoffKey } from './gate.js';
-import { GATE_SEEN_KEY, SOURCE_KEY, forEditors, issueKeyOf, json, readRun } from './shared.js';
+import { MIN_REASON, checkResolve, cleanReason, gateMode, gateNotedKey, gateRefusedKey, needsFixCheck, signedOff, signoffKey } from './gate.js';
+import { GATE_SEEN_KEY, SOURCE_KEY, forShownRun, issueKeyOf, json, readRun } from './shared.js';
 import { note, said } from './record.js';
 
 /** Who wrote a sign-off's comment, by Jira's own record: null when Jira has no such comment (deleted, or a sign-off
@@ -18,8 +18,8 @@ async function signerOf(issueKey, commentId) {
 
 /** Jira's validator: app storage only, never the issue property, which anyone who can edit the issue can change.
     Jira says who is resolving (`user.accountId`). Each run is noted for the settings page's "seen working", and its
-    decision on an incident Sherlog answered from monitoring in that incident's record; a failure to note either never
-    changes the answer. */
+    decision on an incident Sherlog answered from monitoring in that incident's record, when it differs from the last
+    one kept there; a failure to note either never changes the answer. */
 export async function fixGate(args) {
   const issueKey = args?.issue?.key;
   let run = null;
@@ -39,8 +39,12 @@ export async function fixGate(args) {
     if (!decision.result && run.requestId) {
       await kvs.set(gateRefusedKey(issueKey), run.requestId).catch((err) => console.error('sherlog resolve gate could not note its refusal', err));
     }
-    await note(issueKey, 'resolve-gate', { requestId: run.requestId, decision: decision.result ? 'pass' : 'refuse',
-      why: decision.result ? null : said(decision.errorMessage) });
+    const data = { requestId: run.requestId, decision: decision.result ? 'pass' : 'refuse', why: decision.result ? null : said(decision.errorMessage) };
+    // only a decision that differs from the last one kept: an automation that asks again and again must not fill the record
+    const now = JSON.stringify(data);
+    if ((await kvs.get(gateNotedKey(issueKey)).catch(() => null)) !== now && await note(issueKey, 'resolve-gate', data)) {
+      await kvs.set(gateNotedKey(issueKey), now).catch((err) => console.error('sherlog resolve gate could not note what it recorded', err));
+    }
   }
   return decision;
 }
@@ -70,7 +74,7 @@ async function signOff(issueKey, text) {
 /** The panel's sign-off resolvers: 'signoff' to sign off, 'signoff:get' to read the one kept for this run, and
     whether the admin requires someone else to resolve after a sign-off (`separate`). */
 export function defineSignoff(resolver) {
-  resolver.define('signoff', forEditors('error', async ({ payload, context }) => {
+  resolver.define('signoff', forShownRun('error', async ({ payload, context }) => {
     try {
       return await signOff(issueKeyOf(context), payload?.reason);
     } catch (err) {

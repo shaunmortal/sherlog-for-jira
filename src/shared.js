@@ -264,6 +264,14 @@ export const forEditors = (field, fn) => async (req) => {
   const refusal = await editRefusal(issueKeyOf(req.context));
   return refusal ? { [field]: refusal } : fn(req);
 };
+export const REPLACED = 'A newer investigation has replaced the one on this panel. Reload the page to see it.';
+/** forEditors, and only on the run the person is looking at: the panel sends the run it shows (`shown`), and what
+    they do to it is refused once a newer run has taken its place. A caller that names no run is not checked. */
+export const forShownRun = (field, fn) => forEditors(field, async (req) => {
+  const shown = req.payload?.shown;
+  if (shown && (await readRun(issueKeyOf(req.context)))?.requestId !== shown) return { [field]: REPLACED };
+  return fn(req);
+});
 
 // --- the work item, read and written as the app ---------------------------------------------------------------
 

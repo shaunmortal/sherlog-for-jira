@@ -68,6 +68,7 @@ mock.module('@forge/api', {
 });
 
 const index = await import('../src/index.js');
+const { REPLACED } = await import('../src/shared.js');
 const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, context: { cloudId: 'c1', extension: { issue: { key: issue } } } });
 const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 const quiet = (t) => { t.mock.method(console, 'error', () => {}); t.mock.method(console, 'log', () => {}); };
@@ -304,6 +305,15 @@ test("the team's word on a finished verdict is kept with it; without a verdict o
   assert.deepEqual([said.feedback.right, said.feedback.cause], [false, 'the database']);
   assert.deepEqual(store.get('run:INC-1').feedback, said.feedback);
   assert.equal(store.get('run:INC-1').verdict.answer, 'cache'); // the verdict itself is untouched
+  // a panel left open on an older run: what is done there is refused, and the newer run is as it was
+  const newer = { ...DONE, requestId: 'R2' };
+  store.set('run:INC-1', newer);
+  assert.deepEqual(await call('feedback', { right: true, shown: 'R' }), { refused: REPLACED });
+  for (const name of ['verifyFix', 'rollback', 'pir', 'signoff']) {
+    assert.deepEqual(await call(name, { shown: 'R', reason: 'Rolled back by hand, checked on the board.' }), { error: REPLACED }, name);
+  }
+  assert.deepEqual(store.get('run:INC-1'), newer);
+  assert.equal((await call('feedback', { right: true, shown: 'R2' })).feedback.right, true); // the run it shows: kept
 });
 
 test("the dashboard sends Jira's search only real issue keys, and says so plainly when the search fails", async (t) => {
@@ -702,7 +712,7 @@ test('Create a demo incident says why when the site is over its share, the perso
     { key: 'OPS-1', summary: '[Demo] Shoppers see slow pages and failed orders', refused: 'Jira answered 500 for OPS-1.' });
   queueDown = true;
   answering(['createmeta', () => ok({ issueTypes: [{ id: '10', name: 'Task' }] })], ['/rest/api/3/issue', () => ok({ key: 'OPS-2' }, 201)]);
-  assert.equal((await call('demo:create', { project: 'OPS' })).refused, 'Sherlog could not start on it. Try again in a minute.');
+  assert.equal((await call('demo:create', { project: 'OPS' })).refused, 'Sherlog could not start this investigation just now. Try again in a minute.');
   assert.equal(pushed.length, 0);
   jira = async () => { throw new Error('network'); };
   assert.equal((await call('demo:create', { project: 'OPS' })).error, 'The demo incident could not be created. Try again in a minute.');

@@ -11,6 +11,7 @@ const conflicts = []; // the writes Forge's entity store refused: races a start 
 const lacking = new Set(); // the Jira permissions on work items and projects the person asking does not hold
 const secrets = new Map();
 const pushed = [];
+let queueDown = null;
 const defs = {};
 let jira = async () => ({ ok: true, status: 200, json: async () => ({}) });
 let twg = async () => ({ ok: true, status: 200, json: async () => ({ data: {} }) }); // Teamwork Graph, as the person
@@ -37,7 +38,12 @@ mock.module('@forge/kvs', {
 });
 mock.module('@forge/llm', { namedExports: { list: async () => null, chat: (...a) => llm(...a) } });
 mock.module('@forge/events', { namedExports: {
-  Queue: class { async push(e) { pushed.push(e); } },
+  Queue: class {
+    async push(e) {
+      if (queueDown) throw queueDown;
+      pushed.push(e);
+    }
+  },
   InvocationError: class { constructor(retryOptions) { this.retryOptions = retryOptions; } },
   InvocationErrorCode: { FUNCTION_UPSTREAM_RATE_LIMITED: 'FUNCTION_UPSTREAM_RATE_LIMITED' },
 } });
@@ -58,6 +64,7 @@ mock.module('@forge/api', {
 });
 
 const index = await import('../src/index.js');
+const { NOT_QUEUED } = await import('../src/start.js');
 const call = (name, payload = {}, issue = 'INC-1') => defs[name]({ payload, context: { cloudId: 'c1', extension: { issue: { key: issue } } } });
 const ok = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 
@@ -69,13 +76,22 @@ beforeEach(() => {
   llm = async () => { throw new Error('no model in tests'); };
 });
 
-test('a start is queued once; a second start while it runs is refused', async () => {
+test('a start is queued once; a second start while it runs is refused', async (t) => {
   const first = await call('start', { kind: 'sample' });
   assert.equal(first.phase, 'queued');
   assert.equal(pushed.length, 1);
   const again = await call('start', { kind: 'sample' });
   assert.match(again.refused, /already working/);
   assert.equal(pushed.length, 1);
+  // the queue refuses a run: it is kept as failed, never as one in the queue that nobody will do
+  const logged = t.mock.method(console, 'error', () => {});
+  queueDown = new Error('queue down');
+  t.after(() => { queueDown = null; });
+  assert.deepEqual(await call('start', { kind: 'sample' }, 'INC-8'), { refused: NOT_QUEUED }); // said in plain words, not the queue's
+  assert.deepEqual([store.get('run:INC-8').phase, store.get('run:INC-8').error], ['failed', NOT_QUEUED]);
+  assert.deepEqual(logged.mock.calls[0].arguments, ['sherlog run not queued', 'INC-8', queueDown]);
+  queueDown = null;
+  assert.equal((await call('start', { kind: 'sample' }, 'INC-8')).phase, 'queued'); // so the next start is not held up
 });
 
 test("each run is queued with its work item's concurrency key, so one issue's jobs never run side by side", async () => {
@@ -1007,12 +1023,15 @@ test("the resolve gate notes when it last ran, on which work item and what it de
   const entry = store.get('record:INC-3:1');
   assert.deepEqual([entry.type, entry.data], ['resolve-gate', { requestId: UNVERIFIED.requestId, decision: 'refuse', why: refused.errorMessage }]);
   assert.equal(store.get('gate-refused:INC-3'), UNVERIFIED.requestId, 'the verdict it refused on, so a new run does not replace it');
+  assert.equal((await index.fixGate(transition('INC-3'))).result, false);
+  assert.equal(store.get('record:INC-3:2'), undefined, 'asked again, the same decision is not kept twice: asking cannot fill the record');
   assert.deepEqual(await index.fixGate(transition('INC-404')), { result: true });
   assert.equal(store.get('gate-refused:INC-404'), undefined);
   assert.deepEqual({ ...store.get('gate:seen'), at: undefined }, { issueKey: 'INC-404', at: undefined, result: true });
   assert.equal(store.get('record-heads/INC-404'), undefined, 'a work item Sherlog did not answer from monitoring gets no record');
   const logged = t.mock.method(console, 'error', () => {});
   const failure = new Error('storage unavailable');
+  store.set('run:INC-3', { ...UNVERIFIED, requestId: 'R2' }); // a newer verdict: its refusal is a decision not yet kept
   t.mock.method(store, 'set', () => { throw failure; });
   assert.equal((await index.fixGate(transition('INC-3'))).result, false);
   assert.deepEqual(logged.mock.calls.map((c) => c.arguments), [['sherlog resolve gate could not note that it ran', failure],

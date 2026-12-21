@@ -59,7 +59,7 @@ Every step, what you should see at each, where each claim's evidence lives and h
 An outage starts and an Incident is opened in Jira. Before anyone opens it, Sherlog reads the team's monitoring, and
 a Claude agent investigates with read-only tools. The agent must cite the tool calls behind every suspect, and plain
 code checks each citation. Sherlog names a root cause only when the model is at least 80% sure of its first suspect
-and every tool call cited for it really showed it abnormal; otherwise it hands the incident to a person, with its
+and a tool call it cited for it really showed that service abnormal; otherwise it hands the incident to a person, with its
 first suspect. Investigations of the team's own data run **inside Atlassian, on Atlassian-hosted Claude (Forge LLMs)**.
 
 1. **An incident is opened.** Sherlog starts by itself when the work type is Incident or the label is `incident`,

@@ -75,7 +75,7 @@ function Feedback({ run, onChange }) {
   if (!['upload', 'sample', 'monitoring'].includes(run.kind) || run.demo) return null;
   if (run.feedback) return <Text>{feedbackLine(run.feedback)}</Text>;
   const send = async (right) => {
-    const r = /** @type {{ refused?: string }} */ (await invoke('feedback', { right, cause }));
+    const r = /** @type {{ refused?: string }} */ (await invoke('feedback', { right, cause, shown: run.requestId }));
     if (r?.refused) setNote(r.refused);
     else if (isRun(r)) onChange(r);
   };

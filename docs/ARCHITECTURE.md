@@ -459,7 +459,8 @@ of the key that signed it, and `sig` is the Ed25519 signature over the entry's o
 are the entry without `sig` as JSON with every object's keys sorted (by UTF-16 code units, as RFC 8785 sorts them)
 and no whitespace; a number JSON cannot hold is refused. The deploy guard records a change of mind only (a hold, then
 a clear once the fix is verified, signed off or the incident resolved), so a pipeline retrying a held deploy adds one
-entry, not one per try.
+entry, not one per try. The resolve gate does the same: a decision is kept when it differs from the last one kept (a
+refusal, then another reason, then a pass), so an automation that tries to resolve again and again cannot fill the record.
 
 **Where it is kept, and how two steps at once are kept apart.** One entry per storage key, `record:<issue>:<seq>`,
 and per incident one row of the `record-heads` custom entity (both manifests), `{seq, hash, guard}`: the last entry's

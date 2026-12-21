@@ -16,7 +16,7 @@ function useCall(run, onChange, fallback) {
   const call = async (name, payload, apply) => {
     setBusy(true);
     setNote(null);
-    const r = await invoke(name, payload).catch(() => null);
+    const r = await invoke(name, { ...payload, shown: run.requestId }).catch(() => null);
     setBusy(false);
     const next = r ? apply(r) : null;
     if (next) onChange((now) => ({ ...(now?.requestId === run.requestId ? now : run), ...next })); // what changed meanwhile stays

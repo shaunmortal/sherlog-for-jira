@@ -93,6 +93,7 @@ async function archive(issueKey, run) {
   await kvs.set(historyKey(issueKey), [slim(runKey(issueKey), run), ...earlier].slice(0, MAX_HISTORY));
 }
 
+export const NOT_QUEUED = 'Sherlog could not start this investigation just now. Try again in a minute.';
 const NOT_ON_INCIDENTS = 'Demos never run on a real incident, so its record stays clean. Try it on a demo incident '
   + 'instead: Create a demo incident, in Apps → Sherlog.';
 
@@ -133,7 +134,13 @@ export async function start(issueKey, cloudId, request, by) {
   const queued = { phase: 'queued', kind: clean.kind, requestId, by, startedAt: Date.now(), updatedAt: Date.now(),
     ...(clean.demoStore ? { demo: true } : {}) };
   await saveRun(issueKey, queued);
-  await queue.push({ body: { issueKey, cloudId, requestId, request: clean }, concurrency: { key: issueKey, limit: 1 } });
+  try {
+    await queue.push({ body: { issueKey, cloudId, requestId, request: clean }, concurrency: { key: issueKey, limit: 1 } });
+  } catch (err) { // left as queued, a run nobody will do would hold this work item for STALE_MS
+    console.error('sherlog run not queued', issueKey, err);
+    await saveRun(issueKey, { ...queued, phase: 'failed', error: NOT_QUEUED, updatedAt: Date.now() });
+    throw new SherlogError(NOT_QUEUED);
+  }
   await note(issueKey, 'investigation-started', { kind: clean.kind, by, requestId });
   return queued;
 }

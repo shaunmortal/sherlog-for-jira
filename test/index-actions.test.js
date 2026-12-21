@@ -138,6 +138,7 @@ test('Rovo starts the sample investigation once, and says why when it cannot sta
 
 test('Rovo investigates from monitoring only with a store connected, the last 10 minutes when no start is given', async (t) => {
   t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'error', () => {}); // the queue's refusal is logged
   answering();
   assert.match(await index.monitoringAction({ issueKey: 'INC-1' }, { cloudId: 'c1' }), /^Connect your monitoring first/);
   store.set('source', { url: 'https://prom.example.com', auto: true });
@@ -146,7 +147,9 @@ test('Rovo investigates from monitoring only with a store connected, the last 10
   assert.ok(Math.abs(pushed[0].body.request.end - Date.now() / 1000) < 5);
   assert.equal(await index.monitoringAction({ issueKey: 'INC-1' }, { cloudId: 'c1' }), 'Sherlog is already working on this issue.');
   queueDown = true;
-  assert.equal(await index.monitoringAction({ issueKey: 'INC-2' }, { cloudId: 'c1' }), 'The queue is unavailable.');
+  // the queue's own words stay in the log; the person is told in plain ones, and the run is not left in the queue
+  assert.equal(await index.monitoringAction({ issueKey: 'INC-2' }, { cloudId: 'c1' }), 'Sherlog could not start this investigation just now. Try again in a minute.');
+  assert.equal(store.get('run:INC-2').phase, 'failed');
   assert.equal(pushed.length, 1);
 });
 

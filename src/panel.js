@@ -13,7 +13,7 @@ import { seenBefore } from './seen-before.js';
 import { graphDeployOf } from './teamwork-graph.js';
 import { SherlogError } from './sherlog.js';
 import { noEgress } from './edition.js';
-import { forEditors, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
+import { forEditors, forShownRun, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
 
 /** The issue's JSON attachments small enough to investigate (sherlog-incident/1 documents). */
 async function jsonAttachments(issueKey) {
@@ -53,7 +53,7 @@ export function definePanel(resolver) {
     const fields = await typeAndLabels(issueKeyOf(context));
     return { real: isRealIncident(fields), practice: isPractice(fields) };
   });
-  resolver.define('feedback', forEditors('refused', async ({ payload, context }) => {
+  resolver.define('feedback', forShownRun('refused', async ({ payload, context }) => {
     const issueKey = issueKeyOf(context);
     const run = await readRun(issueKey);
     try {
@@ -64,7 +64,7 @@ export function definePanel(resolver) {
       return { refused: err.message };
     }
   }));
-  resolver.define('verifyFix', forEditors('error', async ({ context }) => {
+  resolver.define('verifyFix', forShownRun('error', async ({ context }) => {
     try {
       return await verifyFix(issueKeyOf(context));
     } catch (err) {
@@ -82,7 +82,7 @@ export function definePanel(resolver) {
     }
   });
   // `next`: the request after a rollback that did not stop the outage; `wrongFirst`: a demo incident's wrong one, on purpose
-  resolver.define('rollback', forEditors('error', async ({ payload, context }) => {
+  resolver.define('rollback', forShownRun('error', async ({ payload, context }) => {
     try {
       return await requestRollback(issueKeyOf(context), context.cloudId, { next: payload?.next === true, wrongFirst: payload?.wrongFirst === true });
     } catch (err) {
@@ -99,5 +99,5 @@ export function definePanel(resolver) {
   // as they open the panel, never stored (src/teamwork-graph.js); null when there is none to show
   resolver.define('graphDeploy', async ({ context }) => graphDeployOf(await readRun(issueKeyOf(context)), context.cloudId));
   resolver.define('spaces', async () => listSpaces());
-  resolver.define('pir', forEditors('error', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId)));
+  resolver.define('pir', forShownRun('error', async ({ payload, context }) => writeReview(issueKeyOf(context), payload?.spaceId)));
 }

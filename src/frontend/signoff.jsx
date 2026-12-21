@@ -38,7 +38,7 @@ export function SignOff({ run, children = null }) {
   const send = async () => {
     setBusy(true);
     setNote(null);
-    const r = await invoke('signoff', { reason }).catch(() => null);
+    const r = await invoke('signoff', { reason, shown: run.requestId }).catch(() => null);
     setBusy(false);
     if (r?.signoff) setSignoff(r.signoff);
     else setNote(r?.error || 'The sign-off could not be saved. Try again in a minute.');

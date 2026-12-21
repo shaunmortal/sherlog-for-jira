@@ -20,6 +20,8 @@ const SIGNER_UNKNOWN = { result: false, errorMessage: 'Sherlog cannot tell who s
 export const signoffKey = (issueKey) => `signoff:${issueKey}`;
 /** Where the validator keeps the run (its requestId) it last refused to resolve this work item on. */
 export const gateRefusedKey = (issueKey) => `gate-refused:${issueKey}`;
+/** The gate's last decision kept in the incident's record, so the same one is not kept again. */
+export const gateNotedKey = (issueKey) => `gate-noted:${issueKey}`;
 
 /** The gate's stricter mode, from the settings a Jira admin keeps (src/settings.js), each part off unless turned on:
     `failsClosed`, refuse when Sherlog's records cannot be read; `separate`, a sign-off counts only when someone else

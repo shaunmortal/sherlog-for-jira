@@ -450,7 +450,7 @@ test('a person says Sherlog was wrong and names the real cause; the panel then s
   assert.deepEqual(panel.options('What was the real cause?'), ['cache', 'cart', 'checkout', 'frontend', 'Something else']);
   await panel.choose('What was the real cause?', 'cart');
   await panel.click('Save');
-  assert.deepEqual(calls.find((c) => c.key === 'feedback').payload, { right: false, cause: 'cart' });
+  assert.deepEqual(calls.find((c) => c.key === 'feedback').payload, { right: false, cause: 'cart', shown: DONE.requestId });
   assert.match(panel.text(), /^The team marked this verdict wrong: the real cause was cart\.$/m);
   assert.ok(!panel.headings().includes('Was Sherlog right?'));
 });

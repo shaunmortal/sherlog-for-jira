@@ -184,7 +184,7 @@ test('after a rollback that did not stop the outage, one click files the next re
     verifyFix: { fixCheck: { ...fixCheck(true), service: 'ledger', tried: ['payment'], named: 'payment' } } });
   const step = await show(NextStep, { ...REQUESTED, fixCheck: failed });
   await step.click('Request a rollback of ledger');
-  assert.deepEqual(calls.find((c) => c.key === 'rollback').payload, { next: true });
+  assert.deepEqual(calls.find((c) => c.key === 'rollback').payload, { next: true, shown: REQUESTED.requestId });
   assert.deepEqual(step.messages(), []); // the first rollback's check is no longer this incident's fix check
   assert.deepEqual(step.decision(), [...LINE, 'Verify the fix']);
   assert.match(step.text(), /^Rolled back first: payment \(OPS-42\)\. The outage went on\.$/m);
@@ -221,7 +221,7 @@ test("a demo incident's replayed wrong rollback can be filed for real, to follow
   assert.ok(step.buttons().includes(FILE));
   assert.match(step.text(), /Files this wrong rollback on the demo incident, to follow the loop: the fix check, where to look next, and the next request\./);
   await step.click(FILE);
-  assert.deepEqual(calls.find((c) => c.key === 'rollback').payload, { wrongFirst: true });
+  assert.deepEqual(calls.find((c) => c.key === 'rollback').payload, { wrongFirst: true, shown: FROM_MONITORING.requestId });
   assert.deepEqual(step.messages(), []); // the replay's message goes: the rollback is the incident's own now
   assert.deepEqual(step.decision(), [...LINE, 'Verify the fix']);
   assert.match(step.text(), /^Rollback of checkout requested: OPS-42, linked to this incident\.$/m);
@@ -267,7 +267,7 @@ test('the review is written in the Confluence space the person picks, then linke
   assert.equal(step.all('Select')[0].props.value.label, 'Operations (OPS)');
   assert.ok(!step.text().includes(PICK_FIRST), 'nothing to explain once a space is picked');
   await step.click('Write the review');
-  assert.deepEqual(calls.find((c) => c.key === 'pir').payload, { spaceId: '98305' });
+  assert.deepEqual(calls.find((c) => c.key === 'pir').payload, { spaceId: '98305', shown: FROM_MONITORING.requestId });
   assert.deepEqual(step.decision(), LINE); // nothing left to do: the line keeps the verdict, with no button
   assert.deepEqual(step.primaries(), []);
   const [review] = step.all('Link');
@@ -282,7 +282,7 @@ test("the space this site's last review went to is picked already, so the review
   assert.ok(!step.isDisabled('Write the review'));
   assert.ok(!step.text().includes(PICK_FIRST));
   await step.click('Write the review');
-  assert.deepEqual(calls.find((c) => c.key === 'pir').payload, { spaceId: '131073' });
+  assert.deepEqual(calls.find((c) => c.key === 'pir').payload, { spaceId: '131073', shown: DONE.requestId });
 });
 
 test('the only space there is is picked already; a last space the person cannot see is not', async () => {
@@ -335,7 +335,7 @@ test('while resolving waits on the fix check, a person can sign off instead, wit
   await signOff.type('Why resolve without it?', reason);
   assert.ok(!signOff.isDisabled('Sign off'));
   await signOff.click('Sign off');
-  assert.deepEqual(calls.find((c) => c.key === 'signoff').payload, { reason });
+  assert.deepEqual(calls.find((c) => c.key === 'signoff').payload, { reason, shown: FROM_MONITORING.requestId });
   assert.deepEqual(signOff.messages(), [{ title: 'Signed off without the fix check', appearance: 'information',
     text: `Ada Lovelace, ${new Date(Date.UTC(2026, 11, 5, 10)).toLocaleString()}: “${reason}”` }]);
 });
