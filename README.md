@@ -1,14 +1,32 @@
 # Sherlog for Jira
 
-**The first minutes of an outage are spent guessing which service broke, from dashboards, while the incident in Jira waits.**
+**Three services are red. Only one of them broke. Sherlog names it, shows the evidence, and checks that the fix worked,
+inside the Jira incident.**
 
-Root causes for incidents, inside Jira. Sherlog names the service that broke, checks every reading it cites in plain
-code, explains why not the others, and checks your fix after the rollback.
+When a service breaks, the services that call it turn red too. Roll back the wrong one and the outage goes on.
+Sherlog reads your monitoring when the incident opens, and has an answer in about a minute.
 
-**[Install on your site (Jira, and Confluence for reviews)](https://developer.atlassian.com/console/install/27e5047a-9679-46af-8c99-575af9dc9a53?signature=AYABeMI7dhTk%2B33pzMzLSfL4gv0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBYNjxjz%2BekxnkpX3xf2FmsQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDDNOPHyj4Ve6KCEKRAIBEIA7lFWUIcRl3KskQuA0E0LhO0zDTmyOIWFrfqkNBpSOrobNtEy0ClQdVdtWP4C5mk%2FoJ3BNyORHperRaeMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGL5zfBJEasHA8ZDT4dMHfbAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMjTRINQzdNGEmXg0vAgEQgDv0sGsu1oTQN2cUCxKlqu7%2FZ7Ia%2FfyapMFNYyxfK8Pe1NCeZaacOK%2BlHoxXDHuKRz%2FDcDIZB%2BkkCWPmmgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaKHqTerC1qBxH6Q2MnAmsUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxbQ%2FD6bfbzUXfMU3gCARCAO4BJP29Z9TLeKVL3Luza0CWeYHN58%2FTe5dEGToSwFMuYVRJ%2FLBsNkwjGDFwC8wBTw1%2FnOzDhJR51%2FAa%2BAgAAAAAMAAAQAAAAAAAAAAAAAAAAAN6E4Gu7LkK2uFiYL87Njvf%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKoNtTCVK%2FCQynKKUcTtcEdy6RDYYZmz8Owjb5eDMpaIxArnkjJo5IyqN2%2FwvhZX4Vr47AjlyNgUNeJPxTvfrweaUg%3D&product=jira&product=confluence)** ·
-**[Try it in 5 minutes](docs/JUDGE_GUIDE.md)**
+**[Install on your site (Jira, and Confluence for reviews)](https://developer.atlassian.com/console/install/27e5047a-9679-46af-8c99-575af9dc9a53?signature=AYABeMI7dhTk%2B33pzMzLSfL4gv0AAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBYNjxjz%2BekxnkpX3xf2FmsQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDDNOPHyj4Ve6KCEKRAIBEIA7lFWUIcRl3KskQuA0E0LhO0zDTmyOIWFrfqkNBpSOrobNtEy0ClQdVdtWP4C5mk%2FoJ3BNyORHperRaeMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGL5zfBJEasHA8ZDT4dMHfbAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMjTRINQzdNGEmXg0vAgEQgDv0sGsu1oTQN2cUCxKlqu7%2FZ7Ia%2FfyapMFNYyxfK8Pe1NCeZaacOK%2BlHoxXDHuKRz%2FDcDIZB%2BkkCWPmmgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAaKHqTerC1qBxH6Q2MnAmsUAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxbQ%2FD6bfbzUXfMU3gCARCAO4BJP29Z9TLeKVL3Luza0CWeYHN58%2FTe5dEGToSwFMuYVRJ%2FLBsNkwjGDFwC8wBTw1%2FnOzDhJR51%2FAa%2BAgAAAAAMAAAQAAAAAAAAAAAAAAAAAN6E4Gu7LkK2uFiYL87Njvf%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKoNtTCVK%2FCQynKKUcTtcEdy6RDYYZmz8Owjb5eDMpaIxArnkjJo5IyqN2%2FwvhZX4Vr47AjlyNgUNeJPxTvfrweaUg%3D&product=jira&product=confluence)** · **[Try it in 5 minutes](docs/JUDGE_GUIDE.md)**
 
-**Contents:** [Try it](#try-it-in-5-minutes) · [The incident loop](#the-incident-loop) ·
+<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident on the published app: Root cause: cache, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; the evidence in one line, 2 of the 9 read-only calls cited for cache and show it abnormal, its memory from about 499 MB when healthy to 784 MB just after the alarm; what the rollback step does; Evidence checked by code and Explains all 3 abnormal services; the deploy of cache 4 minutes before the outage; and the Why tab, which names the outage first (checkout's latency from 143 ms to 172 ms, checkout and cart abnormal as well as cache) before why cache"></p>
+<p align="center"><sub>The published app on a Jira site: a demo incident from the demo store, with an earlier incident on the same site that had the same root cause</sub></p>
+
+| On 252 benchmark outages, from metrics and the call graph, as this app reads them | True cause ranked first | Named a wrong service on its own |
+|---|---:|---:|
+| A rule without AI, same inputs | 84.5% | 39 times |
+| **Sherlog** | **88.1%** | **6 times** |
+
+Sherlog answered 212 of them on its own and got 206 right; the other 40 it handed to a person, with its first suspect.
+The gap in the first column alone could be chance (p = 0.064). The second column is the reason to use it.
+
+1. **It names the service that broke**, and the deploy to roll back. Plain code checks every reading it cites.
+2. **It says why not the others**, or that it is not sure, and hands the incident to a person.
+3. **It files the rollback request.** It never changes your systems.
+4. **It checks the fix** by reading the monitoring again, then writes the review in Confluence.
+
+It investigates on Atlassian-hosted Claude, and reads Prometheus-compatible stores or Datadog, with Grafana Loki for logs.
+
+**Contents:** [Try it](#try-it-in-5-minutes) · [At a glance](#at-a-glance) · [The incident loop](#the-incident-loop) ·
 [How accurate is it](#how-accurate-is-it) · [Who it is for](#who-it-is-for-and-what-it-costs) ·
 [Where your data goes](#where-your-data-goes) · [Forge-only edition](#forge-only-edition-runs-on-atlassian) ·
 [Connect your monitoring](#connect-your-monitoring) ·
@@ -17,29 +35,28 @@ code, explains why not the others, and checks your fix after the rollback.
 **Docs:** [Judge guide](docs/JUDGE_GUIDE.md) · [Accuracy in full](docs/ACCURACY.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Setup on your own site](docs/SETUP.md)
 
-| At a glance | |
-|---|---|
-| **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
-| **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
-| **What is measured** | On 252 held-out benchmark outages (faults injected into running microservice systems), the true cause first in 92.5% with logs by the Python engine of record; as this app reads your monitoring, 88.1% from metrics alone with the call graph and 89.7% with Loki's logs, against 84.5% for a no-AI rule. From metrics alone it named a wrong service on its own 6 times in 252, the rule 39. CI recomputes every figure from the committed records. |
-| **Editions** | **Full:** reads your Prometheus-compatible store or Datadog, and Grafana Loki if you add it, from Atlassian's servers, at addresses your Jira admin approves. **Forge-only, no egress:** a separate app that fetches nothing over the internet; incidents come in through its alert intake, from Alertmanager, Grafana alerting or a script inside your network, and `forge eligibility` reported its production version eligible for Runs on Atlassian ([record](docs/eligibility/2026-12-05-production.txt)). Both investigate your data inside Atlassian, on Atlassian-hosted Claude. |
-
-<p align="center"><img src="docs/screenshots/verdict.png" width="640" alt="The Sherlog panel on a demo incident on the published app: Root cause: cache, deployed 4 minutes before the outage began; a Very likely lozenge and one button, Request a rollback; the evidence in one line, 2 of the 9 read-only calls cited for cache and show it abnormal, its memory from about 499 MB when healthy to 784 MB just after the alarm; what the rollback step does; Evidence checked by code and Explains all 3 abnormal services; the deploy of cache 4 minutes before the outage; and the Why tab, which names the outage first (checkout's latency from 143 ms to 172 ms, checkout and cart abnormal as well as cache) before why cache"></p>
-<p align="center"><sub>The published app on a Jira site: a demo incident from the demo store, with an earlier incident on the same site that had the same root cause</sub></p>
-
 ## Try it in 5 minutes
 
 No outage of your own is needed, and nothing of yours is touched.
 
 1. Install from the link above on any Jira site.
 2. Open **Apps → Sherlog**, pick a project and click **Create a demo incident**.
-3. After about a minute, open the incident and its **Sherlog** panel: **Root cause: checkout, deployed 4 minutes before
-   the outage began** (the service changes with the hour), and one button, **Request a rollback**.
+3. After about a minute, open the incident and its **Sherlog** panel: **Root cause: cache, deployed 4 minutes before
+   the outage began** (the service changes with the hour), what it slowed, and one button, **Request a rollback**.
 4. Click **Request a rollback**, then **Verify the fix**, then **Write the review** (in the Confluence space the site
    used last, picked already, or one you pick).
 
 Every step, what you should see at each, where each claim's evidence lives and how to check the figures yourself:
 **[docs/JUDGE_GUIDE.md](docs/JUDGE_GUIDE.md)**.
+
+## At a glance
+
+| | |
+|---|---|
+| **What it does** | When an Incident is opened in Jira, it names the service that broke, with every cited tool call checked in plain code (or hands the incident to a person), then files the rollback request and checks the fix. |
+| **Who pays, and why** | The platform or SRE lead who owns the incident process, from the Jira apps budget: the verdict, rollback, fix check and review become Jira and Confluence records, no new vendor holds the telemetry, and an investigation's model calls cost a mean $0.032. |
+| **What is measured** | On 252 held-out benchmark outages (faults injected into running microservice systems), the true cause first in 92.5% with logs by the Python engine of record; as this app reads your monitoring, 88.1% from metrics alone with the call graph and 89.7% with Loki's logs, against 84.5% for a no-AI rule. From metrics alone it named a wrong service on its own 6 times in 252, the rule 39. CI recomputes every figure from the committed records. |
+| **Editions** | **Full:** reads your Prometheus-compatible store or Datadog, and Grafana Loki if you add it, from Atlassian's servers, at addresses your Jira admin approves. **Forge-only, no egress:** a separate app that fetches nothing over the internet; incidents come in through its alert intake, from Alertmanager, Grafana alerting or a script inside your network, and `forge eligibility` reported its production version eligible for Runs on Atlassian ([record](docs/eligibility/2026-12-05-production.txt)). Both investigate your data inside Atlassian, on Atlassian-hosted Claude. |
 
 ## The incident loop
 
