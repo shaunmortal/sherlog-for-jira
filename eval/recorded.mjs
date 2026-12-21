@@ -19,8 +19,15 @@ export const fixture = (name) => JSON.parse(read(`./fixtures/${name}`));
 export const records = (name) => read(`./records/${name}`).trim().split('\n').map((line) => JSON.parse(line));
 
 /** The verifier became stricter after these runs were recorded: a get_dependencies call then vouched for every
-    abnormal neighbour too, and now only for the service it was asked about. Nothing else about a call may differ. */
-const showsNow = (call) => (call.name === 'get_dependencies' ? call.shows.filter((s) => s === call.args.service) : call.shows);
+    abnormal neighbour too, and now only for the service it was asked about; a get_logs call then counted lines
+    written in the healthy minutes, and where that made it show more, the record says what it shows `now`. Nothing
+    else about a call may differ. */
+function showsNow(call) {
+  if (call.name === 'get_dependencies') return call.shows.filter((s) => s === call.args.service);
+  if (call.now === undefined) return call.shows;
+  assert.ok(call.name === 'get_logs' && call.now.every((s) => call.shows.includes(s)), `${call.id}: only a logs call may show less now, and never more`);
+  return call.now;
+}
 
 // one Incident per document for the call-by-call check: reading it is the costly part, and no tool changes it
 const incidents = new WeakMap();

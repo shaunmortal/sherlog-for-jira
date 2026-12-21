@@ -67,6 +67,21 @@ the no-AI rankings, the first look and "nothing stands out" read metrics only. C
 ([`test/eval-app-logs.test.js`](../test/eval-app-logs.test.js)): the app reads the engine's own log lines up to the
 moment Claude's tools read to, so its logs tool answers as on the engine's documents.
 
+**What a log line proves: a defect found and fixed in December 2026.** The verifier accepts a suspect when a call
+cited for it shows it abnormal. A metric is judged against its healthy minutes; a logs call was not: any two warning
+or error lines among a service's newest 12 showed it abnormal, whenever they were written. Measured on the 252
+outages, with a logs call on every service: that showed a service that was no cause in 99 outages (189 services), by
+the warnings it writes every day, and the true cause in 24. Now the lines must be written after the healthy minutes
+and more often than twice the service's healthy rate: a service that is no cause in 20 outages (29 services, each
+warning more than usual), the true cause in 7 of the 28 where it wrote any. So everyday warnings no longer stand in
+for evidence, and a cause that only kept warning as it always does is not proven by its log. Every recorded run that
+keeps its tool calls was replayed under the new rule, at no cost: the 252 behind the 92.5%, RE3's 81 and the
+simulator's 1,100 give the same answers and hand-overs (35, 8 and 320 of their logs calls show less; 15 of the
+simulator's later suspects are no longer accepted, none a first suspect). The 89.7% above was measured before the rule and its records keep no tool
+calls, so it could not be replayed: the rule only withdraws log evidence, never adds any. Checked in
+[`test/eval-app-logs.test.js`](../test/eval-app-logs.test.js) (`logsChange` in
+[`eval/app-path.mjs`](../eval/app-path.mjs)).
+
 ## Read from Datadog
 
 Every figure here was measured on the Prometheus path: the benchmark outages served from a Prometheus-shaped store,

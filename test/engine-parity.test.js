@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readDoc, zscoreRanking } from '../src/engine/incident.js';
-import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, ANSWER_CONFIDENCE, EVIDENCE_Z, MAX_TOOL_ROUNDS } from '../src/engine/tools.js';
+import { alertText, buildVerdict, runTool, systemPrompt, toolsFor, ANSWER_CONFIDENCE, EVIDENCE_Z, LOG_LINES_SHOWN, LOG_RATE_RISE, MAX_TOOL_ROUNDS } from '../src/engine/tools.js';
 import { fetchDocument } from '../src/engine/prometheus.js';
 import { PATTERNS, blameable, plain, reason, report, views, warning } from '../src/engine/shield.js';
 import { blastRadius, graphRanking, handoffReason, hasBaseline, stillAbnormal, updateFlags, whyNot } from '../src/engine/checks.js';
@@ -106,3 +106,35 @@ for (const [name, store] of Object.entries(fixtures.stores)) {
     readDoc(doc); // and it is accepted as an upload is
   });
 }
+
+// The engine of record's own test, line for line (test_core.py, test_log_lines_are_evidence_only_against_the_healthy_baseline).
+test('a log shows a service abnormal only against its healthy minutes: two lines after them, and more often than everyday', () => {
+  const doc = (ticks) => ({ format: 'sherlog-incident/1', tick_seconds: 5, calls: { api: ['db'], db: [] }, metrics: ['qps'],
+    series: { api: { qps: Array(120).fill(100) }, db: { qps: Array.from({ length: 120 }, (_, t) => (t < 60 ? 100 : 900)) } },
+    logs: ticks.toSorted((a, b) => a - b).map((tick) => ({ tick, service: 'db', level: 'WARN', text: 'pool at 60% capacity' })) });
+  const shows = (...ticks) => [...runTool(readDoc(doc(ticks)), 'get_logs', { service: 'db' }, 'c1').shows];
+  const range = (from, to, step = 1) => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
+  const { baselineEnd: end, now } = readDoc(doc([]));
+  const outage = now - end + 1;
+
+  assert.deepEqual(shows(3, 9), []);
+  assert.deepEqual(shows(end - 1, now), []); // one line of the outage's minutes is not two
+  assert.deepEqual(shows(end, now), ['db']);
+  // the same warning at its everyday rate, before and through the outage, is not the outage
+  const everyday = range(0, now + 1, 3);
+  assert.ok(everyday.filter((t) => t >= end).length >= 2);
+  assert.deepEqual(shows(...everyday), []);
+  // twenty healthy warnings: up to twice that rate in the outage's minutes is still everyday, one line more is not
+  const healthy = range(0, end, end / 20);
+  const most = Math.floor((LOG_RATE_RISE * healthy.length * outage) / end);
+  assert.ok(most >= 2 && most < LOG_LINES_SHOWN && end + most <= now, `${most} of ${outage}`);
+  assert.deepEqual(shows(...healthy, ...range(end, end + most)), []);
+  assert.deepEqual(shows(...healthy, ...range(end, end + most + 1)), ['db']);
+});
+
+test('a service named like something every object has is counted like any other', () => {
+  const doc = { format: 'sherlog-incident/1', tick_seconds: 5, calls: { constructor: ['db'], db: [] }, metrics: ['qps'],
+    series: { constructor: { qps: Array.from({ length: 120 }, (_, t) => (t < 60 ? 100 : 900)) }, db: { qps: Array(120).fill(100) } },
+    logs: [3, 61, 62].map((tick) => ({ tick, service: 'constructor', level: 'WARN', text: 'pool exhausted' })) };
+  assert.deepEqual([...runTool(readDoc(doc), 'get_logs', { service: 'constructor' }, 'c1').shows], ['constructor']);
+});

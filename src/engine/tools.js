@@ -8,6 +8,7 @@ export const MAX_TOOL_ROUNDS = 8;
 export const MAX_SUSPECTS = 5;
 export const EVIDENCE_Z = 3.0;
 const EVIDENCE_LOG_LINES = 2;
+export const LOG_RATE_RISE = 2;
 export const ANSWER_CONFIDENCE = 0.8;
 const TOP_ANOMALIES_SHOWN = 8;
 export const LOG_LINES_SHOWN = 12;
@@ -124,10 +125,24 @@ function getLogs(inc, { service: s }) {
   const minutes = Math.floor(((inc.now + 1) * TICK_SECONDS) / 60);
   const head = `${loud.length} WARN/ERROR and ${seen.length - loud.length} INFO lines in the last ${minutes} min; newest ${shown.length}:`;
   let body = shown.map((line) => `${at(inc, line.tick)} ${line.level} ${line.text}`).join('\n') || '(no warnings or errors)';
-  const counts = {};
-  for (const line of shown) if (line.text !== MARK) counts[line.about] = (counts[line.about] ?? 0) + 1; // a removed line is never evidence
   if (inc.root === null && shown.length) body = `${LOGS_FENCE[0]}\n${body}\n${LOGS_FENCE[1]}`;
-  return [`${head}\n${body}`, Object.keys(counts).filter((svc) => counts[svc] >= EVIDENCE_LOG_LINES)];
+  return [`${head}\n${body}`, logsShow(inc, loud, shown)];
+}
+
+/** The services these lines show abnormal: named by enough of the shown lines written after the healthy minutes, and
+    more often since then than everyday. Like a metric, a log is judged against its own healthy baseline: a service
+    that warns all day is not shown abnormal by warning. A removed line is never evidence. */
+function logsShow(inc, loud, shown) {
+  const about = (lines, when) => {
+    const counts = Object.create(null); // a service may be named "constructor": no count may come from the object itself
+    for (const line of lines) if (line.text !== MARK && when(line.tick)) counts[line.about] = (counts[line.about] ?? 0) + 1;
+    return counts;
+  };
+  const [since, healthy] = [about(loud, (t) => t >= inc.baselineEnd), about(loud, (t) => t < inc.baselineEnd)];
+  const seen = about(shown, (t) => t >= inc.baselineEnd);
+  const outage = inc.now - inc.baselineEnd + 1; // ticks, as the healthy minutes are inc.baselineEnd of them
+  return Object.keys(seen).filter((svc) => seen[svc] >= EVIDENCE_LOG_LINES
+    && since[svc] * inc.baselineEnd > LOG_RATE_RISE * (healthy[svc] ?? 0) * outage);
 }
 
 function getDependencies(inc, { service: s }) {

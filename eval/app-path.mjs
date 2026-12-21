@@ -7,7 +7,8 @@ import { WINDOW_TICKS, TICK_SECONDS, readDoc, zscoreRanking } from '../src/engin
 import { fetchDocument } from '../src/engine/prometheus.js';
 import { investigateAuto } from '../src/engine/agent.js';
 import { graphRanking } from '../src/engine/checks.js';
-import { runTool } from '../src/engine/tools.js';
+import { LOG_LINES_SHOWN, runTool } from '../src/engine/tools.js';
+import { MARK } from '../src/engine/shield.js';
 import { firstLookOf } from '../src/evidence.js';
 import { nothingStandsOut } from '../src/nothing-stands-out.js';
 import { withLogs } from '../src/run.js';
@@ -66,18 +67,31 @@ export async function appIncident(doc, graph = true, logs = false) {
 const noAi = (inc) => (inc.alarm === null ? null
   : { zscore: zscoreRanking(inc), graph: graphRanking(inc), firstLook: firstLookOf(inc), nothing: nothingStandsOut(inc) });
 
+/** The services a get_logs call on `service` showed abnormal when the committed runs were recorded: any two WARN or
+    ERROR lines about one among the service's newest LOG_LINES_SHOWN, whenever written. Today's rule
+    (src/engine/tools.js logsShow) holds them to the service's healthy minutes, as a metric is. */
+export function showedThen(inc, service) {
+  const shown = inc.logs.filter((l) => l.service === service && l.tick <= inc.now && l.level !== 'INFO').slice(-LOG_LINES_SHOWN);
+  const about = Object.groupBy(shown.filter((l) => l.text !== MARK), (l) => l.about);
+  return Object.keys(about).filter((s) => about[s].length >= 2);
+}
+
 /** What reading the logs changes before Claude is asked, case by case (with the call graph), at no cost: the lines
     read up to the cut-off, whether a true cause (`causesOf(id)`) wrote any, whether a get_logs call on any service
-    would show a true cause abnormal (so the verifier could accept it from logs), and whether anything decided without
-    AI moved. */
+    would show a true cause abnormal (so the verifier could accept it from logs), how many services that are no cause
+    such calls would show abnormal, both also under the rule of the recordings' day (`showedThen`), and whether
+    anything decided without AI moved. */
 export async function logsChange(ids, docOf, causesOf) {
   const rows = [];
   for (const id of ids) {
     const [without, read] = [await appIncident(docOf(id)), await appIncident(docOf(id), true, true)];
     const causes = causesOf(id);
-    const shows = read.alarm === null ? [] : read.services.flatMap((s) => runTool(read, 'get_logs', { service: s }, 'c1').shows);
+    const asked = (showsOf) => (read.alarm === null ? [] : [...new Set(read.services.flatMap(showsOf))]);
+    const [shows, then] = [asked((s) => [...runTool(read, 'get_logs', { service: s }, 'c1').shows]), asked((s) => showedThen(read, s))];
+    const others = (shown) => shown.filter((s) => !causes.includes(s)).length;
     rows.push({ id, lines: read.logs.length, causeWrote: read.logs.some((l) => causes.includes(l.service)),
-      causeShown: causes.some((s) => shows.includes(s)), moved: !isDeepStrictEqual(noAi(without), noAi(read)) });
+      causeShown: causes.some((s) => shows.includes(s)), causeShownThen: causes.some((s) => then.includes(s)),
+      othersShown: others(shows), othersShownThen: others(then), moved: !isDeepStrictEqual(noAi(without), noAi(read)) });
   }
   return rows;
 }

@@ -4,6 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { replay } from '../eval/replay.mjs';
+import { showedThen } from '../eval/app-path.mjs';
+import { readDoc } from '../src/engine/incident.js';
+import { runTool } from '../src/engine/tools.js';
 import { load } from '../eval/score.mjs';
 import { re2Docs } from '../eval/re2-docs.mjs';
 
@@ -24,6 +27,22 @@ function stricterOnly(record, now, recorded) {
 test('every recorded real outage has its telemetry committed, and nothing else is', () => {
   assert.equal(records.length, RECORDED_OUTAGES);
   assert.deepEqual(Object.keys(docs).sort(), records.map((r) => r.case_id).sort());
+});
+
+test('of the 639 logs calls those runs made, 35 show less now that a log is held to the healthy minutes, and none shows more', () => {
+  let [calls, less] = [0, 0];
+  for (const record of records) {
+    const inc = readDoc(structuredClone(docs[record.case_id]));
+    for (const t of record.tools.filter((call) => call.name === 'get_logs')) {
+      const now = [...runTool(inc, 'get_logs', t.args, t.id).shows];
+      // the rule of the recording's day gives what the call showed then; today's never adds to it
+      assert.deepEqual(showedThen(inc, t.args.service).sort(), [...t.shows].sort(), `${record.case_id} ${t.id}`);
+      assert.ok(now.every((s) => t.shows.includes(s)), `${record.case_id} ${t.id} shows more now`);
+      calls += 1;
+      less += now.length < t.shows.length;
+    }
+  }
+  assert.deepEqual([calls, less], [639, 35]);
 });
 
 for (const record of records) {

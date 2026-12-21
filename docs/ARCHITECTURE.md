@@ -124,6 +124,11 @@ between that text and a verdict ([`src/engine/shield.js`](../src/engine/shield.j
 - **Where a line may point.** A real log line that names another service names one its writer calls, directly or
   through others, or one no traced call reaches (a database, a queue). A line naming any other service implicates
   only its writer, so text that gets into one service's log cannot make an unrelated service look abnormal.
+- **When lines count.** A logs call shows a service abnormal only against its own healthy minutes, as a metric is
+  judged: two warnings or errors about it among the lines shown, written after the healthy minutes, and more often
+  since then than twice its everyday rate. A service that warns all day is not shown abnormal by warning
+  ([measured on 252 real outages](ACCURACY.md#from-your-monitoring-with-lokis-logs)). The rows below were measured
+  before this rule.
 
 **Measured** (the engine of record's records; the port is held to it by the parity fixtures):
 

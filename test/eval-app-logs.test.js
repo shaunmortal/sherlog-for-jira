@@ -49,12 +49,21 @@ test("Claude's logs tool reads the same on every service the app reads as on the
   assert.equal(agree, 50);
 });
 
-test('reading the logs moves nothing decided without AI on the 60 outages, and is where a true cause wrote lines', async () => {
+test('reading the logs moves nothing decided without AI on the 252 outages; a logs call holds warnings to the healthy minutes, and so shows far fewer services that are no cause', async () => {
   const causes = new Map(truth.map((r) => [r.case_id, r.causes]));
-  const rows = await logsChange(ids, (id) => docs[id], (id) => causes.get(id));
+  const rows = await logsChange(Object.keys(docs), (id) => docs[id], (id) => causes.get(id));
+  const count = (list, key) => list.filter((r) => r[key]).length;
+  const sum = (list, key) => list.reduce((n, r) => n + r[key], 0);
   assert.deepEqual(rows.filter((r) => r.moved), []);
-  assert.deepEqual([rows.filter((r) => r.causeWrote).length, rows.filter((r) => r.causeShown).length], [8, 7]);
-  assert.equal(rows.reduce((n, r) => n + r.lines, 0), 7480);
+  // a true cause wrote warnings in 28; a logs call showed it abnormal in 24 under the rule of the recordings' day,
+  // and shows it in the 7 where it warned more than twice as often as in its healthy minutes
+  assert.deepEqual([count(rows, 'causeWrote'), count(rows, 'causeShownThen'), count(rows, 'causeShown')], [28, 24, 7]);
+  // and a service that is no cause: 189 of them over 99 outages then, by their everyday warnings; 29 over 20 now
+  assert.deepEqual({ then: [sum(rows, 'othersShownThen'), count(rows, 'othersShownThen')], now: [sum(rows, 'othersShown'), count(rows, 'othersShown')] },
+    { then: [189, 99], now: [29, 20] });
+  const sample = rows.filter((r) => ids.includes(r.id));
+  assert.deepEqual([count(sample, 'causeWrote'), count(sample, 'causeShownThen'), count(sample, 'causeShown')], [8, 7, 2]);
+  assert.deepEqual([sum(rows, 'lines'), sum(sample, 'lines')], [30867, 7480]);
 });
 
 test('a run that failed with no answer is set aside to run again, never scored as a verdict', () => {
