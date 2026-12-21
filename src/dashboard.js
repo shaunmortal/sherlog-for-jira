@@ -3,11 +3,16 @@
 
 import { sureWords } from './calibration.js';
 import { needsFixCheck } from './gate.js';
+import { unproven } from './frontend/verdict-words.js';
 
 const LAB = new Set(['drill', 'moriarty']);
 
 /** The run's root cause: the answer, else the first suspect. */
 export const rootOf = (run) => run.verdict?.answer ?? run.verdict?.causes?.[0]?.service ?? null;
+
+/** The same, to count as a root cause or to match with other incidents: null for a first suspect whose evidence failed
+    the code check. (It is still judged, right or wrong, with the rest: judgementOf.) */
+export const provenRootOf = (run) => (unproven(run) ? null : rootOf(run));
 
 /** Which incidents a run is compared with: the team's own (from a file or their monitoring), or the demo store's
     simulated shop. A sample or a lab drill is no incident of the team's, so it has no memory. */
@@ -33,7 +38,7 @@ export function slim(key, run) {
     metric: root ? rootMetric(run, root) : null,
     fault: run.fault ?? null, demo: !!run.demo, updatedAt: run.updatedAt ?? 0, pirUrl: run.pirUrl ?? null, feedback: run.feedback ?? null,
     verdict: run.verdict ? { answer: v.answer ?? null, escalation: v.escalation ?? null, ...(v.nothing ? { nothing: true } : {}),
-      causes: top ? [{ service: top.service, confidence: top.confidence ?? null }] : [] } : null,
+      causes: top ? [{ service: top.service, confidence: top.confidence ?? null, ...(unproven(run) ? { verified: false } : {}) }] : [] } : null,
     rollback: run.rollback ? { service: run.rollback.service, proves: !!run.rollback.proves } : null,
     duel: run.duel?.score ? { score: run.duel.score } : null,
     truth: run.truth ? { root: run.truth.root, aiRight: !!run.truth.aiRight } : null,
@@ -204,7 +209,7 @@ export function gadgetOf(runs) {
     "Seen before" (src/seen-before.js): how many times, and how often a fix check found the fix cleared it. */
 export function repeatCulprits(runs) {
   const groups = new Map();
-  for (const r of runs.filter((x) => x.phase === 'done' && worldOf(x) && rootOf(x))) {
+  for (const r of runs.filter((x) => x.phase === 'done' && worldOf(x) && provenRootOf(x))) {
     const key = `${worldOf(r)} ${rootOf(r)}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }

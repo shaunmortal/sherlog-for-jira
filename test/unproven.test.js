@@ -3,8 +3,10 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { HANDED, PANEL_OPENS, answer, openPage } from './ui-render.js';
-import { headline, toAdf, toText } from '../src/report.js';
-import { RULES_FIRST, UNPROVEN_RECORD, decisionOf, glanceLine, rulesInstead, sureFor } from '../src/frontend/verdict-words.js';
+import { culpritLine, judgementOf, repeatCulprits, slim } from '../src/dashboard.js';
+import { headline, toAdf, toPirAdf, toText } from '../src/report.js';
+import { matchesOf } from '../src/seen-before.js';
+import { RULES_FIRST, UNPROVEN_RECORD, callsLine, decisionOf, glanceLine, rulesInstead, sureFor } from '../src/frontend/verdict-words.js';
 import { summarizeVerdict } from '../src/run.js';
 
 const FAILED_CHECK = 'top suspect failed verification (none of c1 shows email abnormal)';
@@ -44,6 +46,30 @@ test('plain rules that name the same service, or none, or an answer that stands,
   assert.equal(sureFor(RUN, 0.5), 'unsure');
   assert.equal(sureFor(RUN, 0.8), 'not proven');
   assert.equal(sureFor({ ...RUN, verdict: { ...verdict, causes: [{ ...CAUSE, verified: true }] } }, 0.99), 'very likely');
+});
+
+test("its reason is called Claude's claim in the comment, in Rovo and in the review, never the why", () => {
+  for (const said of [words(toAdf(RUN)), toText(RUN), words(toPirAdf(RUN, { key: 'INC-1', summary: 'Slow' }))]) {
+    assert.ok(said.includes('What Claude claimed of email, not proven: email broke first'), said);
+    assert.doesNotMatch(said, /Why: /);
+  }
+});
+
+test('it is no root cause to count or to match with other incidents, but it is judged with the rest', () => {
+  const at = (key, updatedAt, run) => slim(`run:${key}`, { ...run, phase: 'done', updatedAt });
+  const proven = { ...RUN, verdict: { ...verdict, causes: [{ ...CAUSE, verified: true }] } };
+  assert.deepEqual(repeatCulprits([at('INC-1', 1, RUN), at('INC-2', 2, RUN)]), []);
+  assert.deepEqual(matchesOf(at('INC-3', 3, RUN), [at('INC-1', 1, proven)]), []);
+  assert.deepEqual(matchesOf(at('INC-3', 3, proven), [at('INC-1', 1, RUN)]), []);
+  assert.equal(matchesOf(at('INC-3', 3, proven), [at('INC-1', 1, proven)]).length, 1);
+  assert.match(culpritLine(repeatCulprits([at('INC-1', 1, proven), at('INC-2', 2, proven)])[0]), /^email.*: root cause of 2 incidents/);
+  assert.deepEqual(judgementOf(at('INC-1', 1, { ...RUN, feedback: { right: false } })), { by: 'team', right: false });
+});
+
+test('the calls a failed check names are not counted as showing the suspect abnormal', () => {
+  const trail = [['c1', 'cache'], ['c2', 'db']].map(([id, service]) => ({ id, call: `get_metric(${service}, latency_ms)`, saw: 'normal 2, now 2: not abnormal' }));
+  const line = (verify_note) => callsLine({ ...RUN, trail, verdict: { ...verdict, causes: [{ ...CAUSE, evidence: ['c1', 'c2'], verify_note }] } });
+  assert.equal(line('none of c1, c2 shows email abnormal'), line(null));
 });
 
 test('the panel says why the sureness is not passed on, in place of its record', async () => {

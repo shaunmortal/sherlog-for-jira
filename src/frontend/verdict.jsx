@@ -14,7 +14,7 @@ import { SpreadMap } from './spread.jsx';
 import { WideTable } from './wide-table.jsx';
 import {
   ANYWAY_NOTE, QUIET_RECORD, UNPROVEN, UNPROVEN_RECORD, callsLine, checksOf, citedBy, decisionOf, duelWords, evidenceLine, firstLookVersus, outsideRecord, readOf,
-  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, sureFor, symptomLine, truthWords,
+  reasonWords, roleOf, rollbackWords, routeLine, sawOf, sentence, sureFor, symptomLine, truthWords, unproven,
 } from './verdict-words.js';
 
 // the words carry the meaning, so colour is never the only signal
@@ -131,7 +131,7 @@ function Why({ run }) {
     <Stack space="space.100">
       {symptomLine(run) && <Text><Strong>The outage: </Strong>{symptomLine(run)}</Text>}
       {top?.reason
-        ? <Text><Strong>{v.answer ? `Why ${v.answer}: ` : `Why ${top.service} was the first suspect: `}</Strong>{top.reason}</Text>
+        ? <Text><Strong>{v.answer ? `Why ${v.answer}: ` : unproven(run) ? `What Claude claimed of ${top.service}, not proven: ` : `Why ${top.service} was the first suspect: `}</Strong>{top.reason}</Text>
         : <Text>Sherlog gave no reason for this run.</Text>}
       <ReadingChart run={run} />
       {lines.map(([label, line]) => <Text key={label}><Strong>{`${label}: `}</Strong>{line}</Text>)}

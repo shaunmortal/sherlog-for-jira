@@ -88,7 +88,7 @@ export function routeLine(run) {
 export const outsideRecord = (run) => !!run.quietLastMinute && !!run.verdict?.causes?.length;
 
 /** Whether plain code found that the first suspect's cited calls do not show it abnormal. */
-const unproven = (run) => run.verdict?.causes?.[0]?.verified === false;
+export const unproven = (run) => run.verdict?.causes?.[0]?.verified === false;
 
 /** How sure, in words: the band of the stated confidence. Where a band has no record to claim, "likely" or "very
     likely" is not said: "not proven" for a suspect whose evidence failed the code check (in every measured run such a
@@ -260,7 +260,7 @@ export function citedBy(causes) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 /** "a", "a and b", "a, b and c". */
 const listOf = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
-const BACKED = /^(.+) shows? \S+ abnormal$/; // plain code's note on an accepted suspect (verifyCause in src/engine/tools.js)
+const BACKED = /^((?:c\d+, )*c\d+) shows? \S+ abnormal$/; // plain code's note on an accepted suspect (verifyCause in src/engine/tools.js)
 
 /** The calls of `trail` that plain code found show `cause` abnormal: those its note names, never only those it cites. */
 function backingOf(cause, trail) {

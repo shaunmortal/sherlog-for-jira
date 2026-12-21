@@ -1,7 +1,7 @@
 // Incident memory, "Seen before": for an issue's finished run, the earlier incidents on this site whose root cause
 // (the answer, else the first suspect) was the same service, those whose most abnormal reading was also the same
 // first. Read from the runs the dashboard lists, and shown only for issues the person can see in Jira, as there.
-import { rootOf, slim, worldOf } from './dashboard.js';
+import { provenRootOf, rootOf, slim, worldOf } from './dashboard.js';
 import { storedRuns, visibleIssues } from './dashboard-page.js';
 import { runKey } from './shared.js';
 
@@ -13,13 +13,13 @@ const sameReading = (r, metric) => metric !== null && r.metric === metric;
 /** The finished runs before `current` (both slimmed, src/dashboard.js) on other issues, from the same world, whose
     root cause is the same service: the same reading first, then the newest first. */
 export function matchesOf(current, runs) {
-  const service = rootOf(current);
+  const service = provenRootOf(current);
   const world = worldOf(current);
   if (!service || !world) return [];
   const same = (r) => Number(sameReading(r, current.metric));
   return runs
     .filter((r) => r.issueKey !== current.issueKey && r.phase === 'done' && r.updatedAt < current.updatedAt
-      && worldOf(r) === world && rootOf(r) === service)
+      && worldOf(r) === world && provenRootOf(r) === service)
     .sort((a, b) => same(b) - same(a) || b.updatedAt - a.updatedAt);
 }
 
@@ -34,7 +34,7 @@ const shown = (r, summary, metric) => ({
 export async function seenBefore(issueKey, run) {
   const current = run?.phase === 'done' ? slim(runKey(issueKey), run) : null;
   const none = { service: current ? rootOf(current) : null, metric: current?.metric ?? null, sameReading: false, matches: [], more: 0 };
-  if (!current || !rootOf(current) || !worldOf(current)) return none;
+  if (!current || !provenRootOf(current) || !worldOf(current)) return none;
   try {
     // ponytail: the dashboard's listing, the newest 300 runs on the site; an index by root cause if a site outgrows it
     const found = matchesOf(current, await storedRuns());

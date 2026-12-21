@@ -11,7 +11,7 @@ import { warning } from './engine/shield.js';
 import { entryLine } from './record-words.js';
 import {
   ANYWAY_NOTE, QUIET_RECORD, RULES_FIRST, UNPROVEN, duelWords, explainsWords, firstLookLines, handoverWhy, metricsInWords, outsideRecord, quietWhy, readOf, rulesInstead,
-  sawOf, sentence, sureFor, truthWords,
+  sawOf, sentence, sureFor, truthWords, unproven,
 } from './frontend/verdict-words.js';
 
 /** @typedef {{ type: string, attrs?: object, content?: AdfNode[], text?: string, marks?: object[] }} AdfNode */
@@ -61,6 +61,10 @@ function startWith(state) {
   if (rules) return { service: rules, why: `${RULES_FIRST}. Claude named ${top.service}: ${howSure(top, state)}` };
   return top ? { service: top.service, why: howSure(top, state) } : null;
 }
+
+/** What the first suspect's reason is called: why, or only what Claude claimed when plain code found that its evidence
+    does not show it. */
+const whyLabel = (state) => (unproven(state) ? `What Claude claimed of ${state.verdict.causes[0].service}, not proven` : 'Why');
 
 /** One line on what Sherlog concluded. */
 export function headline(state) {
@@ -195,7 +199,7 @@ export function toAdf(state) {
   if (logs) content.push(para(strong('Logs: '), text(logs)));
   const rb = rollbackLine(state.rollback);
   if (rb) content.push(panel(state.rollback.proves ? 'success' : 'error', para(strong('Proof by rollback. '), text(rb))));
-  if (top?.reason) content.push(para(strong('Why: '), text(top.reason)));
+  if (top?.reason) content.push(para(strong(`${whyLabel(state)}: `), text(top.reason)));
   const whyNot = Object.entries(v.why_not || {});
   if (whyNot.length) content.push(para(strong('Why not the others')), ruledOut(whyNot));
   for (const line of [truthLine(state.truth), duelWords(state.duel)]) if (line) content.push(para(text(line)));
@@ -221,7 +225,7 @@ export function toText(state, seen = null) {
     ...(v.nothing ? ['First look, by plain rules (no AI):', ...firstLookLines(state.firstLook)] : []),
     state.anyway ? ANYWAY_NOTE : null, deployLine(state), state.logs ? `Logs: ${logsLine(state.logs)}` : null, graphLine(state.graph), rollbackLine(state.rollback), truthLine(state.truth), duelWords(state.duel),
     feedbackLine(state.feedback), fixLine(state.fixCheck), seenLine(seen), onsetLine(state.onset)];
-  if (v.causes?.[0]?.reason) lines.push(`Why: ${v.causes[0].reason}`);
+  if (v.causes?.[0]?.reason) lines.push(`${whyLabel(state)}: ${v.causes[0].reason}`);
   for (const [s, r] of Object.entries(v.why_not || {})) lines.push(`Why not ${s}: ${metricsInWords(r)}`);
   if (v.ticket_note) lines.push(`Ticket note (draft): ${v.ticket_note}`);
   return lines.filter(Boolean).join('\n');
@@ -258,7 +262,7 @@ export function toPirAdf(state, issue, seen = null, record = null) {
     heading(v.nothing ? 'What Sherlog saw' : 'Root cause and evidence'),
   ];
   if (v.nothing) content.push(...firstLook(state.firstLook), para(text(QUIET_RECORD)));
-  if (top?.reason) content.push(para(text(top.reason)));
+  if (top?.reason) content.push(para(...(unproven(state) ? [strong(`${whyLabel(state)}: `)] : []), text(top.reason)));
   if (deployLine(state)) content.push(para(text(deployLine(state))));
   if (v.blast?.abnormal?.length) {
     content.push(para(text(`Abnormal services: ${v.blast.abnormal.join(', ')}. The answer explains ${explainsWords(v.blast)}.`)));
