@@ -370,8 +370,8 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
     stopped. On RE2, where nothing was fixed (as after a rollback that did not take effect), it named another service
     after 11 of the 206 root causes named rightly (18 of all 222 right first suspects). So it says "look next at",
     never "the cause is".
-  - The rule was written before it was run on these records, and no figure moved it. No real rollback of a wrong
-    service is recorded outside the lab's 10.
+  - The rule was written before it was run on these records, and no figure moved it. Real rollbacks of a wrong
+    service are recorded only in the lab: these 10, and the 30 chains below.
 - **The next rollback, one click.** After a fix check that says where to look next, the panel's next step is a
   rollback request for that service: at most three requests an incident, never twice for one service. The rollback
   before it stays on the incident, in the review and in the signed record, with what its fix check showed. What fixed
@@ -385,9 +385,34 @@ as the app reads your monitoring (records in [`eval/records/fixcheck-re2.jsonl`]
   the symptoms had stopped, with only the memory or CPU of the lab's decoy still up; in 2 it said neither (the decoy's
   memory in one, every service's CPU in the other). The lab made those rollbacks in its own fixed order, the culprit
   last: no click in the app chose them, and 10 outages are few.
-- **Limits.** Only 10 real wrong rollbacks, and real recoveries only from the lab. No source has traffic dropping
-  without a fix (all ran steady load), so an outage that only seems to stop because load fell is not measured. On
-  the demo store a wrong rollback leaves the outage exactly as it was, so its 0 of 40 holds by construction.
+- **The chain on a real running system, each next rollback chosen by this app's own check.** The lab then ran 30
+  new outages (20 plain, 10 hard with a decoy, on another seed than its first 30) on its eight real services under
+  load. In each, a wrong service was rolled back first, for real, by rule: the service that looked worst after the
+  culprit, which was the decoy in 4 of the 10 hard ones. After every rollback this app's fix check, plain code, read
+  the 10 minutes ending 2 minutes later, and the service it named was rolled back for real, at most three rollbacks
+  an outage ([`eval/chain-step.mjs`](../eval/chain-step.mjs) is the step; the engine's `testbed/chain.py` holds the
+  protocol, fixed before the first outage ran). Counted by [`eval/chain-lab.mjs`](../eval/chain-lab.mjs), which runs
+  every check again on the kept recording: the same in 30 of 30.
+  - After the wrong rollback the check said the outage was still going in 30 of 30 and named the culprit in 30 of
+    30, so the culprit was the second rollback in 30 of 30.
+  - After the culprit's rollback it said stopped in 22; in 6, all hard, it said the symptoms had stopped, with only
+    the decoy's CPU or memory still up; in 2 it said neither.
+  - Those 2 are the cost. Two minutes after the culprit's rollback, latency still read abnormal in two or three
+    other services (in one of the 2, in the culprit too); the check named one of them, that service was rolled back
+    as well, and after this third rollback the check said stopped. The check cannot tell a recovery under way from an
+    outage going on, and the rollback the app would credit there is not the one that fixed it.
+  - Not counted, and kept beside them: 17 runs of these same outages. 11 were made while the laptop that runs the
+    lab was also running this repository's tests, and 6 across that laptop's sleep; each was set aside by when it
+    ran, not by how it ended, and run again. In those 17 the check named the culprit after the wrong rollback in 17
+    of 17; after the culprit's rollback it said stopped in 11, symptoms stopped in 4, neither in 2. The first rule
+    was written after 10 of its 11 endings had been seen; the second after all 6, each of which had ended well.
+  - The same outage did not always end the same way. 3 of the 4 runs that ended in neither have another run of the
+    same outage, counted or set aside, and every one of those ended in stopped or symptoms stopped: that ending
+    comes with the run, not with the outage's plan.
+- **Limits.** Real wrong rollbacks come only from the lab, one system of eight services: the 10 above and these
+  chains. Real recoveries too. No source has traffic dropping without a fix (all ran steady load), so an outage that
+  only seems to stop because load fell is not measured. On the demo store a wrong rollback leaves the outage exactly
+  as it was, so its 0 of 40 holds by construction.
 
 ## Check every number here, in this repository, with no API key
 

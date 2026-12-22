@@ -10,7 +10,8 @@
 //
 //   node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON eval/chain-lab.mjs [ENGINE_RUNS_REAL_CHAIN_DIR]
 //
-// With the directory (the engine's runs/real-chain), eval/fixtures/chain-lab.json.gz is written from it first.
+// With the directory (the engine's runs/real-chain), eval/fixtures/chain-lab.json.gz is written from it first, and
+// chain-lab-aside.json.gz from the runs set aside there (its SET-ASIDE.md says why): kept, counted apart.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { gzipSync } from 'node:zlib';
@@ -18,6 +19,10 @@ import { step } from './chain-step.mjs';
 import { fixture } from './recorded.mjs';
 
 export const CHAIN_FIXTURE = 'chain-lab.json.gz';
+/** Runs of the same outages that are not counted: `busy`, made while the laptop that runs the lab was also running
+    this repository's tests; `slept`, made across that laptop's sleep. Each was run again. */
+export const ASIDE_FIXTURE = 'chain-lab-aside.json.gz';
+export const ASIDE = { busy: 'busy-machine', slept: 'slept-machine' };
 
 /** Each chain as one recording: the incident's 10 minutes, then the 2 minutes after each rollback in the order they
     were made. `end`: the tick a rollback was judged at; `said`: what the check said then, while the system ran. */
@@ -70,14 +75,18 @@ export function chainFigures(rows) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [dir] = process.argv.slice(2);
   if (dir) {
-    const data = chainFixture(dir);
-    const packed = gzipSync(JSON.stringify(data), { level: 9 });
-    writeFileSync(new URL(`./fixtures/${CHAIN_FIXTURE}`, import.meta.url), packed);
-    console.log(`${CHAIN_FIXTURE}: ${Object.keys(data).length} chains, ${packed.length} bytes`);
+    const aside = Object.fromEntries(Object.entries(ASIDE).map(([name, folder]) => [name, chainFixture(`${dir}/${folder}`)]));
+    for (const [name, data] of [[CHAIN_FIXTURE, chainFixture(dir)], [ASIDE_FIXTURE, aside]]) {
+      const packed = gzipSync(JSON.stringify(data), { level: 9 });
+      writeFileSync(new URL(`./fixtures/${name}`, import.meta.url), packed);
+      console.log(`${name}: ${packed.length} bytes`);
+    }
   }
   const rows = await chainRows();
   writeFileSync(new URL('./records/chain-lab.jsonl', import.meta.url), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  for (const [name, list] of [['all', rows], ['normal', rows.filter((r) => !r.hard)], ['hard, with a decoy', rows.filter((r) => r.hard)]]) {
+  const aside = fixture(ASIDE_FIXTURE);
+  for (const [name, list] of [['all', rows], ['normal', rows.filter((r) => !r.hard)], ['hard, with a decoy', rows.filter((r) => r.hard)],
+    ['set aside, busy machine', await chainRows(aside.busy)], ['set aside, machine slept', await chainRows(aside.slept)]]) {
     const f = chainFigures(list);
     console.log(`${name}: ${f.chains} chains; after the wrong rollback the check said still going in ${f.open} and named the culprit in ${f.pointed}; `
       + `the culprit was rolled back in ${f.reached} (second rollback in ${f.second}): stopped ${f.cleared}, symptoms stopped ${f.partly}, neither ${f.held}; `
