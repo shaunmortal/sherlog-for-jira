@@ -25,7 +25,10 @@ export async function inDoneStatus(issueKey) {
     skipped; nothing is thrown. A check that could not run is said on the incident, so nobody waits on it. A work item
     whose type or labels changed is investigated as a new incident would be, if it is one now (onIncident). */
 export async function onIssueUpdated(event, context) {
-  if (changeOf(event, 'issuetype') || changeOf(event, 'labels')) await onIncident(event, context);
+  // a run that could not start is logged: the same update's fix check below still runs
+  if (changeOf(event, 'issuetype') || changeOf(event, 'labels')) {
+    await onIncident(event, context).catch((err) => console.error('sherlog automatic monitoring run not started', err));
+  }
   const changeKey = event?.issue?.key;
   try {
     const done = changeKey ? movedToDone(event) : false;

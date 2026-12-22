@@ -744,6 +744,15 @@ test("a new incident still starts its run when Jira cannot be asked for its labe
   const said = asked.filter((a) => a.path.endsWith('/comment') && a.method === 'POST');
   assert.deepEqual(said.map((a) => a.path.split('/')[5]), ['INC-9']);
   assert.match(JSON.stringify(said[0].body), /did not investigate this incident by itself: This site has used its 20 Sherlog investigations for this hour/);
+  // storage failing as a relabelled item is looked at: logged, never thrown, so the same update's fix check is not lost
+  const read = store.get.bind(store);
+  store.get = (key) => { if (key === 'source') throw new Error('storage down'); return read(key); };
+  try {
+    await index.onIssueUpdated({ issue: { key: 'INC-10', fields: { issuetype: { name: 'Incident' } } }, changelog: { items: [{ field: 'labels' }] } }, { cloudId: 'c1' });
+  } finally {
+    store.get = read;
+  }
+  assert.equal(console.error.mock.calls.at(-1).arguments[1].message, 'storage down');
 });
 
 test('Create a demo incident says why when the site is over its share, the person cannot create there, or Jira fails', async (t) => {
