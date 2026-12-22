@@ -1,6 +1,6 @@
 # Pre-registered: a guard on "very likely" when nothing hurts
 
-Written 2026-12-05, on main at 0123782, before any figure below was computed. Seen before writing: the README's
+Written 2026-12-05, on main at c1ba139, before any figure below was computed. Seen before writing: the README's
 published figures and the records' fields. Not seen: any guard's effect on any record.
 
 ## The question
