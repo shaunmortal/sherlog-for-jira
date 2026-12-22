@@ -68,6 +68,8 @@ function failureOf(entry, n, prev, key, fingerprint, issue) {
   if (entry.prev !== prev) return `its link to entry ${n - 1} does not match: an entry before it was changed, removed or reordered`;
   if (signatureHolds(entry, key)) return null;
   // the key an entry names is signed with it, so it is said only once its signature fails under this one
+  // FINGERPRINT is anchored with fixed counts, so it runs in time linear in its input: no backtracking to exploit
+  // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos
   return entry.key !== fingerprint && FINGERPRINT.test(entry.key) ? `it was signed with the key ${entry.key}, not ${fingerprint}`
     : 'its signature does not verify with this key: it was changed after it was signed';
 }

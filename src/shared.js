@@ -174,6 +174,8 @@ function datadogWhy(res, text) {
   }
   if (res.status === 429) {
     const reset = String(res.headers?.get?.('X-RateLimit-Reset'));
+    // anchored, at most six digits: linear time whatever the header holds
+    // nosemgrep: ajinabraham.njsscan.dos.regex_dos.regex_dos
     return `: its rate limit for metric queries is used up${/^\d{1,6}$/.test(reset) ? `, and resets in ${reset} s` : ' for now, so try again in a few minutes'}`;
   }
   if (res.status >= 500) return ': Datadog could not answer just now, so try again in a minute';

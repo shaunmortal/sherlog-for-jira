@@ -54,10 +54,12 @@ test('a demo incident to its review: create, verdict, request a rollback, verify
   await harness.axe('journey 6, review written');
   await harness.layout('journey 6, review written');
 
+  // each action names the run it was clicked on, so the resolver can refuse one made on a screen that a newer run replaced
+  const shown = expect.stringMatching(/^\d+-demo43$/);
   expect(harness.calls.filter((c) => ['demo:create', 'rollback', 'verifyFix', 'pir'].includes(c.key)).map((c) => [c.key, c.payload, c.path])).toEqual([
     ['demo:create', { project: 'OPS' }, '/dashboard'],
-    ['rollback', null, `/browse/${issue}`],
-    ['verifyFix', null, `/browse/${issue}`],
-    ['pir', { spaceId: '98305' }, `/browse/${issue}`],
+    ['rollback', { shown }, `/browse/${issue}`],
+    ['verifyFix', { shown }, `/browse/${issue}`],
+    ['pir', { spaceId: '98305', shown }, `/browse/${issue}`],
   ]);
 });
