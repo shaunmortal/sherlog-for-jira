@@ -14,7 +14,7 @@ import { graphDeployOf } from './teamwork-graph.js';
 import { note } from './record.js';
 import { LAG_SECONDS } from './datadog.js';
 import { DEMO_STORE, NOT_CONNECTED, connectedStore, getOf, indexVerdict, json, oneAtATime, oneLine, patchRun, postInternal,
-  readAttachment, readRun, replaceRun, runKey } from './shared.js';
+  readAttachment, readRun, replaceRun } from './shared.js';
 
 /** File a rollback request for the verified answer, as the person, in the incident's project, linked to it, naming
     the production deploy and pull request Teamwork Graph shows them on site `cloudId`, when it shows one.
@@ -197,15 +197,20 @@ async function keepFix(issueKey, run, found, { auto = null, ownReadings = true, 
     // the root cause Sherlog named, when this rollback is of another service (src/report.js chainLine)
     ...(run.tried?.length ? { tried: run.tried.map((t) => t.service) } : {}), ...(service !== run.verdict.answer ? { named: run.verdict.answer } : {}) };
   // the check takes seconds: if a new run started meanwhile, keep that run and say so, rather than write over it
-  const now = await readRun(issueKey);
-  if (now?.requestId !== run.requestId) return { error: 'A new run started while the fix was checked. Check again when it is done.' };
-  // or the next rollback was requested meanwhile: this check read the one before it, and is not that request's
-  if (now.rollbackKey !== run.rollbackKey) return { error: 'The next rollback was requested while the fix was checked. Check the fix when that rollback is done.' };
-  // the charted reading's outline after the rollback, from the team's own readings only: the demo's replay answers
-  // whether the outage stopped and returns no readings (what is kept: src/evidence.js)
-  const reading = ownReadings && now.reading ? withAfter(now.reading, found.after) : now.reading;
-  const checked = { ...now, fixCheck, ...(reading ? { reading } : {}) };
-  await kvs.set(runKey(issueKey), checked);
+  // or the next rollback was requested meanwhile: this check read the one before it, and is not that request's. Kept on
+  // the run as it is stored at the write, so the team's word given meanwhile stays (src/shared.js replaceRun)
+  const checked = await replaceRun(issueKey, run.requestId, (now) => {
+    if (now.rollbackKey !== run.rollbackKey) return null;
+    // the charted reading's outline after the rollback, from the team's own readings only: the demo's replay answers
+    // whether the outage stopped and returns no readings (what is kept: src/evidence.js)
+    const reading = ownReadings && now.reading ? withAfter(now.reading, found.after) : now.reading;
+    return { ...now, fixCheck, ...(reading ? { reading } : {}) };
+  });
+  if (!checked) {
+    return { error: (await readRun(issueKey))?.requestId === run.requestId
+      ? 'The next rollback was requested while the fix was checked. Check the fix when that rollback is done.'
+      : 'A new run started while the fix was checked. Check again when it is done.' };
+  }
   await indexVerdict(issueKey, checked);
   await note(issueKey, 'fix-check', { requestId: run.requestId, result: fixCheck.cleared ? 'cleared' : fixCheck.partly ? 'partly' : 'still going',
     service: fixCheck.service, method: fixCheck.method, stillAbnormal: fixCheck.stillAbnormal, auto, read, ...(fixCheck.next ? { next: fixCheck.next } : {}),

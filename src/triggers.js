@@ -5,7 +5,7 @@ import api, { route } from '@forge/api';
 import { kvs } from '@forge/kvs';
 import { SherlogError } from './sherlog.js';
 import { FORMAT, cloudIdOf, maybeTelemetry, saysWindow } from './auto.js';
-import { incidentInSummary, isDoneStatus, moveId, movedToDone, rollbackRecordKey } from './rollback.js';
+import { changeOf, incidentInSummary, isDoneStatus, moveId, movedToDone, rollbackRecordKey } from './rollback.js';
 import { isRealIncident } from './demo.js';
 import { start } from './start.js';
 import { verifyAttachedFix, verifyFix } from './fix-check.js';
@@ -22,8 +22,10 @@ export async function inDoneStatus(issueKey) {
     fix" does, with nobody asking: the result is kept on the incident's run, said on the incident and on the request,
     and indexed for JQL. Any other update is left alone without reading anything, and a work item Sherlog did not
     file after one storage read (two when its summary looks like a request's); the same move delivered again is
-    skipped; nothing is thrown. A check that could not run is said on the incident, so nobody waits on it. */
-export async function onIssueUpdated(event) {
+    skipped; nothing is thrown. A check that could not run is said on the incident, so nobody waits on it. A work item
+    whose type or labels changed is investigated as a new incident would be, if it is one now (onIncident). */
+export async function onIssueUpdated(event, context) {
+  if (changeOf(event, 'issuetype') || changeOf(event, 'labels')) await onIncident(event, context);
   const changeKey = event?.issue?.key;
   try {
     const done = changeKey ? movedToDone(event) : false;
@@ -105,7 +107,12 @@ async function checkFixFrom(key, attachment, doc) {
 /** Automatic: a new incident on a site with its monitoring connected is investigated from the store at once, before
     anyone opens it. Other work items, demo incidents (they start their own run), and sites without a store or with
     automatic runs off, are left alone. */
-export async function onIssueCreated(event, context) {
+export const onIssueCreated = (event, context) => onIncident(event, context);
+
+/** A new incident, or a work item made one later (its type changed to Incident, or the label `incident` added),
+    investigated from the store unless it already has a run: a label added again starts nothing twice. A start the
+    site's share refuses is said on the incident, so nobody waits for a verdict that will not come. */
+async function onIncident(event, context) {
   const kept = await kvs.get(SOURCE_KEY);
   const key = event?.issue?.key;
   if (!kept?.url || kept.auto === false || !key) return;
@@ -117,10 +124,16 @@ export async function onIssueCreated(event, context) {
       console.error('sherlog could not read the new work item', key, err.message);
     }
   }
-  if (!isRealIncident(fields)) return;
+  if (!isRealIncident(fields) || (await readRun(key))) return;
   try {
     const state = await start(key, cloudIdOf(context), { kind: 'monitoring', end: Date.now() / 1000 }, 'automation');
     console.log('sherlog automatic monitoring run', key, state.refused || state.phase);
+    // refused with no run behind it: the site's share of runs is used up
+    if (state.refused && !state.requestId) {
+      await postInternal(key, oneLine(`Sherlog did not investigate this incident by itself: ${state.refused} `
+        + 'Then click Investigate from monitoring in the Sherlog panel on this incident.'))
+        .catch((err) => console.error('sherlog refusal not said', key, err));
+    }
   } catch (err) {
     console.error('sherlog automatic monitoring run not started', err);
   }

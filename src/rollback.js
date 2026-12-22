@@ -67,7 +67,7 @@ export const notCarriedOut = (name) => NOT_CARRIED_OUT.test(String(name));
     whatever they are named), and not named as declined or cancelled. */
 export const isDoneStatus = (status) => status?.statusCategory?.key === 'done' && !notCarriedOut(status.name);
 
-const changeOf = (event, field) => (event?.changelog?.items || []).find((item) => (item.fieldId ?? item.field) === field) ?? null;
+export const changeOf = (event, field) => (event?.changelog?.items || []).find((item) => (item.fieldId ?? item.field) === field) ?? null;
 // an item's label is its own `toString` field, which every object otherwise inherits as a function
 const labelOf = (item) => (item && Object.hasOwn(item, 'toString') ? String(item.toString ?? '') : '');
 

@@ -96,7 +96,8 @@ modules:
         - avi:jira:created:issue
       filter:
         ignoreSelf: true
-    # the rollback request Sherlog filed, moved to a done status: the fix is checked by itself (read:jira-work, as above)
+    # the rollback request Sherlog filed, moved to a done status: the fix is checked by itself (read:jira-work, as above);
+    # and a work item made an incident later (its type or labels changed) is investigated as a new one is
     - key: sherlog-rollback-done
       function: on-issue-updated
       events:

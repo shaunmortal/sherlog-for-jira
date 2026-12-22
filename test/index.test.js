@@ -494,6 +494,15 @@ test('a new incident is investigated from monitoring only when a store is connec
   await index.onIssueCreated(created, { cloudId: 'c1' });
   assert.equal(pushed.length, 1);
   assert.equal(pushed[0].body.request.kind, 'monitoring');
+  // a Story labelled incident later is investigated as a new incident is; the label added again starts nothing twice,
+  // and an update that changed neither its type nor its labels is left alone
+  const relabelled = { issue: { key: 'INC-8', fields: { issuetype: { name: 'Story' }, labels: ['incident'] } },
+    changelog: { items: [{ fieldId: 'labels', toString: 'incident' }] } };
+  await index.onIssueUpdated({ ...relabelled, changelog: { items: [{ fieldId: 'summary' }] } }, { cloudId: 'c1' });
+  assert.equal(pushed.length, 1);
+  await index.onIssueUpdated(relabelled, { cloudId: 'c1' });
+  await index.onIssueUpdated(relabelled, { cloudId: 'c1' });
+  assert.deepEqual(pushed.map((p) => p.body.issueKey), ['INC-7', 'INC-8']);
 });
 
 test("a new incident's run starts from the store's own firing alert, and the panel and the comment say so", async () => {

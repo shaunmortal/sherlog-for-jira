@@ -13,7 +13,7 @@ import { seenBefore } from './seen-before.js';
 import { graphDeployOf } from './teamwork-graph.js';
 import { SherlogError } from './sherlog.js';
 import { noEgress } from './edition.js';
-import { forEditors, forShownRun, historyKey, issueKeyOf, readRun, runKey, sherlog, typeAndLabels } from './shared.js';
+import { REPLACED, forEditors, forShownRun, historyKey, issueKeyOf, readRun, replaceRun, sherlog, typeAndLabels } from './shared.js';
 
 /** The issue's JSON attachments small enough to investigate (sherlog-incident/1 documents). */
 async function jsonAttachments(issueKey) {
@@ -57,9 +57,9 @@ export function definePanel(resolver) {
     const issueKey = issueKeyOf(context);
     const run = await readRun(issueKey);
     try {
-      const next = { ...run, feedback: { ...cleanFeedback(payload, run), at: Date.now() } };
-      await kvs.set(runKey(issueKey), next);
-      return next;
+      const feedback = { ...cleanFeedback(payload, run), at: Date.now() };
+      // written onto the run as it is stored at the write: a fix check kept meanwhile stays (src/shared.js replaceRun)
+      return (await replaceRun(issueKey, run.requestId, (now) => ({ ...now, feedback }))) ?? { refused: REPLACED };
     } catch (err) {
       return { refused: err.message };
     }

@@ -33,14 +33,30 @@ export const saveRun = (issueKey, run) => kvs.transact()
     meanwhile. Null, and nothing written, when the run it was for (`requestId`) has been replaced by a newer one. */
 export const patchRun = (issueKey, requestId, patch) => replaceRun(issueKey, requestId, (now) => ({ ...now, ...patch }));
 
+/** What tells one kept copy of a run from another: each write here gives the run a new `rev`, and the consumer's and a
+    new run's saves a new `updatedAt` or `requestId`, and the hourly sweep its `sweptAt`. */
+const keptAs = (run) => `${run?.requestId}|${run?.updatedAt}|${run?.rev}|${run?.sweptAt}`;
+const REPLACE_TRIES = 4;
+
 /** The stored run as `change` makes it from what is stored now, for the same request: null, and nothing written, when
-    there is none or a newer run took over. */
+    there is none, a newer run took over, or `change` gives null. The write hands back what it replaced: when another
+    step kept the run between this read and this write, `change` is made again on what that step kept, so neither
+    write is lost (a newer run found that way is put back). `change` must be pure: it can run more than once. */
 export async function replaceRun(issueKey, requestId, change) {
-  const now = await readRun(issueKey);
-  if (!now || now.requestId !== requestId) return null;
-  const next = change(now);
-  await kvs.set(runKey(issueKey), next);
-  return next;
+  let base = await readRun(issueKey);
+  let expected = base;
+  for (let tries = 0; tries < REPLACE_TRIES; tries += 1) {
+    const ours = base?.requestId === requestId;
+    const next = ours ? change(base) : null;
+    if (next == null && base === expected) return null; // nothing written yet: nothing to put back
+    const write = next == null ? base : { ...next, rev: randomBytes(6).toString('hex') };
+    const replaced = (await kvs.set(runKey(issueKey), write, { keyPolicy: 'OVERRIDE', returnValue: 'PREVIOUS' }))?.value ?? null;
+    if (keptAs(replaced) === keptAs(expected)) return next == null ? null : write;
+    base = replaced; // another step kept the run meanwhile: make this change again on what it kept
+    expected = write;
+  }
+  console.error('sherlog run kept by other steps on every try', issueKey);
+  return null;
 }
 const refuseLab = async () => { throw new SherlogError(NO_LAB); };
 /** Sherlog's lab; in the Forge-only edition, a refusal before anything is sent. */

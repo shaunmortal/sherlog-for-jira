@@ -337,6 +337,24 @@ test("the team's word on a finished verdict is kept with it; without a verdict o
   }
   assert.deepEqual(store.get('run:INC-1'), newer);
   assert.equal((await call('feedback', { right: true, shown: 'R2' })).feedback.right, true); // the run it shows: kept
+  // a fix check kept between the word's read of the run and its write: both stay, neither written over
+  const fixCheck = { at: 2, cleared: true, service: 'cache' };
+  const read = store.get.bind(store);
+  let landed = false;
+  store.get = (key) => {
+    const value = read(key);
+    if (key === 'run:INC-1' && !landed) {
+      landed = true;
+      store.set(key, { ...value, fixCheck, rev: 'the fix check' });
+    }
+    return value;
+  };
+  try {
+    assert.equal((await call('feedback', { right: false, cause: 'db' })).feedback.cause, 'db');
+  } finally {
+    store.get = read;
+  }
+  assert.deepEqual([store.get('run:INC-1').fixCheck, store.get('run:INC-1').feedback.cause], [fixCheck, 'db']);
 });
 
 test("the dashboard sends Jira's search only real issue keys, and says so plainly when the search fails", async (t) => {
@@ -716,6 +734,16 @@ test("a new incident still starts its run when Jira cannot be asked for its labe
   await index.onIssueCreated(created('INC-8'), { cloudId: 'c1' });
   assert.equal(pushed.length, 1);
   assert.equal(console.error.mock.calls.at(-1).arguments[0], 'sherlog automatic monitoring run not started');
+  // the site's share for the hour used up: the incident is told why nothing started, and what to click then
+  queueDown = false;
+  const hour = new Date().toISOString().slice(0, 13);
+  store.set('usage/site', { hour, hourRuns: 20, day: hour.slice(0, 10), dayRuns: 20, version: 9 });
+  const asked = answering(['fields=issuetype,labels', () => ok({}, 500)], ['/comment', () => ok({}, 201)]);
+  await index.onIssueCreated(created('INC-9'), { cloudId: 'c1' });
+  assert.equal(pushed.length, 1);
+  const said = asked.filter((a) => a.path.endsWith('/comment') && a.method === 'POST');
+  assert.deepEqual(said.map((a) => a.path.split('/')[5]), ['INC-9']);
+  assert.match(JSON.stringify(said[0].body), /did not investigate this incident by itself: This site has used its 20 Sherlog investigations for this hour/);
 });
 
 test('Create a demo incident says why when the site is over its share, the person cannot create there, or Jira fails', async (t) => {
